@@ -102,6 +102,7 @@ function render() {
   const root = $('#wizRoot'); if (!root) return;
   const body = W.done ? doneHtml() : [null, step0, step1, step2, step3, step4][W.step]();
   document.body.classList.toggle('fx-dash', W.step === 4 && !W.done);
+  document.body.classList.toggle('fx-export', W.step === 5 && !W.done);
   document.body.classList.toggle('fx-intake', W.step === 2 && !!W.newMode && !W.done);
   const key = W.done ? 'done' : String(W.step), anim = key !== W._lastKey && !reducedMotion(); W._lastKey = key;
   root.innerHTML = head() + nav() + '<div class="wz-body ' + (anim ? 'wz-anim' : '') + ' wz-s' + W.step + '">' + body + '</div>';
