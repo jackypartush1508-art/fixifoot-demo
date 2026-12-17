@@ -322,7 +322,7 @@ body.fx-intake #wzOld { max-width: 1180px; margin: 10px auto 0; display: block; 
 .wz-intake-go .wz-next { flex: 1; }
 body.fx-intake #appVer { opacity: .5; }
 /* v16.2 item 11 leftover: phone Export STL screen without staff chrome */
-@media (max-width: 800px) { body.fx-export #modeBanner, body.fx-export #s-wiz .wz-nav, body.fx-export #staffBtn { display: none !important; } }
+@media (max-width: 800px) { body.fx-export #modeBanner, body.fx-export #s-wiz .wz-adv, body.fx-export #staffBtn { display: none !important; } } /* v16.3: staff tabs stay reachable on phone Export (Advanced stays hidden) */
 
 /* ===== v16.2 item 14: Orders / Production screen in the dark v16 look ===== */
 body:has(#s-prod.active) { background: radial-gradient(1100px 600px at 50% -15%, #13274a 0%, rgba(19,39,74,0) 62%), linear-gradient(180deg, #0a1324 0%, #070d19 100%) fixed; color: var(--st-text); }
