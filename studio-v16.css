@@ -296,3 +296,5 @@ body:not(.staff) .st-brand { cursor: default; user-select: none; -webkit-user-se
 .rp-pdf .rp-print-side { display: block; position: absolute; top: 8px; left: 10px; z-index: 3; font-weight: 700; color: #10213a; }
 .rp-pdf .rp-call { background: rgba(255,255,255,.94); }
 .rp-pdf .rp-title { order: 0; }
+/* v16.2 item 8: lighter viewing-angle tiles */
+#fxReport .rp-vgrid figure { background: #12233d; border-color: rgba(140,175,215,.22); }

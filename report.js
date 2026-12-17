@@ -51,6 +51,7 @@ function draw() {
     '<section class="rp-c rp-recs"><h3>' + T('Recommendations') + '</h3>' + recs.map(([ok, t]) => '<p class="' + (ok === false ? 'warn' : ok == null ? 'na' : 'ok') + '"><i>' + (ok === false ? '!' : ok == null ? '–' : '✓') + '</i>' + esc(t) + '</p>').join('') + (sim ? '<p class="rp-simnote">' + T('Simulated') + ' · ' + sim.weightKg + ' ' + kgU() + '</p>' : '') + '</section>' +
     '<footer class="rp-foot">ⓘ ' + T('This report is based on a 3D scan and the measured fit of your insole. It is not a medical diagnosis. If you have pain or diabetes, see your doctor or podiatrist.') + '</footer></div>';
   sides.forEach(s => { const cv = el.querySelector('[data-rpmap="' + s + '"]'); if (cv) ctx.drawPlantar(cv, s); });
+  el.querySelectorAll('.rp-vgrid img').forEach(im => brighten(im));
   bind(el);
 }
 function bind(el) {
@@ -108,4 +109,19 @@ async function savePdf(btn) {
     pdf.save('Fixifoot-fit-report-' + nm + '-' + side + '.pdf');
   } catch (e) { console.warn('PDF download failed, using print', e); window.print(); }
   finally { host?.remove(); btn.disabled = false; btn.innerHTML = old; }
+}
+
+// v16.2 item 8: the viewing-angle thumbnails were too dark on screen. Brighten the snapshot (foot lifted, dark background kept navy, not black).
+function brighten(img) {
+  if (img.dataset.bright || !img.src.startsWith('data:')) return; img.dataset.bright = '1';
+  const go = () => { try {
+    const w = img.naturalWidth, h = img.naturalHeight; if (!w) return;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, h), p = d.data;
+    for (let i = 0; i < p.length; i += 4) { const L = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+      if (L < 30) { p[i] = 16 + L * 0.5; p[i + 1] = 30 + L * 0.7; p[i + 2] = 52 + L * 0.9; }
+      else { const f = v => Math.min(255, 255 * Math.pow(v / 255, 0.62) * 1.05); p[i] = f(p[i]); p[i + 1] = f(p[i + 1]); p[i + 2] = f(p[i + 2]); } }
+    g.putImageData(d, 0, 0); img.src = c.toDataURL('image/jpeg', 0.9);
+  } catch (e) {} };
+  if (img.complete && img.naturalWidth) go(); else img.addEventListener('load', go, { once: true });
 }
