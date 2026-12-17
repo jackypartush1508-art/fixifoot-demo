@@ -330,37 +330,36 @@ function spreadLabels(vw) {
     if (!vw.el.isConnected || vw.el.offsetParent === null || !vw.labels.length) return;
     const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call') && l.el.style.opacity !== '0');
     if (!L.length) return;
-    const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(\s*([-\d.]+)px,\s*([-\d.]+)px\s*\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0; return { l, w, h, x, y, ox: l.dx || 0, oy: l.dy || 0 }; });
-    for (const b of box) { b.ax = b.x - b.ox; b.ay = b.y - b.oy; }
-    // anchors' centre; each label starts pushed away from that centre (above for upper anchors, below for lower ones)
-    const mx = box.reduce((s, b) => s + b.ax, 0) / box.length, my = box.reduce((s, b) => s + b.ay, 0) / box.length;
-    const bar = vw.el.querySelector('.f3d-bar'), barH = bar ? bar.offsetHeight + 16 : 0;
-    const top = 8, bot = Hh - 8 - barH;
-    for (const b of box) {
-      const up = b.ay <= my + 4;
-      b.cx = b.ax + (b.ax - mx) * 0.25; b.cy = b.ay + (up ? -1 : 1) * (b.h / 2 + 26);
-    }
-    const hit = (a, b, pad = 4) => Math.abs(a.cx - b.cx) < (a.w + b.w) / 2 + pad && Math.abs(a.cy - b.cy) < (a.h + b.h) / 2 + pad;
-    for (let it = 0; it < 40; it++) {
-      let moved = false;
-      for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
-        const a = box[i], b = box[j]; if (!hit(a, b)) continue; moved = true;
-        const oy = (a.h + b.h) / 2 + 6 - Math.abs(a.cy - b.cy), ox = (a.w + b.w) / 2 + 6 - Math.abs(a.cx - b.cx);
-        if (oy <= ox) { const s = a.cy <= b.cy ? -1 : 1; a.cy += s * oy / 2; b.cy -= s * oy / 2; }
-        else { const s = a.cx <= b.cx ? -1 : 1; a.cx += s * ox / 2; b.cx -= s * ox / 2; }
-      }
-      for (const b of box) { b.cx = Math.max(6 + b.w / 2, Math.min(W - 6 - b.w / 2, b.cx)); b.cy = Math.max(top + b.h / 2, Math.min(bot - b.h / 2, b.cy)); }
-      if (!moved) break;
+    const vr = vw.el.getBoundingClientRect();
+    // anchor = where the viewer loop puts the label (style.transform); the spread offset lives in the CSS translate property so the
+    // viewer loop rewriting transform every frame can never undo it (v16.3 fix for exploded-view overlaps).
+    const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(\s*([-\d.]+)px,\s*([-\d.]+)px\s*\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0;
+      const r = l.el.getBoundingClientRect(); const t = (l.el.style.translate || '').split(/\s+/).map(parseFloat); const tx = t[0] || 0, ty = t[1] || 0;
+      return { l, w, h, ax: x, ay: y - 34 + h / 2, vx: r.left - vr.left + r.width / 2 - tx, vy: r.top - vr.top + r.height / 2 - ty }; });
+    const bar = vw.el.querySelector('.f3d-bar'), barH = bar && bar.offsetParent !== null ? bar.offsetHeight + 14 : 8;
+    const top = 8, bot = Hh - barH;
+    const narrow = W < 420;
+    const gapY = 6;
+    const place = (list, side) => {
+      list.sort((a, b) => a.vy - b.vy || a.vx - b.vx);
+      for (const b of list) { b.cx = side < 0 ? 8 + b.w / 2 : W - 8 - b.w / 2; b.cy = Math.max(top + b.h / 2, Math.min(bot - b.h / 2, b.vy)); }
+      for (let i = 1; i < list.length; i++) { const p = list[i - 1], c = list[i]; const need = (p.h + c.h) / 2 + gapY; if (c.cy < p.cy + need) c.cy = p.cy + need; }
+      const last = list[list.length - 1]; if (last && last.cy + last.h / 2 > bot) { last.cy = bot - last.h / 2; for (let i = list.length - 2; i >= 0; i--) { const n = list[i + 1], c = list[i]; const need = (n.h + c.h) / 2 + gapY; if (c.cy > n.cy - need) c.cy = n.cy - need; } }
+    };
+    if (narrow) { place(box, box.filter(b => b.vx < W / 2).length >= box.length / 2 ? 1 : -1); }
+    else {
+      const left = box.filter(b => b.vx < W * 0.42), right = box.filter(b => !left.includes(b));
+      if (!left.length && right.length > 3) { right.sort((a, b) => a.vx - b.vx); left.push(...right.splice(0, Math.floor(right.length / 2))); }
+      place(left, -1); place(right, 1);
     }
     let lines = '';
     for (const b of box) {
-      b.l.dx = b.cx - b.x + b.ox; b.l.dy = b.cy - b.y + b.oy;
-      b.l.el.style.transform = 'translate(-50%,-50%) translate(' + b.cx.toFixed(1) + 'px,' + b.cy.toFixed(1) + 'px)';
+      const dx = b.cx - b.vx, dy = b.cy - b.vy;
+      const tv = dx.toFixed(1) + 'px ' + dy.toFixed(1) + 'px'; if (b.l.el.style.translate !== tv) b.l.el.style.translate = tv;
       b.l.el.classList.add('moved');
-      // leader from the label edge toward its anchor
-      const ddx = b.ax - b.cx, ddy = b.ay - b.cy, k = Math.min(Math.abs(ddx) > 0.1 ? (b.w / 2) / Math.abs(ddx) : 9, Math.abs(ddy) > 0.1 ? (b.h / 2) / Math.abs(ddy) : 9);
+      const ddx = b.vx - b.cx, ddy = b.vy - b.cy, k = Math.min(Math.abs(ddx) > 0.1 ? (b.w / 2 + 3) / Math.abs(ddx) : 9, Math.abs(ddy) > 0.1 ? (b.h / 2 + 3) / Math.abs(ddy) : 9);
       const sx = b.cx + ddx * Math.min(1, k), sy = b.cy + ddy * Math.min(1, k);
-      if (Math.hypot(ddx, ddy) > 6) lines += '<line x1="' + sx.toFixed(1) + '" y1="' + sy.toFixed(1) + '" x2="' + b.ax.toFixed(1) + '" y2="' + b.ay.toFixed(1) + '"/><circle cx="' + b.ax.toFixed(1) + '" cy="' + b.ay.toFixed(1) + '" r="2.5"/>';
+      if (Math.hypot(ddx, ddy) > 6) lines += '<line x1="' + sx.toFixed(1) + '" y1="' + sy.toFixed(1) + '" x2="' + b.vx.toFixed(1) + '" y2="' + b.vy.toFixed(1) + '"/><circle cx="' + b.vx.toFixed(1) + '" cy="' + b.vy.toFixed(1) + '" r="2.5"/>';
     }
     if (svg.innerHTML !== lines) svg.innerHTML = lines;
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Hh);
