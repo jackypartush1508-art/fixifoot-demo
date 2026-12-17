@@ -414,3 +414,13 @@ body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { co
 }
 .wz-intake-hero .wz-hero-floor, .wz-intake-hero::after { box-shadow: 0 0 34px rgba(50,190,255,.18); }
 @media (max-width: 800px) { .wz-intake-hero::after { bottom: 0; width: 96%; height: 26%; } .wz-intake-hero::before { width: 100%; } }
+
+/* v16.4 intake glow (ref4): subtle cyan perspective grid floor + brighter cyan rim/back-light behind the foot (desktop + phone) */
+.wz-intake-hero { isolation: isolate; }
+.wz-intake-hero .wz-grid-floor { position: absolute; z-index: 0; left: 50%; bottom: -4%; width: 150%; height: 46%; transform: translateX(-50%) perspective(420px) rotateX(62deg); transform-origin: 50% 100%; pointer-events: none;
+  background-image: linear-gradient(rgba(70,215,255,.30) 1px, transparent 1px), linear-gradient(90deg, rgba(70,215,255,.30) 1px, transparent 1px);
+  background-size: 34px 34px, 34px 34px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 70% at 50% 62%, #000 20%, transparent 78%); mask-image: radial-gradient(ellipse 62% 70% at 50% 62%, #000 20%, transparent 78%); }
+.wz-intake-hero::before { width: 100%; background: radial-gradient(ellipse at 50% 50%, rgba(60,210,255,.30), rgba(30,140,235,.14) 40%, transparent 68%), radial-gradient(ellipse 38% 46% at 50% 46%, rgba(150,240,255,.26), transparent 70%); filter: blur(1px); }
+.wz-intake-hero img { filter: brightness(1.22) saturate(1.15) drop-shadow(0 0 10px rgba(120,230,255,.55)) drop-shadow(0 0 30px rgba(60,200,255,.45)) drop-shadow(0 0 70px rgba(30,150,245,.30)); }
+@media (max-width: 800px) { .wz-intake-hero .wz-grid-floor { width: 130%; height: 52%; bottom: -6%; } }

@@ -39,7 +39,7 @@ function intakeHtml() {
 // v16.0 intake (ref4, in English): Name · Weight (kg) · Shoe type · Size → Continue
 function intakeForm() {
   const it = intake(), sand = W.cat === 'sandal';
-  return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
+  return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><i class="wz-grid-floor" aria-hidden="true"></i><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
     '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" value="' + esc(W.draftName || '') + '"></label>' +
     '<label class="field">Weight (kg)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 70" value="' + (it.weight_kg ?? '') + '"></label>' +
     (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
