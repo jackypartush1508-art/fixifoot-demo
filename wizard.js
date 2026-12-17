@@ -335,7 +335,47 @@ function fillDash(animate) {
   carouselHtml(sd);
   const ex = $('#dExpImg'); if (ex && m && W.fit[sd]?.shown) { try { const u = snapExploded(); if (u) ex.innerHTML = '<img alt="Exploded view: foot scan, contact layer, custom insole" src="' + u + '"><span class="xl l1">Foot Scan</span><span class="xl l2">Contact Layer</span><span class="xl l3">Custom Insole</span>'; } catch (e) { console.warn(e); } }
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
+  phoneFit(false);
 }
+// v16.3 phone fit page (ref2): viewer on top, a compact key summary, every other panel as a collapsed accordion. Phone only (<=600 px).
+const PHONE_Q = '(max-width: 600px)';
+let PHONE_OPEN = new Set();
+function keySumHtml() {
+  const sd = curSide(), m = W.fit[sd]?.m, em = W.engineMeta[sd] || {}, rs = em.recommended_size;
+  const contact = engPct(sd) ?? (m ? m.contact : null);
+  const lvl = em.support_level || levelNow();
+  const cell = (t, v, sub) => '<div class="d-ks"><small>' + t + '</small><b>' + v + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>';
+  return cell('Contact area', pct1(contact), engPct(sd) != null ? 'engine' : '') + cell('Support level', lvl ? esc(supportLabel(lvl)) : '\u2013', '') +
+    cell('Recommended size', rs && rs.eu != null ? 'EU ' + esc(rs.eu) : '\u2013', rs && rs.uk != null ? 'UK ' + esc(rs.uk) : '');
+}
+function phoneFit(reset) {
+  const host = $('#wzF3d'); if (!host) return;
+  if (reset) PHONE_OPEN = new Set();
+  let sum = $('#dKeySum');
+  if (!sum) { sum = document.createElement('div'); sum.id = 'dKeySum'; sum.className = 'glow d-keysum'; host.querySelector('#dHero')?.after(sum); }
+  const kh = keySumHtml(); if (sum.innerHTML !== kh) sum.innerHTML = kh;
+  const panels = [['#fsMatch', 'Fit Match'], ['#dPlantar', 'Plantar Contact Map'], ['#dPress', 'Pressure Distribution'], ['#dLegend', 'Gap / Contact Map'],
+    ['#dLayers', 'Exploded View'], ['#dSec', 'Cross Section'], ['#dSurf', 'Contact Surface'], ['#dSupport', 'Support Analysis'], ['#dLoad', 'Load Simulation'], ['.df-recs', 'Smart Recommendations']];
+  for (const [sel, name] of panels) {
+    const el = host.querySelector(sel); if (!el) continue;
+    el.classList.add('d-acc'); el.dataset.accKey = sel;
+    let btn = el.querySelector(':scope > .d-accbtn');
+    if (!btn) {
+      btn = document.createElement('button'); btn.type = 'button'; btn.className = 'd-accbtn';
+      const h = el.querySelector(':scope > h4');
+      btn.innerHTML = '<span>' + (h ? h.innerHTML : name) + '</span><i aria-hidden="true"></i>';
+      el.prepend(btn);
+      btn.onclick = () => { const open = !el.classList.contains('open'); el.classList.toggle('open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open) PHONE_OPEN.add(sel); else PHONE_OPEN.delete(sel); if (open && matchMedia(PHONE_Q).matches) setTimeout(() => { fillDash(false); }, 380); };
+    } else if (sel === '#fsMatch') { const h = el.querySelector(':scope > h4'); if (h) btn.querySelector('span').innerHTML = h.innerHTML; }
+    const open = PHONE_OPEN.has(sel); el.classList.toggle('open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    let body = el.querySelector(':scope > .d-accbody');
+    if (!body) { body = document.createElement('div'); body.className = 'd-accbody'; const inn = document.createElement('div'); inn.className = 'd-accin'; body.appendChild(inn); el.appendChild(body); }
+    const inn = body.firstElementChild;
+    for (const c of [...el.children]) if (c !== btn && c !== body) inn.appendChild(c);
+  }
+  if (!host._phResize) { host._phResize = true; matchMedia(PHONE_Q).addEventListener?.('change', () => { if ($('#wzF3d')) fillDash(false); }); }
+}
+
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
 function prefetchOthers(sd) {
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
@@ -348,7 +388,7 @@ function bind3() {
     onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
     onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
     customer: studioCust(), order: studioOrder() });
-  W.side = curSide(); fillDash(true);
+  W.side = curSide(); phoneFit(true); fillDash(true);
   $$('[data-car]').forEach(b => b.onclick = () => { const n = W.fit[curSide()]?.sections?.length || 5; W.car = ((W.car ?? 1) + +b.dataset.car + n) % n; carouselHtml(curSide()); });
   const sl = $('[data-section]'); if (sl) sl.addEventListener('input', () => { $('#dSecPct').textContent = sl.value + '%'; });
   $$('[data-layer]').forEach(c => c.onchange = () => setLayer(c.dataset.layer, c.checked));
