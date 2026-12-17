@@ -1,0 +1,1 @@
+Decorative foot skin and bone meshes derived from BodyParts3D (c) The Database Center for Life Science, licensed under CC BY-SA 2.1 Japan (https://lifesciencedb.jp/bp3d/). Illustration only - no measurements are taken from these meshes. Re-shaped and scaled to the scanned foot length/width in the browser.
