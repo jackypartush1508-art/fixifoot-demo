@@ -379,7 +379,7 @@ function phoneFit(reset) {
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
 // v16.4: the engine computes one foot at a time and the tunnel holds the first response until the second request finishes,
 // so the other foot is requested only after the displayed foot's engine result has arrived (right foot visible ~13 s sooner).
-let othersWait = null;
+let othersWait = null; const othersDone = new Set();
 // v16.4: render the exploded-view thumbnail when the browser is idle, after the main 3D fit is on screen
 let expThumbPending = false;
 function scheduleExplodedThumb(sd) {
@@ -390,16 +390,19 @@ function scheduleExplodedThumb(sd) {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
 }
 function prefetchOthers(sd) {
-  if (othersWait === sd && !W.fit[sd]?.m) return;
-  if (!W.fit[sd]?.m && !othersWait) {
+  // v16.4 fix: wait for the displayed foot's engine result only ONCE (engineFor resolves before the fit metrics are stored,
+  // so re-waiting on W.fit[sd].m looped forever and froze the page)
+  if (othersWait === sd) return;
+  if (!othersDone.has(sd) && !W.fit[sd]?.m) {
     othersWait = sd;
-    engineFor(A, sd, studioCust(), studioOrder(), {}).catch(() => null).then(() => { othersWait = null; if (W.step === 4) prefetchOthers(sd); });
+    engineFor(A, sd, studioCust(), studioOrder(), {}).catch(() => null).then(() => { othersWait = null; othersDone.add(sd); if (W.step === 4) prefetchOthers(sd); });
     return;
   }
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
 function bind3() {
   const host = $('#wzF3d');
+  if (!SIDES.some(x => W.fit[x]?.m)) { othersDone.clear(); othersWait = null; } // v16.4 fix: fresh fitting waits again
   prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; engRaw(sd, r); },
