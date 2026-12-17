@@ -39,11 +39,12 @@ function intakeHtml() {
 // v16.0 intake (ref4, in English): Name · Weight (kg) · Shoe type · Size → Continue
 function intakeForm() {
   const it = intake(), sand = W.cat === 'sandal';
-  return '<div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3>' +
+  return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
     '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" value="' + esc(W.draftName || '') + '"></label>' +
     '<label class="field">Weight (kg)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 70" value="' + (it.weight_kg ?? '') + '"></label>' +
     (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
-    '<div class="wz-size"><label class="field">Size<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div></div>';
+    '<div class="wz-size"><label class="field">Size<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
+    '<div class="wz-bottom wz-intake-go"><button class="btn ghost" id="wzBackI">← Back</button><button class="btn primary big wz-next" id="wzNext">Continue ›</button></div></div></div>';
 }
 function staffHtml() {
   const it = intake();
@@ -101,6 +102,7 @@ function render() {
   const root = $('#wizRoot'); if (!root) return;
   const body = W.done ? doneHtml() : [null, step0, step1, step2, step3, step4][W.step]();
   document.body.classList.toggle('fx-dash', W.step === 4 && !W.done);
+  document.body.classList.toggle('fx-intake', W.step === 2 && !!W.newMode && !W.done);
   const key = W.done ? 'done' : String(W.step), anim = key !== W._lastKey && !reducedMotion(); W._lastKey = key;
   root.innerHTML = head() + nav() + '<div class="wz-body ' + (anim ? 'wz-anim' : '') + ' wz-s' + W.step + '">' + body + '</div>';
   bindNav(); (W.done ? bindDone : [null, bind0, bind1, bind2, bind3, bind4][W.step])();
@@ -120,8 +122,8 @@ function setDefaultProduct(force) { const s = A.state; if (force || !s.product |
 function step1() {
   const all = A.crmAll(), q = W.q.trim().toLowerCase();
   const list = (q ? all.filter(c => (c.name || '').toLowerCase().includes(q) || (c.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§')) : all.slice().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))).slice(0, 8);
-  return '<h2 class="wz-h">Who is the customer?</h2>' +
-    (W.newMode ? intakeForm() + bottom(true, true, 'Continue →') +
+  return (W.newMode ? '' : '<h2 class="wz-h">Who is the customer?</h2>') +
+    (W.newMode ? intakeForm() +
       '<button class="btn ghost wz-link" id="wzOld">Find an existing customer instead</button>'
     : '<button class="btn ghost wz-link" id="wzType">← ' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + ' · change</button><button class="btn primary big wz-wide" id="wzNew">＋ New customer</button><input id="wzQ" class="wz-in wz-search" placeholder="Search name or mobile" value="' + esc(W.q) + '">' +
       '<button class="wz-row wz-ben" id="wzBen"><b>Benjamin</b><small>EZSTEP scan ready · tap to continue</small><span>›</span></button>' +
@@ -143,7 +145,7 @@ async function loadBenjaminScans() {
 function bind1() {
   $('#wzBack') && ($('#wzBack').onclick = () => go(1)); $('#wzType') && ($('#wzType').onclick = () => go(1));
   if (W.newMode) {
-    bindIntake(); const nm = $('#wzName'); nm.oninput = () => W.draftName = nm.value; if (!W.draftName) nm.focus(); $('#wzOld').onclick = () => { W.newMode = false; render(); };
+    bindIntake(); $('#wzBackI') && ($('#wzBackI').onclick = () => { W.newMode = false; render(); }); const nm = $('#wzName'); nm.oninput = () => W.draftName = nm.value; if (!W.draftName) nm.focus(); $('#wzOld').onclick = () => { W.newMode = false; render(); };
     $('#wzNext').onclick = () => { const n = $('#wzName').value.trim(); if (!n) { A.toast('Type the customer name'); $('#wzName').focus(); return; }
       const keep = { ...intake() }; freshState(); W.cust = { name: n, phone: '', isNew: true }; W.intake = keep; W.draftName = W.draftPhone = ''; W.showName = false; go(3); };
     return;
