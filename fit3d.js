@@ -232,7 +232,7 @@ function boneMaterial(op) {
 function decoMaterial(op) {
   return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#3b7cc4') }, c2: { value: new THREE.Color('#bfe0f7') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); gl_FragColor = vec4(col, (0.17 + 0.46 * f) * op); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); vec3 lit = normalize(vec3(-0.45, 0.75, 0.5)); float sp = pow(max(0.0, dot(reflect(-lit, N), normalize(vV))), 24.0); col += vec3(0.35) * sp; gl_FragColor = vec4(col, (0.2 + 0.5 * f + 0.25 * (1.0 - li) + 0.2 * sp) * op); }',
     transparent: true, depthWrite: false, side: THREE.DoubleSide });
 }
 // X-ray foot: fresnel rim glow, additive, opacity uniform (0..1)
@@ -291,13 +291,13 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const insMesh = new THREE.Mesh(colourInsole(ins, G, grid), (() => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.emissive = new THREE.Color(0x000000); m.emissiveIntensity = 1.0; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.9;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>'); }; return m; })());
   insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
   { const rg = colourInsole(ins, G, grid); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
-    const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    const C0 = rg.attributes.color; for (let t = 0; t < P0.count; t += 3) { const ny = (N0.getY(t) + N0.getY(t + 1) + N0.getY(t + 2)) / 3; if (ny > 0.8 || ny < -0.3) for (let q = 0; q < 3; q++) { C0.setXYZ(t + q, 0, 0, 0); } }
-    rim.name = 'f3dRimGlow'; rim.scale.set(1.03, 1, 1.03); rim.visible = S.layers.insole; rim.renderOrder = 1; grp.add(rim); }
+    const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const C0 = rg.attributes.color; for (let t = 0; t < P0.count; t += 3) { const ny = (N0.getY(t) + N0.getY(t + 1) + N0.getY(t + 2)) / 3; if (ny > 0.55 || ny < -0.3) for (let q = 0; q < 3; q++) { C0.setXYZ(t + q, 0, 0, 0); } }
+    rim.name = 'f3dRimGlow'; rim.scale.set(1.03, 1, 1.03); { const halo = rim.clone(); halo.material = rim.material.clone(); halo.material.opacity = 0.28; halo.scale.set(1.075, 1, 1.075); halo.name = 'f3dRimHalo'; halo.renderOrder = 0; grp.add(halo); } rim.visible = S.layers.insole; rim.renderOrder = 1; grp.add(rim); }
   const lg = logoDecal(ins); if (lg) { lg.visible = S.layers.insole; grp.add(lg); }
   const footGrp = new THREE.Group(); footGrp.name = 'f3dFootGrp';
   const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01 && S.layers.foot; footGrp.add(footMesh);
-  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = S.layers.contact; if (!S.explode) { cl.material.opacity = 0.5; cl.scale.set(1.012, 1, 1.012); cl.position.y = -1.2; } footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
+  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = S.layers.contact; if (!S.explode) { cl.material.opacity = 0.25; cl.scale.set(1.012, 1, 1.012); cl.position.y = -1.2; } footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
   let deco = null; try { deco = decorativeFoot(foot, prep.md.medialX); if (deco) { deco.visible = S.layers.foot; footGrp.add(deco); } } catch (e) { console.warn('deco foot', e); }
   grp.add(footGrp);
   const fb = new THREE.Box3(); for (const m of [insMesh, footMesh]) { m.geometry.computeBoundingBox(); fb.union(m.geometry.boundingBox); }
