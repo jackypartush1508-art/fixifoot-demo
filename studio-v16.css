@@ -158,3 +158,4 @@ body:has(.wz-intake-c) #s-wiz .wz-bottom { max-width: 560px; margin-inline: auto
 
 @media (max-width: 600px) { .dh-top h4 { display: none; } .dh-top .fs-srcchip { order: 3; flex-basis: 100%; text-align: center; } .dh-top .fs-sides { flex: 1; } .dh-badge { top: auto; bottom: 74px; inset-inline-end: auto; left: 16px; } }
 @media (max-width: 600px) { .dh-top .fs-srcchip { position: static !important; transform: none !important; } }
+@media print { #fxReport .rp-legend, #fxReport .rp-legend b, #fxReport .rp-tile b, #fxReport .rp-tile h3, #fxReport .rp-gauge b, #fxReport .rp-chip b, #fxReport .rp-title h1, #fxReport .rp-regc b { color: #10213a !important; } #fxReport .rp-tile > small, #fxReport .rp-tile b small, #fxReport .rp-title p, #fxReport .rp-chip small, #fxReport .rp-soles figcaption, #fxReport .rp-vgrid figcaption { color: #50637b !important; } #fxReport .rp-c, #fxReport .rp-hero { break-inside: avoid; } }
