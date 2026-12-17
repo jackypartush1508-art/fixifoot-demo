@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { side: null, opacity: 0.45, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.45, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
@@ -221,11 +221,11 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const G = gridSpec(ins); let grid = null;
   if (gap) grid = smoothClasses(fillGaps(bandGridXZ(foot, gap.G.band, G), G, 3), G, 1);
   const insMesh = new THREE.Mesh(colourInsole(ins, G, grid), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }));
-  insMesh.name = 'f3dInsole'; grp.add(insMesh);
-  const lg = logoDecal(ins); if (lg) grp.add(lg);
+  insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
+  const lg = logoDecal(ins); if (lg) { lg.visible = S.layers.insole; grp.add(lg); }
   const footGrp = new THREE.Group(); footGrp.name = 'f3dFootGrp';
-  const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01; footGrp.add(footMesh);
-  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = !!S.explode; footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
+  const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01 && S.layers.foot; footGrp.add(footMesh);
+  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = !!S.explode && S.layers.contact; footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
   grp.add(footGrp);
   const fb = new THREE.Box3(); for (const m of [insMesh, footMesh]) { m.geometry.computeBoundingBox(); fb.union(m.geometry.boundingBox); }
   platform(grp, fb); const sp = sectionPlane(fb); grp.add(sp);
@@ -276,8 +276,8 @@ export function panelHtml(sides, id = 'f3d') {
 }
 export function viewerHtml() {
   return '<div class="viewer f3d-view" data-view><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><i></i><span>Analyzing the fit…</span></div>' +
-    '<div class="f3d-bar"><button data-f3act="spin" title="Rotate" aria-label="Rotate">⟳</button><button data-f3act="in" aria-label="Zoom in">＋</button><button data-f3act="out" aria-label="Zoom out">－</button><button data-f3act="reset" aria-label="Reset view">⌖</button>' +
-    '<label class="f3d-op"><span>Foot</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
+    '<div class="f3d-bar"><button data-f3act="spin" class="' + (S.spin ? 'on' : '') + '" aria-label="Rotate"><i>⟳</i><small>Rotate</small></button><button data-f3act="pan" aria-label="Pan"><i>✥</i><small>Pan</small></button><button data-f3act="in" aria-label="Zoom in"><i>⊕</i><small>Zoom</small></button><button data-f3act="out" aria-label="Zoom out"><i>⊖</i><small>Out</small></button><button data-f3act="explode" class="' + (S.explode ? 'on' : '') + '" aria-label="Explode"><i>⇕</i><small>Explode</small></button><button data-f3act="reset" aria-label="Reset view"><i>⌖</i><small>Reset</small></button>' +
+    '<label class="f3d-op"><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
 }
 // mount/refresh. opts: { A, sides, customer, order, rx, onEngine(side, r), onFit(side, {m, grid, kind}) }
 export function mountFit3D(host, opts) {
@@ -292,6 +292,8 @@ export function mountFit3D(host, opts) {
   const op = q('[data-opacity]'); if (op) op.oninput = () => { S.opacity = +op.value / 100; const ov = q('[data-opv]'); if (ov) ov.textContent = op.value + '%'; setOpacity(vw); };
   qa('[data-f3act]').forEach(b => b.onclick = () => { const a = b.dataset.f3act; if (a === 'spin') { S.spin = !vw.autoSpin; vw.autoSpin = S.spin; b.classList.toggle('on', S.spin); }
     else if (a === 'reset') { S.zoom = 1; angleView(vw, 'iso', vw.medialX ?? -1, false); }
+    else if (a === 'pan') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); vw.controls.noPan = !on; if (vw.controls.mouseButtons) vw.controls.mouseButtons.LEFT = on ? 2 : 0; vw.autoSpin = false; }
+    else if (a === 'explode') { setExplode(!S.explode); b.classList.toggle('on', S.explode); opts.onExplode?.(S.explode); }
     else { const f = a === 'in' ? 0.82 : 1.22; S.zoom = Math.min(2.2, Math.max(0.45, S.zoom * f)); const d = vw.camera.position.clone().sub(vw.controls.target); vw.camera.position.copy(vw.controls.target).addScaledVector(d, f); } });
   qa('[data-f3v]').forEach(b => { b.onclick = () => angleView(vw, b.dataset.f3v, vw.medialX ?? -1, false); });
   const ex = q('[data-explode]'); if (ex) { ex.checked = !!S.explode; ex.onchange = () => { S.explode = ex.checked; const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) g.position.y = S.explode ? 30 : 0; }; }
@@ -318,7 +320,10 @@ export function mountFit3D(host, opts) {
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
-export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) g.position.y = S.explode ? 30 : 0; const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode; } }
+export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) g.position.y = S.explode ? 30 : 0; const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); }
+export const isExploded = () => S.explode;
+export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
+export const layersOf = () => ({ ...S.layers });
 export function setView(name) { for (const [el, vw] of S.viewers) if (el.isConnected) angleView(vw, name, vw.medialX ?? -1, false); }
 function metaLine(m) {
   const bits = []; if (m.shoe_type) bits.push('Shoe: ' + m.shoe_type); if (m.support_level) bits.push('Support: ' + m.support_level);

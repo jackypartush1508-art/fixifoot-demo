@@ -11,7 +11,7 @@ export const BANDS = [
 export const bandOfGap = d => { const a = Math.abs(d); return a <= 0.5 ? 0 : a <= 1.0 ? 1 : a <= 1.5 ? 2 : 3; };
 // band per foot vertex: class 2 (planned support) -> perfect contact, class 5 (pressing beyond plan) -> needs a check
 export function bandOf(d, cls) { if (cls === 5) return 3; if (cls === 2) return 0; if (!isFinite(d)) return -1; return d < 0 ? 0 : bandOfGap(d); } // below the insole top but not "pressing beyond plan" = the planned soft-tissue squeeze -> contact
-export const ZONES = [['heel', 'Heel', 0, 0.22], ['arch', 'Arch', 0.22, 0.58], ['ball', 'Ball of foot', 0.58, 0.8], ['toes', 'Toes', 0.8, 1.01]];
+export const ZONES = [['heel', 'Heel', 0, 0.2], ['arch', 'Arch', 0.2, 0.42], ['midfoot', 'Midfoot', 0.42, 0.6], ['forefoot', 'Forefoot', 0.6, 0.82], ['toes', 'Toes', 0.82, 1.01]];
 
 function closestSq(px, py, pz, T, o) { // squared distance point -> triangle (Ericson, Real-Time Collision Detection 5.1.5)
   const ax = T[o], ay = T[o + 1], az = T[o + 2], bx = T[o + 3], by = T[o + 4], bz = T[o + 5], cx = T[o + 6], cy = T[o + 7], cz = T[o + 8];
@@ -88,58 +88,86 @@ export function computeGap(foot, ins, classes = null, { cell = 3, maxD = 8, cove
     let d = Math.sqrt(best); if (!isFinite(d) || d > maxD) d = maxD; // capped: "more than maxD"
     const top = hAt(HF, px, pz); if (isFinite(top) && py < top - 0.05) d = -d; gapU[u] = d - coverMm;
   }
+  let touchU = 0; for (let u = 0; u < nU; u++) if (gapU[u] <= 0.5 && isFinite(hAt(HF, U[3 * u], U[3 * u + 2]))) touchU++; // touching scan points
   // per corner: gap, mask (over the insole footprint, not engine class 0), band
   const gap = new Float32Array(nC), band = new Int8Array(nC); let zmin = Infinity, zmax = -Infinity;
   const inside = new Uint8Array(nC);
   for (let i = 0; i < nC; i++) { gap[i] = gapU[uidx[i]]; const x = foot[3 * i], z = foot[3 * i + 2]; const top = hAt(HF, x, z);
     const ok = isFinite(top) && (!classes || classes[i] !== 0); inside[i] = ok ? 1 : 0; band[i] = ok ? bandOf(gap[i], classes ? classes[i] : -1) : -1;
     if (ok) { if (z < zmin) zmin = z; if (z > zmax) zmax = z; } }
-  return { gap, band, inside, zmin, zmax, HF, ms: Date.now() - t0, nUnique: nU, hasClasses: !!classes, coverMm };
+  return { gap, band, inside, zmin, zmax, HF, ms: Date.now() - t0, nUnique: nU, hasClasses: !!classes, coverMm, touchU };
 }
 // area-weighted metrics + callouts + recommendations from a computeGap result
+// medial side of the foot in the display frame: the arch (midfoot) of the plantar scan sits higher on the medial side
+export function medialSign(foot, G) {
+  const L = Math.max(1, G.zmax - G.zmin); let x0 = Infinity, x1 = -Infinity;
+  for (let i = 0; i < G.inside.length; i++) if (G.inside[i]) { const x = foot[3 * i]; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  const cx = (x0 + x1) / 2; let yl = 0, nl = 0, yr = 0, nr = 0;
+  for (let i = 0; i < G.inside.length; i++) { if (!G.inside[i]) continue; const f = (G.zmax - foot[3 * i + 2]) / L; if (f < 0.3 || f > 0.6) continue; const x = foot[3 * i], y = foot[3 * i + 1]; if (x < cx) { yl += y; nl++; } else { yr += y; nr++; } }
+  return { sign: (nr ? yr / nr : 0) > (nl ? yl / nl : 0) ? 1 : -1, cx }; // +1 = medial is +x
+}
+// support zones along the foot (fraction of length from the heel) and the four callout spots of the 3D view
+export const SUPPORT_ZONES = [['heel', 'Heel', 0, 0.2], ['arch', 'Arch', 0.2, 0.42], ['midfoot', 'Midfoot', 0.42, 0.6], ['forefoot', 'Forefoot', 0.6, 0.82], ['toes', 'Toes', 0.82, 1.01]];
+export const CALL_ZONES = [['heel', 'Heel', 0, 0.2, 0], ['latArch', 'Lateral Arch', 0.3, 0.6, -1], ['met', 'Metatarsal', 0.62, 0.8, 0], ['toes', 'Toes', 0.84, 1.01, 0]];
+// area-weighted metrics + callouts + recommendations from a computeGap result
 export function fitMetrics(foot, G, classes = null) {
-  const nC = foot.length / 3, L = Math.max(1, G.zmax - G.zmin), bandA = [0, 0, 0, 0];
-  const zone = {}; for (const [k] of ZONES) zone[k] = { a: 0, ok1: 0, gaps: [], sx: 0, sy: 0, sz: 0, n: 0, red: 0 };
-  let tot = 0, planned = 0, press = 0;
+  const nC = foot.length / 3, L = Math.max(1, G.zmax - G.zmin), bandA = [0, 0, 0, 0], med = medialSign(foot, G);
+  const mk = () => ({ a: 0, ok1: 0, red: 0, gs: 0, gn: 0, sx: 0, sy: 0, sz: 0 });
+  const zone = Object.fromEntries(SUPPORT_ZONES.map(z => [z[0], mk()])), call = Object.fromEntries(CALL_ZONES.map(z => [z[0], mk()]));
+  let tot = 0, planned = 0, press = 0, touchPts = 0;
+  for (let i = 0; i < nC; i++) if (G.inside[i] && G.band[i] === 0) touchPts++;
+  const add = (zz, a, b, g, ax, ay, az) => { zz.a += a; if (b <= 1) zz.ok1 += a; if (b === 3) zz.red += a; zz.gs += g * a; zz.gn += a; zz.sx += ax * a; zz.sy += ay * a; zz.sz += az * a; };
   for (let t = 0; t < nC; t += 3) {
-    let ins = 0, bsum = [0, 0, 0, 0]; for (let q = 0; q < 3; q++) if (G.inside[t + q] && G.band[t + q] >= 0) { ins++; bsum[G.band[t + q]]++; } if (ins < 2) continue;
+    let ins = 0; const bsum = [0, 0, 0, 0]; for (let q = 0; q < 3; q++) if (G.inside[t + q] && G.band[t + q] >= 0) { ins++; bsum[G.band[t + q]]++; } if (ins < 2) continue;
     const o = 3 * t, ax = foot[o], az = foot[o + 2], bx = foot[o + 3], bz = foot[o + 5], cx = foot[o + 6], cz = foot[o + 8];
-    const a = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2; if (!(a > 0)) continue; // plan-view area
+    const a = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2; if (!(a > 0)) continue; // plan-view area (mm²)
     let b = 0; for (let q = 1; q < 4; q++) if (bsum[q] > bsum[b]) b = q; bandA[b] += a; tot += a;
     if (classes) { if (classes[t] === 2) planned += a; if (classes[t] === 5) press += a; }
-    const zc = (az + bz + cz) / 3, f = (G.zmax - zc) / L, Z = ZONES.find(z => f >= z[2] && f < z[3]); if (!Z) continue; const zz = zone[Z[0]];
-    zz.a += a; if (b <= 1) zz.ok1 += a; if (b === 3) zz.red += a;
-    const g = (G.gap[t] + G.gap[t + 1] + G.gap[t + 2]) / 3; /* signed; pressed in (planned squeeze) counts as 0 mm */ zz.gaps.push(classes && classes[t] === 2 ? 0 : Math.max(0, g));
-    zz.sx += (ax + bx + cx) / 3 * a; zz.sy += (foot[o + 1] + foot[o + 4] + foot[o + 7]) / 3 * a; zz.sz += zc * a; zz.n += a;
+    const xc = (ax + bx + cx) / 3, yc = (foot[o + 1] + foot[o + 4] + foot[o + 7]) / 3, zc = (az + bz + cz) / 3, f = (G.zmax - zc) / L;
+    const g = classes && classes[t] === 2 ? 0 : Math.max(0, (G.gap[t] + G.gap[t + 1] + G.gap[t + 2]) / 3); // pressed in (planned squeeze) counts as 0 mm
+    const Z = SUPPORT_ZONES.find(z => f >= z[2] && f < z[3]); if (Z) add(zone[Z[0]], a, b, g, xc, yc, zc);
+    const side = Math.sign((xc - med.cx) * med.sign) || 1; // +1 medial, -1 lateral
+    for (const C of CALL_ZONES) if (f >= C[2] && f < C[3] && (!C[4] || C[4] === side)) add(call[C[0]], a, b, g, xc, yc, zc);
   }
-  const pct = v => tot ? Math.round(v / tot * 1000) / 10 : 0;
+  const pct = v => tot ? Math.round(v / tot * 1000) / 10 : 0, r1 = v => Math.round(v * 10) / 10;
   const bands = bandA.map(pct), fitMatch = Math.round((bandA[0] + bandA[1]) / (tot || 1) * 1000) / 10;
-  const sup = ['heel', 'arch', 'ball'].reduce((s, k) => [s[0] + zone[k].ok1, s[1] + zone[k].a], [0, 0]);
-  const med = a => { if (!a.length) return null; let s = 0; for (const v of a) s += v; return s / a.length; }; // average gap (pressing counts as 0)
-  const callouts = ZONES.map(([k, name]) => { const z = zone[k]; if (!z.n) return null; const m = med(z.gaps); return { key: k, name, mm: Math.round(m * 10) / 10, band: bandOfGap(m), okPct: Math.round(z.ok1 / z.a * 100), redPct: Math.round(z.red / z.a * 100), pos: [z.sx / z.n, z.sy / z.n, z.sz / z.n] }; }).filter(Boolean);
-  return { fitMatch, contact: bands[0], bands, support: sup[1] ? Math.round(sup[0] / sup[1] * 1000) / 10 : 0, planned: pct(planned), pressing: pct(press), areaCm2: Math.round(tot / 100), callouts, recs: recommendations(fitMatch, bands, callouts, pct(press)) };
+  const rows = (defs, src) => defs.map(([k, name]) => { const z = src[k]; if (!z.gn) return null; const mm = z.gs / z.gn; return { key: k, name, mm: r1(mm), band: bandOfGap(mm), okPct: Math.round(z.ok1 / z.a * 100), redPct: Math.round(z.red / z.a * 100), pos: [z.sx / z.gn, z.sy / z.gn, z.sz / z.gn] }; }).filter(Boolean);
+  const zones = rows(SUPPORT_ZONES, zone), callouts = rows(CALL_ZONES, call);
+  const sup = ['heel', 'arch', 'midfoot', 'forefoot'].reduce((s, k) => [s[0] + zone[k].ok1, s[1] + zone[k].a], [0, 0]);
+  return { fitMatch, contact: bands[0], bands, support: sup[1] ? r1(sup[0] / sup[1] * 100) : 0, planned: pct(planned), pressing: pct(press), areaCm2: Math.round(tot / 100), contactCm2: Math.round(bandA[0] / 100), touchPts: G.touchU ?? touchPts, medial: med.sign, zones, callouts, recs: recommendations(fitMatch, bands, zones, pct(press)) };
 }
-export function verdictOf(fm) { return fm >= 90 ? { cls: 'good', text: 'Excellent fit' } : fm >= 75 ? { cls: 'good', text: 'Good fit' } : fm >= 55 ? { cls: 'check', text: 'Fair fit – quick check' } : { cls: 'bad', text: 'Needs a check' }; }
-export function recommendations(fm, bands, callouts, press) {
-  const z = k => callouts.find(c => c.key === k), out = [], v = verdictOf(fm);
-  out.push({ ok: v.cls === 'good', k: 'Fit', t: v.text });
-  const heel = z('heel'), arch = z('arch'), ball = z('ball');
-  if (heel) out.push(heel.okPct >= 70 ? { ok: true, k: 'Heel', t: 'Well cupped' } : { ok: false, k: 'Heel', t: 'Small gap at the heel – check the heel cup' });
-  if (arch) out.push(arch.okPct >= 60 ? { ok: true, k: 'Arch support', t: 'Touching the arch' } : { ok: false, k: 'Arch support', t: 'Gap under the arch – check before printing' });
-  if (ball) out.push(ball.okPct >= 60 ? { ok: true, k: 'Ball of foot', t: 'Even contact' } : { ok: false, k: 'Ball of foot', t: 'Some gap under the ball of the foot' });
-  const toes = z('toes'); if (toes) out.push(toes.mm <= 3 ? { ok: true, k: 'Toes', t: toes.okPct >= 60 ? 'Comfortable contact' : 'A little free space – normal, gives the toes room' } : { ok: false, k: 'Toes', t: 'Large gap under the toes – check the scan' });
-  if (press > 3) out.push({ ok: false, k: 'Firm spots', t: 'A few firm spots – a staff check is suggested' });
-  const need = out.some(x => !x.ok && x.k !== 'Fit') || v.cls === 'bad';
-  out.push({ ok: !need, k: 'Adjustments', t: need ? 'Suggested – see the notes above' : 'Not needed' });
+export function verdictOf(fm) { return fm >= 90 ? { cls: 'good', text: 'Optimal fit' } : fm >= 75 ? { cls: 'good', text: 'Good fit' } : fm >= 55 ? { cls: 'check', text: 'Fair fit – quick check' } : { cls: 'bad', text: 'Needs a check' }; }
+export function recommendations(fm, bands, zones, press) {
+  const z = k => zones.find(c => c.key === k), out = [], v = verdictOf(fm);
+  out.push({ ok: v.cls === 'good', k: 'Fit', t: v.cls === 'good' ? 'Optimal' : v.text });
+  const heel = z('heel'), arch = z('arch'), fore = z('forefoot'), toes = z('toes');
+  if (arch) out.push(arch.okPct >= 60 ? { ok: true, k: 'Arch Support', t: 'Correct' } : { ok: false, k: 'Arch Support', t: 'Gap under the arch' });
+  if (heel) out.push(heel.okPct >= 70 ? { ok: true, k: 'Heel', t: 'Well cupped' } : { ok: false, k: 'Heel', t: 'Small gap at the heel' });
+  if (fore && fore.okPct < 60) out.push({ ok: false, k: 'Forefoot', t: 'Some gap under the ball of the foot' });
+  if (toes && toes.mm > 3) out.push({ ok: false, k: 'Toes', t: 'Large gap under the toes – check the scan' });
+  if (press > 3) out.push({ ok: false, k: 'Firm spots', t: 'A few firm spots – staff check suggested' });
   return out;
 }
-// small plan-view band grid for the PDF / 2D maps: rows heel->toe, cols medial-agnostic x (min->max). Returns { nx, nz, codes } codes: '.' none, '0'..'3'
+// plan-view grid (rows heel->toe, columns across): majority band per cell ('.' none, '0'..'3') + average signed gap per cell
 export function bandGrid(foot, G, nx = 26, nz = 60) {
   let x0 = Infinity, x1 = -Infinity; for (let i = 0; i < G.inside.length; i++) if (G.inside[i]) { const x = foot[3 * i]; if (x < x0) x0 = x; if (x > x1) x1 = x; }
-  const W = x1 - x0, L = G.zmax - G.zmin, votes = new Uint16Array(nx * nz * 4);
-  for (let i = 0; i < G.band.length; i++) { const b = G.band[i]; if (b < 0) continue; const ii = Math.min(nx - 1, Math.floor((foot[3 * i] - x0) / W * nx)), jj = Math.min(nz - 1, Math.floor((G.zmax - foot[3 * i + 2]) / L * nz)); votes[(jj * nx + ii) * 4 + b]++; }
-  let codes = ''; for (let k = 0; k < nx * nz; k++) { let best = -1, bv = 0; for (let b = 0; b < 4; b++) if (votes[k * 4 + b] > bv) { bv = votes[k * 4 + b]; best = b; } codes += best < 0 ? '.' : String(best); }
-  return { nx, nz, codes, widthMm: Math.round(W), lengthMm: Math.round(L) };
+  const W = x1 - x0, L = G.zmax - G.zmin, votes = new Uint16Array(nx * nz * 4), gs = new Float32Array(nx * nz), gn = new Uint16Array(nx * nz);
+  for (let i = 0; i < G.band.length; i++) { const b = G.band[i]; if (b < 0) continue; const ii = Math.min(nx - 1, Math.floor((foot[3 * i] - x0) / W * nx)), jj = Math.min(nz - 1, Math.floor((G.zmax - foot[3 * i + 2]) / L * nz)); const k = jj * nx + ii; votes[k * 4 + b]++; gs[k] += b === 0 ? Math.min(0, G.gap[i]) : G.gap[i]; gn[k]++; }
+  let codes = ''; const gaps = []; for (let k = 0; k < nx * nz; k++) { let best = -1, bv = 0; for (let b = 0; b < 4; b++) if (votes[k * 4 + b] > bv) { bv = votes[k * 4 + b]; best = b; } codes += best < 0 ? '.' : String(best); gaps.push(gn[k] ? Math.round(gs[k] / gn[k] * 100) / 100 : null); }
+  return { nx, nz, codes, gaps, widthMm: Math.round(W), lengthMm: Math.round(L), cellMm2: (W / nx) * (L / nz) };
+}
+// SIMULATED standing load (not measured): half the body weight on each foot, shared over the sole in proportion to how firmly
+// each cell touches the insole (pressed in > touching > small gap; cells more than 3 mm away carry nothing). Output kPa per cell.
+export function loadSim(grid, weightKg) {
+  const w = +weightKg; if (!grid?.gaps || !(w > 0)) return null;
+  const N = grid.nx * grid.nz, wt = new Float32Array(N); let sum = 0;
+  for (let k = 0; k < N; k++) { const g = grid.gaps[k]; if (g == null) continue; const s = g <= 0 ? 1 + Math.min(2, -g) * 0.35 : g < 3 ? Math.exp(-g / 0.6) : 0; wt[k] = s; sum += s * grid.cellMm2; }
+  if (!sum) return null;
+  const F = w * 9.81 / 2, kpa = new Float32Array(N).fill(NaN); let peak = 0, loaded = 0, ps = 0, heel = 0, fore = 0;
+  for (let k = 0; k < N; k++) { if (grid.gaps[k] == null) continue; const p = F * wt[k] / sum * 1000; kpa[k] = p; if (wt[k] > 0) { loaded += grid.cellMm2; ps += p * grid.cellMm2; if (p > peak) peak = p; const j = Math.floor(k / grid.nx) / grid.nz; if (j < 0.4) heel += p * grid.cellMm2; else if (j >= 0.6) fore += p * grid.cellMm2; } }
+  const mean = ps / loaded; let even = 0; for (let k = 0; k < N; k++) if (wt[k] > 0 && kpa[k] <= mean * 1.5) even += grid.cellMm2;
+  const tot = heel + fore || 1;
+  return { kpa, peak: Math.round(peak), mean: Math.round(mean), balance: Math.round(even / loaded * 100), heelPct: Math.round(heel / tot * 100), forePct: Math.round(fore / tot * 100), loadedCm2: Math.round(loaded / 100), weightKg: w };
 }
 // cross-section at fraction f (0 heel -> 1 toes): foot points (x, y) near the plane, insole top profile, median gap
 export function section(foot, G, f) { const cv = G.coverMm || 0;

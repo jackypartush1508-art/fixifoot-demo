@@ -4,8 +4,8 @@
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
 import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
-import { mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView } from './fit3d.js'; // v16.0 fit studio
-import { BANDS, verdictOf, ZONES } from './gapfit.js';
+import { mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
+import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let A = null, P = null; // app internals, production module
@@ -59,7 +59,8 @@ function nav() {
     '<label class="wz-adv"><input type="checkbox" id="wzAdv" ' + (isAdvanced() ? 'checked' : '') + '> Advanced</label></div>';
 }
 function moreSheet() {
-  A.sheet('<h3>More</h3><div class="wz-more">' + [['printers', '🖨 Printers'], ['reports', '📊 Dashboard'], ['capture', '📷 Phone photo scan'], ['integrations', '🔌 POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="staff">🛠 Full staff dashboard</button></div>');
+  A.sheet('<h3>Menu</h3><div class="wz-more">' + [['wiz', '＋ New fitting'], ['board', '📋 Orders'], ['crm', '📇 Customers'], ['adv', (isAdvanced() ? '☑' : '☐') + ' Advanced details']].map(([t, n]) => '<button class="btn ghost big" data-mn="' + t + '">' + n + '</button>').join('') + [['printers', '🖨 Printers'], ['reports', '📊 Dashboard'], ['capture', '📷 Phone photo scan'], ['integrations', '🔌 POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="staff">🛠 Full staff dashboard</button></div>');
+  $$('[data-mn]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); const t = x.dataset.mn; if (t === 'wiz') { reset(); freshState(); render(); } else if (t === 'board') { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=board]')?.click(), 50); } else if (t === 'crm') A.show('s-crm'); else if (t === 'adv') { setAdvanced(!isAdvanced()); render(); } });
   $$('[data-mt]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); if (x.dataset.mt === 'staff') return A.show('s-staff'); A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=' + x.dataset.mt + ']')?.click(), 50); });
 }
 function bindNav() {
@@ -71,11 +72,11 @@ function bindNav() {
   $('#wzAdv').onchange = e => { setAdvanced(e.target.checked); render(); };
   $('#wzGear') && ($('#wzGear').onclick = moreSheet);
   $$('[data-pill]').forEach(b => b.onclick = () => { const k = +b.dataset.pill, have = SIDES.some(x => A.state.feet[x]);
-    if (k === 0) go(W.step <= 3 ? W.step : 3); else if (!have) A.toast('Add the foot scan first'); else if (k === 1 || k === 2) { W.tab = 'fit'; go(4); } else if (k === 3) { W.tab = 'adv'; go(4); } else if (k === 4) go(5); });
+    if (k === 0) go(W.step <= 3 ? W.step : 3); else if (!have) A.toast('Add the foot scan first'); else if (k === 1 || k === 2) go(4); else if (k === 3) { if (W.step === 4) panelSheet('adjust'); else { W.openAdjust = true; go(4); } } else if (k === 4) go(5); });
 }
 /* v16.0 studio top bar: brand, pill stepper (Scan · Analyze · Fit & Validate · Optimize · Export STL), patient chip */
 const PILLS = ['Scan', 'Analyze', 'Fit & Validate', 'Optimize', 'Export STL'];
-function pillNow() { return W.step <= 3 ? 0 : W.step === 4 ? (W.tab === 'adv' ? 3 : 2) : 4; }
+function pillNow() { return W.step <= 3 ? 0 : W.step === 4 ? 2 : 4; }
 function head() {
   const act = W.done ? 5 : pillNow(), sub = ['Type', 'Customer', 'Scan'];
   const pills = PILLS.map((n, k) => { const done = k < act || (k === 1 && act >= 2), on = k === act, busy = k === 1 && W.step === 4 && !Object.keys(W.fit).length;
@@ -88,7 +89,8 @@ function head() {
 function render() {
   const root = $('#wizRoot'); if (!root) return;
   const body = W.done ? doneHtml() : [null, step0, step1, step2, step3, step4][W.step]();
-  const key = W.done ? 'done' : W.step + (W.step === 4 ? W.tab : ''), anim = key !== W._lastKey && !reducedMotion(); W._lastKey = key;
+  document.body.classList.toggle('fx-dash', W.step === 4 && !W.done);
+  const key = W.done ? 'done' : String(W.step), anim = key !== W._lastKey && !reducedMotion(); W._lastKey = key;
   root.innerHTML = head() + nav() + '<div class="wz-body ' + (anim ? 'wz-anim' : '') + ' wz-s' + W.step + '">' + body + '</div>';
   bindNav(); (W.done ? bindDone : [null, bind0, bind1, bind2, bind3, bind4][W.step])();
 }
@@ -183,114 +185,150 @@ function analyse() {
   s.rx = rx; A.recompute();
   for (const sd of sides) { try { const md = A.footModel(sd), fv = A.fitFor(sd); if (!md || !fv) continue; W.res[sd] = contactCheck(md, fv.geo, { params: fv.spec.params, rx: rx[sd], scanMethod: rx[sd]?.scanMethod || 'unknown', soft: true }); } catch (e) { console.warn('contact', e); } }
 }
-/* v16.0 Fit & Validate studio – main screen: 3D fit view, gap legend, cross-section, fit match, recommendations, one big button */
-const pct1 = v => (v == null ? '–' : (+v).toFixed(1).replace(/\.0$/, '') + '%');
+/* v16.0 Fit & Validate studio – full AI Orthotic Design Studio dashboard (mockup layout). Every number is computed from the scan,
+   the engine's aligned foot/insole STL pair, classes_b64 and weight_kg. Pressure/load panels are labelled "Simulated". */
+const pct1 = v => (v == null || !isFinite(v) ? '–' : (+v).toFixed(1).replace(/\.0$/, '') + '%');
 function studioOrder() { return { id: 'WIZARD', wf: { intake: { ...intake() }, category: W.cat || 'insole', rx: A.state.rx || W.sug, rxAuto: true, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } }; }
 const studioCust = () => ({ id: W.cust?.id || null, name: W.cust?.name || null });
-function matchHtml(sd) {
-  const f = W.fit[sd], m = f?.m;
-  if (!m) return '<div class="fs-match-in"><div class="fs-gauge"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/></svg><div class="fs-gv"><b>…</b><small>Fit match</small></div></div><div class="fs-rows"><p class="muted">' + (f && !f.m ? 'Preview only – no fit numbers yet.' : 'Measuring the fit…') + '</p></div></div>';
-  const v = verdictOf(m.fitMatch), C = 2 * Math.PI * 52;
-  const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + val + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (ok ? 'ok' : 'warn') + '">' + (ok ? '✓' : '!') + '</i></div>';
-  return '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b><small>Fit match</small></div></div>' +
-    '<div class="fs-rows"><p class="fs-verdict fs-' + v.cls + '">' + (v.cls === 'good' ? '✓ ' : '⚠ ') + v.text + '</p>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
-    row('Perfect contact', m.contact, m.contact >= 70, 'within 0.5 mm') + row('Support coverage', m.support, m.support >= 85, 'heel, arch, ball') + row('Needs a check', m.bands[3], m.bands[3] <= 10, 'over 1.5 mm') + '</div></div>';
-}
-function recsHtml(sd) { const m = W.fit[sd]?.m; if (!m) return '<p class="muted">Recommendations appear when the fit is measured.</p>';
-  return m.recs.map(r => '<div class="fs-rec ' + (r.ok ? 'ok' : 'warn') + '"><i>' + (r.ok ? '✓' : '!') + '</i><span><b>' + esc(r.k) + '</b>' + esc(r.t) + '</span></div>').join(''); }
-function sidePill(sd) { const m = W.fit[sd]?.m; return '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + ' foot</b><small>' + (m ? pct1(m.fitMatch) + ' fit' : '…') + '</small></button>'; }
+const curSide = () => { const sides = SIDES.filter(x => A.state.feet[x]); return W.side && sides.includes(W.side) ? W.side : sides[0]; };
+const shoeName = t => (SHOE_TYPES.find(x => x[0] === t) || SHOE_TYPES[1])[1];
+const weightKg = () => { const v = +intake().weight_kg; return v > 0 ? v : null; };
+const simOf = sd => { const f = W.fit[sd]; if (!f?.grid || !weightKg()) return null; const k = sd + '|' + weightKg(); if (f._simK !== k) { f._sim = loadSim(f.grid, weightKg()); f._simK = k; } return f._sim; };
+const NAV = [['3d', '3D Fit View', '◈'], ['map', 'Contact Map', '◐'], ['section', 'Cross Section', '⊟'], ['pressure', 'Pressure (Load)', '◉'], ['support', 'Support Analysis', '⇡'], ['adjust', 'Adjust & Optimize', '⚙'], ['compare', 'Comparison', '⇄'], ['report', 'Report', '▤']];
+const NAV_TARGET = { '3d': 'dHero', map: 'dPlantar', section: 'dSec', pressure: 'dPress', support: 'dSupport' };
+function card(id, title, body, extra = '') { return '<div class="glow fs-card dc" id="' + id + '"' + extra + '><h4>' + title + '</h4><div class="dc-body">' + body + '</div></div>'; }
 function step3() {
   const s = A.state, sides = SIDES.filter(x => s.feet[x]);
   if (!Object.keys(W.res).length) analyse();
   ensureProductDefault();
-  const it = intake(), sd = curSide(), adv = W.tab === 'adv';
-  return '<div class="fs ' + (adv ? 'fs-advmode' : '') + '" id="wzF3d">' +
-    '<div class="fs-head"><div><h2 class="wz-h">' + (adv ? 'Optimize' : 'Fit &amp; Validate') + '</h2><p class="wz-sub">' + esc(W.cust?.name || '') + ' · ' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + ' support</p></div>' +
-    '<div class="fs-tabs"><button class="' + (adv ? '' : 'on') + '" data-tab="fit">3D fit view</button><button class="' + (adv ? 'on' : '') + '" data-tab="adv">Advanced</button></div></div>' +
-    (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sidePill).join('') + '</div>' : '') +
-    '<div class="fs-grid"><div class="fs-hero glow"><span class="fs-srcchip" data-src>Loading…</span>' + viewerHtml() + '</div>' +
-    '<div class="fs-col">' + (adv ? advHtml() :
-      '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(sd) + '</div>' +
-      '<div class="glow fs-card fs-legend"><h4>Gap / contact map <small>(mm)</small></h4><div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div></div>' +
-      '<div class="glow fs-card fs-sec"><h4>Cross section <b data-sec-mm>–</b></h4><canvas data-sec-canvas width="560" height="170"></canvas><input type="range" min="2" max="98" value="52" data-section aria-label="Section position"><div class="fs-secax"><span>Heel</span><span>Arch</span><span>Ball</span><span>Toes</span></div></div>') +
-    '</div></div>' +
-    (adv ? '' : '<div class="glow fs-card fs-recs"><h4>Smart recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(sd) + '</div></div>') +
-    '<div class="fs-cta"><button class="btn ghost big" id="wzBack">←</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button></div>' +
-    '<button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div>';
+  const it = intake(), kg = weightKg();
+  return '<div class="dash" id="wzF3d">' +
+    '<nav class="dn glow">' + NAV.map(([k, t, i], n) => '<button class="' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
+    '<section class="glow fs-hero dh" id="dHero"><div class="dh-top"><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '</section>' +
+    '<aside class="dr">' +
+      '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
+      card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
+      card('dPlantar', 'Plantar Contact Map', '<div class="d-soles">' + sides.map(sd => '<figure><canvas data-plantar="' + sd + '" width="104" height="240"></canvas><figcaption>' + (sd === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '<div class="d-scale"><span>Contact</span><i class="d-grad gap"></i><span>Gap</span></div></div>') +
+      card('dPress', 'Pressure Distribution <small>' + (kg ? 'Simulated · ' + kg + ' kg' : 'Simulated') + '</small>', '<div id="dPressBody"></div>') +
+    '</aside>' +
+    '<div class="db">' +
+      card('dLayers', 'Exploded View', layersHtml()) +
+      card('dSec', 'Cross Section <small>Dynamic</small>', '<div class="d-secmm"><b data-sec-mm>–</b><small>average gap here</small></div><canvas data-sec-canvas width="560" height="170"></canvas><div class="d-secrow"><span>Section</span><input type="range" min="2" max="98" value="52" data-section aria-label="Section position"><b id="dSecPct">52%</b></div>') +
+      card('dSurf', 'Contact Surface <small>3D</small>', '<div id="dSurfBody"></div>') +
+      card('dSupport', 'Support Analysis', '<div id="dSupportBody"></div>') +
+      card('dLoad', 'Load Simulation', '<div id="dLoadBody"></div>') +
+    '</div>' +
+    '<footer class="glow df"><div class="df-recs"><h4>Smart Recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(curSide()) + '</div></div>' +
+      '<div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
+  '</div>';
 }
-const curSide = () => { const sides = SIDES.filter(x => A.state.feet[x]); return W.side && sides.includes(W.side) ? W.side : sides[0]; };
-const shoeName = t => (SHOE_TYPES.find(x => x[0] === t) || SHOE_TYPES[1])[1];
+function layersHtml() {
+  const L = layersOf(), row = (k, t, c) => '<label class="d-layer"><input type="checkbox" data-layer="' + k + '" ' + (L[k] ? 'checked' : '') + '><i style="background:' + c + '"></i>' + t + '</label>';
+  return '<div class="d-stack" aria-hidden="true"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div><div class="d-layers"><small>Layers</small>' + row('foot', 'Foot Scan', '#5fd0ff') + row('contact', 'Contact Layer', '#1fe08f') + row('insole', 'Custom Insole', '#2a2f38') + '<button class="btn ghost d-explode" data-explode-btn>' + (isExploded() ? 'Collapse layers' : 'Explode layers') + '</button></div>';
+}
+function matchHtml(sd) {
+  const f = W.fit[sd], m = f?.m;
+  if (!m) return '<h4>Fit Match</h4><div class="fs-match-in"><div class="fs-gauge"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/></svg><div class="fs-gv"><b>…</b><small>Fit match</small></div></div><div class="fs-rows"><p class="muted">Measuring the fit…</p></div></div>';
+  const v = verdictOf(m.fitMatch), C = 2 * Math.PI * 52, sim = simOf(sd);
+  const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + (val ?? '') + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (val == null ? 'na' : ok ? 'ok' : 'warn') + '">' + (val == null ? '–' : ok ? '✓' : '!') + '</i></div>';
+  return '<h4>Fit Match <span class="fs-big fs-' + v.cls + '"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b> ' + (v.cls === 'good' ? '✓' : '!') + '</span></h4>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
+    '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + esc(v.text.split(' ')[0]) + '</b><small>' + esc(v.text.split(' ').slice(1).join(' ') || 'fit') + '</small></div></div>' +
+    '<div class="fs-rows">' + row('Total Contact Area', m.contact, m.contact >= 70, 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
+}
+function recsList(sd) {
+  const m = W.fit[sd]?.m; if (!m) return null; const sim = simOf(sd), r = m.recs, get = k => r.find(x => x.k === k);
+  const out = [get('Fit'), get('Arch Support') || { ok: true, k: 'Arch Support', t: 'Correct' }];
+  out.push(sim ? (sim.balance >= 80 ? { ok: true, k: 'Pressure', t: 'Balanced (simulated)' } : { ok: false, k: 'Pressure', t: 'Uneven – check the fit' }) : { ok: null, k: 'Pressure', t: 'Add weight to simulate' });
+  const extra = r.filter(x => !x.ok && !['Fit', 'Arch Support'].includes(x.k)); out.push(...extra);
+  const need = out.some(x => x.ok === false); out.push({ ok: !need, k: 'Adjustments', t: need ? 'Suggested – see above' : 'Not Required' });
+  return out;
+}
+function recsHtml(sd) { const L = recsList(sd); if (!L) return '<p class="muted">Recommendations appear when the fit is measured.</p>';
+  return L.map(r => '<div class="fs-rec ' + (r.ok ? 'ok' : r.ok === null ? 'na' : 'warn') + '"><i>' + (r.ok ? '✓' : r.ok === null ? '–' : '!') + '</i><span><b>' + esc(r.k) + '</b>' + esc(r.t) + '</span></div>').join(''); }
 function countUp(root) {
-  root.querySelectorAll('[data-count]').forEach(el => { const to = +el.dataset.count, suf = el.dataset.suffix || ''; if (!isFinite(to)) return;
-    if (reducedMotion()) { el.textContent = pct1(to); return; } const t0 = performance.now(), d = 1100;
-    const tick = t => { const k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3); el.textContent = (to * e).toFixed(1).replace(/\.0$/, '') + suf; if (k < 1) requestAnimationFrame(tick); else el.textContent = pct1(to); }; requestAnimationFrame(tick); });
+  root.querySelectorAll('[data-count]').forEach(el => { const to = parseFloat(el.dataset.count), suf = el.dataset.suffix || ''; if (!isFinite(to)) return;
+    if (reducedMotion()) { el.textContent = suf === '%' ? pct1(to) : Math.round(to).toLocaleString('en-PH') + suf; return; } const t0 = performance.now(), d = 1100, dec = suf === '%';
+    const tick = t => { const k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3), v = to * e; el.textContent = dec ? v.toFixed(1).replace(/\.0$/, '') + suf : Math.round(v).toLocaleString('en-PH') + suf; if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
 }
-function refreshFit(sd, animate) {
-  if (sd !== curSide()) { $$('.fs-side').forEach(b => { if (b.dataset.f3s === sd) b.querySelector('small').textContent = W.fit[sd]?.m ? pct1(W.fit[sd].m.fitMatch) + ' fit' : '…'; }); return; }
-  const mc = $('#fsMatch'); if (mc) { mc.innerHTML = matchHtml(sd); if (animate) { mc.classList.remove('fs-pop'); void mc.offsetWidth; mc.classList.add('fs-pop'); countUp(mc); } }
+// colour maps
+const lerpC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [t0, c0] = stops[i - 1], [t1, c1] = stops[i]; return lerpC(c0, c1, (t - t0) / (t1 - t0 || 1)); } return stops[stops.length - 1][1]; };
+const HEAT = [[0, [20, 60, 200]], [0.3, [0, 190, 255]], [0.55, [40, 220, 120]], [0.78, [255, 210, 60]], [1, [255, 60, 80]]];
+function drawGrid(cv, grid, valOf) {
+  const x = cv.getContext('2d'), w = cv.width, h = cv.height; x.clearRect(0, 0, w, h); if (!grid) return;
+  const s = Math.min(w / grid.nx, h / grid.nz), ox = (w - grid.nx * s) / 2, oy = (h - grid.nz * s) / 2;
+  for (let j = 0; j < grid.nz; j++) for (let i = 0; i < grid.nx; i++) { const k = j * grid.nx + i, c = valOf(k); if (!c) continue; x.fillStyle = 'rgb(' + c.join(',') + ')'; x.fillRect(ox + i * s, oy + (grid.nz - 1 - j) * s, s + 0.6, s + 0.6); }
+  x.globalCompositeOperation = 'destination-in'; x.filter = 'blur(1.2px)'; x.drawImage(cv, 0, 0); x.filter = 'none'; x.globalCompositeOperation = 'source-over';
+}
+const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+function plantarCol(grid) { return k => { const c = grid.codes[k]; return c === '.' ? null : hexRgb(BANDS[+c].color); }; }
+function fillDash(animate) {
+  const sd = curSide(), m = W.fit[sd]?.m, sides = SIDES.filter(x => A.state.feet[x]), kg = weightKg();
+  const mc = $('#fsMatch'); if (mc) { mc.innerHTML = matchHtml(sd); if (animate && m) { mc.classList.remove('fs-pop'); void mc.offsetWidth; mc.classList.add('fs-pop'); countUp(mc); } }
   const rc = $('#fsRecs'); if (rc) rc.innerHTML = recsHtml(sd);
-  $$('.fs-side').forEach(b => { const m = W.fit[b.dataset.f3s]?.m; b.querySelector('small').textContent = m ? pct1(m.fitMatch) + ' fit' : '…'; });
-  $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; });
-  if (W.tab === 'adv') fillAdv();
+  for (const x of sides) { const el = $('[data-sidefit="' + x + '"]'); if (el) el.textContent = W.fit[x]?.m ? pct1(W.fit[x].m.fitMatch) + ' fit' : '…'; }
+  for (const x of sides) { const cv = $('[data-plantar="' + x + '"]'); if (cv) drawGrid(cv, W.fit[x]?.grid, W.fit[x]?.grid ? plantarCol(W.fit[x].grid) : () => null); }
+  // pressure distribution (simulated) – both feet, shared kPa scale
+  const pb = $('#dPressBody'); if (pb) {
+    if (!kg) pb.innerHTML = '<p class="muted small">Enter the customer’s weight on the Scan step to simulate the load.</p><button class="btn ghost" id="dAddKg">Add weight</button>';
+    else { const sims = sides.map(x => [x, simOf(x)]), peak = Math.max(100, ...sims.map(([, s]) => s?.peak || 0)), top = Math.ceil(peak / 50) * 50;
+      pb.innerHTML = '<div class="d-soles">' + sims.map(([x, s]) => '<figure><canvas data-press="' + x + '" width="104" height="240"></canvas><figcaption>' + (x === 'L' ? 'Left' : 'Right') + (s ? '<small>peak ' + s.peak + ' kPa</small>' : '<small>…</small>') + '</figcaption></figure>').join('') + '<div class="d-scale v"><span>' + top + '</span><i class="d-grad heat"></i><span>0 kPa</span></div></div><p class="d-note">Simulated from ' + kg + ' kg standing and the measured contact – not a pressure measurement.</p>';
+      for (const [x, s] of sims) { const cv = pb.querySelector('[data-press="' + x + '"]'); if (cv && s) drawGrid(cv, W.fit[x].grid, k => isFinite(s.kpa[k]) && s.kpa[k] > 0 ? ramp(HEAT, s.kpa[k] / top) : (isFinite(s.kpa[k]) ? [30, 50, 90] : null)); } }
+    const ak = $('#dAddKg'); if (ak) ak.onclick = () => go(3);
+  }
+  // contact surface
+  const sb = $('#dSurfBody'); if (sb) sb.innerHTML = m ? '<canvas id="dSurfCv" width="200" height="110"></canvas><div class="d-kv"><span>Contact points</span><b data-count="' + m.touchPts + '">' + m.touchPts.toLocaleString('en-PH') + '</b></div><div class="d-kv"><span>Coverage</span><b data-count="' + m.contact + '" data-suffix="%">' + pct1(m.contact) + '</b></div><div class="d-kv"><span>Contact area</span><b>' + m.contactCm2 + ' cm²</b></div>' : '<p class="muted">Measuring…</p>';
+  const scv = $('#dSurfCv'); if (scv && W.fit[sd]?.grid) { const g = W.fit[sd].grid, x = scv.getContext('2d'); x.clearRect(0, 0, scv.width, scv.height); const s = Math.min(scv.width / g.nz, scv.height / g.nx), ox = (scv.width - g.nz * s) / 2, oy = (scv.height - g.nx * s) / 2;
+    for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) { const c = g.codes[j * g.nx + i]; if (c === '.') continue; x.fillStyle = c === '0' ? '#1fe08f' : 'rgba(95,208,255,.25)'; x.beginPath(); x.arc(ox + j * s + s / 2, oy + i * s + s / 2, c === '0' ? s * 0.32 : s * 0.18, 0, 7); x.fill(); } }
+  // support analysis – heel, arch, midfoot, forefoot, toes
+  const sp = $('#dSupportBody'); if (sp) sp.innerHTML = m ? '<div class="d-sup">' + m.zones.map(z => '<div class="d-supc b' + z.band + '"><span class="d-arrow" style="--h:' + Math.max(12, z.okPct) + '%"></span><b data-count="' + z.okPct + '" data-suffix="%">' + z.okPct + '%</b><small>' + esc(z.name) + '</small><em>' + z.mm.toFixed(1) + ' mm</em></div>').join('') + '</div><p class="d-note">Share of each area touching within 1 mm · average gap.</p>' : '<p class="muted">Measuring…</p>';
+  // load simulation – selected foot
+  const lb = $('#dLoadBody'), sim = simOf(sd); if (lb) lb.innerHTML = !kg ? '<p class="muted small">Add the customer’s weight to simulate.</p>' : !sim ? '<p class="muted">Measuring…</p>' :
+    '<div class="d-load"><canvas id="dLoadCv" width="90" height="200"></canvas><div><div class="d-kv"><span>Heel</span><b>' + sim.heelPct + '%</b></div><div class="d-kv"><span>Forefoot</span><b>' + sim.forePct + '%</b></div><div class="d-kv"><span>Average</span><b>' + sim.mean + ' kPa</b></div><div class="d-kv"><span>Peak</span><b>' + sim.peak + ' kPa</b></div></div></div><div class="d-scale"><span>Low</span><i class="d-grad heat"></i><span>High stress</span></div><p class="d-note">Simulated · ' + sideName(sd) + ' foot · ' + kg + ' kg</p>';
+  const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
+  if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
+}
+function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
+function prefetchOthers(sd) {
+  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); } }).catch(() => {});
 }
 function bind3() {
   const host = $('#wzF3d');
-  mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; refreshFit(sd, false); },
+  mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; },
-    onFit: (sd, d) => { const first = !W.fit[sd]?.m || W.fit[sd]?.shown !== true; W.fit[sd] = { ...d, shown: true }; refreshFit(sd, first);
-      // measure the other foot in the background so its button shows its fit % too
-      for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) refreshFit(o, false); } }).catch(() => {}); },
+    onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
+    onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
     customer: studioCust(), order: studioOrder() });
-  W.side = curSide(); setExplode(W.tab === 'adv' && W.advSec === 'layers' && !!W.explode);
-  if (W.fit[W.side]?.m) countUp($('#fsMatch') || host);
-  $$('[data-tab]').forEach(b => b.onclick = () => { if (W.tab === b.dataset.tab) return; W.tab = b.dataset.tab; render(); });
-  if (W.tab === 'adv') bindAdv();
-  $('#wzBack').onclick = () => { W.tab = 'fit'; go(3); };
+  W.side = curSide(); fillDash(true);
+  const sl = $('[data-section]'); if (sl) sl.addEventListener('input', () => { $('#dSecPct').textContent = sl.value + '%'; });
+  $$('[data-layer]').forEach(c => c.onchange = () => setLayer(c.dataset.layer, c.checked));
+  const eb = $('[data-explode-btn]'); if (eb) eb.onclick = () => { setExplode(!isExploded()); eb.textContent = isExploded() ? 'Collapse layers' : 'Explode layers'; };
+  $$('[data-nav]').forEach(b => b.onclick = () => { const k = b.dataset.nav; $$('[data-nav]').forEach(x => x.classList.toggle('on', x === b));
+    if (NAV_TARGET[k]) { const t = $('#' + NAV_TARGET[k]); t?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' }); t?.classList.remove('d-flash'); void t?.offsetWidth; t?.classList.add('d-flash'); }
+    else panelSheet(k); });
+  $('#wzBack').onclick = () => go(3);
   $('#wzNext').onclick = () => go(5);
   $('#wzSenior').onclick = () => create(false);
+  if (W.openAdjust) { W.openAdjust = false; panelSheet('adjust'); }
 }
-/* ---------- Advanced (Optimize) tab: everything that is not needed for the simple yes/no ---------- */
-const ADV = [['map', 'Contact map'], ['layers', 'Exploded view'], ['support', 'Support analysis'], ['adjust', 'Adjust & optimize'], ['compare', 'Comparison'], ['report', 'Report']];
-function advHtml() {
-  return '<div class="glow fs-card fs-adv"><div class="fs-advnav">' + ADV.map(([k, t]) => '<button class="' + (W.advSec === k ? 'on' : '') + '" data-adv="' + k + '">' + t + '</button>').join('') + '</div><div id="fsAdvBody">' + advBody() + '</div></div>';
-}
-function bandCanvas(sd) { return '<div class="fs-sole"><canvas id="fsSole' + sd + '" width="130" height="300"></canvas><b>' + sideName(sd) + '</b><small>' + (W.fit[sd]?.m ? pct1(W.fit[sd].m.fitMatch) + ' fit' : 'measuring…') + '</small></div>'; }
-function advBody() {
-  const sides = SIDES.filter(x => A.state.feet[x]), sd = curSide(), m = W.fit[sd]?.m;
-  switch (W.advSec) {
-    case 'map': return '<h4>Plantar contact map (real gap, both feet)</h4><div class="fs-soles">' + sides.map(bandCanvas).join('') + '</div><div class="f3d-legend">' + legendHtml() + '</div>';
-    case 'layers': return '<h4>Exploded view</h4><p class="muted">Lifts the foot scan off the insole in the 3D view so you can see each layer: foot scan, contact layer (gap colours) and the custom insole.</p><label class="switch fs-switch"><input type="checkbox" data-explode> Explode layers</label><div class="f3d-tools f3d-views"><span>View:</span><div class="seg small">' + [['iso', '3D'], ['side', 'Side'], ['front', 'Front'], ['top', 'Top']].map(([k, t]) => '<button class="seg-btn" data-f3v="' + k + '">' + t + '</button>').join('') + '</div></div>';
-    case 'support': return '<h4>Support analysis · ' + sideName(sd) + ' foot</h4>' + (m ? '<table class="fs-tab"><tr><th>Area</th><th>Average gap</th><th>Touching</th><th>Needs a check</th></tr>' + m.callouts.map(c => '<tr><td>' + esc(c.name) + '</td><td class="b' + c.band + '">' + c.mm.toFixed(1) + ' mm</td><td><span class="fs-bar"><i style="width:' + c.okPct + '%"></i></span>' + c.okPct + '%</td><td>' + c.redPct + '%</td></tr>').join('') + '</table><p class="muted small">Planned support (engine): ' + pct1(m.planned) + ' of the sole · firm spots beyond plan: ' + pct1(m.pressing) + '</p>' : '<p class="muted">Measuring…</p>');
-    case 'adjust': return '<h4>Adjust &amp; optimize</h4><p class="muted small">Change only if needed – the insole is rebuilt by the engine and the fit is measured again.</p><div class="wz-staff fs-staff">' + staffHtml() + '</div>';
-    case 'compare': return '<h4>Right vs left</h4><table class="fs-tab"><tr><th></th>' + sides.map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' +
-      [['Fit match', x => pct1(W.fit[x]?.m?.fitMatch)], ['Perfect contact', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...ZONES.map(([k, n]) => [n + ' gap', x => { const c = W.fit[x]?.m?.callouts.find(y => y.key === k); return c ? c.mm.toFixed(1) + ' mm' : '–'; }]), ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']]
-        .map(([t, f]) => '<tr><td>' + t + '</td>' + sides.map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table>';
-    case 'report': { const em = W.engineMeta[sd] || {}, r = W.res[sd]; const rs = em.recommended_size;
-      return '<h4>Report · ' + sideName(sd) + ' foot</h4><table class="fs-tab">' + [['Data source', sourceLabel(W.fit[sd]?.kind || 'app')], ['Shoe type', em.shoe_type || intake().shoe_type], ['Support level', em.support_level || levelNow()], ['Heel cup used', em.heel_cup_depth_mm != null ? (+em.heel_cup_depth_mm).toFixed(1) + ' mm' : '–'], ['Recommended size', rs ? 'EU ' + rs.eu + ' · US M ' + rs.us_men + ' · US W ' + rs.us_women + ' · UK ' + rs.uk : '–'], ['Print', em.print ? [em.print.infill_pct != null ? 'infill ' + em.print.infill_pct + '%' : '', em.print.walls != null ? em.print.walls + ' walls' : '', em.print.pattern || ''].filter(Boolean).join(' · ') : '–'], ['In-app preview check', r ? Math.round(r.score) + '% (estimate before the engine)' : '–']].map(([k, v]) => '<tr><td>' + k + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table>' +
-        '<p class="muted small">Prescription: ' + rxSummary(A.state.rx?.[sd] || {}).map(x => esc(x[0]) + ' ' + esc(x[1])).join(' · ') + '</p><p class="muted small">Pressure and load simulation are not shown: the engine does not measure pressure.</p>'; }
+// Adjust & Optimize, Comparison, Report open in a sheet over the studio
+function panelSheet(k) {
+  const sides = SIDES.filter(x => A.state.feet[x]), sd = curSide();
+  if (k === 'adjust') {
+    A.sheet('<div class="fx-sheet"><h3>Adjust &amp; Optimize</h3><p class="muted small">Change only if needed. The engine rebuilds the insole and the fit is measured again.</p><div class="wz-staff fs-staff">' + staffHtml() + '</div><button class="btn primary big" id="dApply">Apply &amp; re-check</button></div>');
+    bindIntake(); $$('[data-staff]').forEach(sl => sl.onchange = null); const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; };
+    const rs = $('#wzStaffReset'); if (rs) rs.onclick = () => { intake().staff = {}; intake().support_level = null; panelSheet('adjust'); };
+    $('#dApply').onclick = () => { $('#sheet').classList.add('hidden'); W.engineMeta = {}; W.fit = {}; render(); };
+    return;
   }
-  return '';
-}
-function drawSole(cv, grid) {
-  const x = cv.getContext('2d'), w = cv.width, h = cv.height; x.clearRect(0, 0, w, h); if (!grid) return;
-  const cw = w / grid.nx, ch = h / grid.nz;
-  for (let j = 0; j < grid.nz; j++) for (let i = 0; i < grid.nx; i++) { const c = grid.codes[j * grid.nx + i]; if (c === '.') continue; x.fillStyle = BANDS[+c].color; x.globalAlpha = 0.92; x.fillRect(i * cw, h - (j + 1) * ch, cw + 0.6, ch + 0.6); }
-  x.globalAlpha = 1;
-}
-async function fillAdv() {
-  const body = $('#fsAdvBody'); if (!body) return;
-  if (W.advSec === 'map') for (const sd of SIDES.filter(x => A.state.feet[x])) { const cv = $('#fsSole' + sd); if (cv && W.fit[sd]?.grid) drawSole(cv, W.fit[sd].grid); }
-}
-function bindAdv() {
-  $$('[data-adv]').forEach(b => b.onclick = () => { W.advSec = b.dataset.adv; $$('[data-adv]').forEach(x => x.classList.toggle('on', x === b)); $('#fsAdvBody').innerHTML = advBody(); bindAdvBody(); });
-  bindAdvBody();
-  // both feet for the map / comparison (cached engine results; the gap runs in a worker)
-  for (const sd of SIDES.filter(x => A.state.feet[x])) if (!W.fit[sd]?.m) fitSummary(A, sd, studioCust(), studioOrder()).then(d => { if (d) { W.fit[sd] = { m: d.m, grid: d.grid, kind: d.kind, shown: W.fit[sd]?.shown }; const m = d.src?.res ? engineMeta(d.src.res) : null; if (m) W.engineMeta[sd] = m; if (W.step === 4 && W.tab === 'adv') { $('#fsAdvBody') && ($('#fsAdvBody').innerHTML = advBody()); bindAdvBody(); } } }).catch(e => console.warn(e));
-}
-function bindAdvBody() {
-  if (W.advSec === 'layers') { const ex = $('#fsAdvBody [data-explode]'); ex.checked = !!W.explode; ex.onchange = () => { W.explode = ex.checked; setExplode(ex.checked); }; $$('#fsAdvBody [data-f3v]').forEach(b => b.onclick = () => setView(b.dataset.f3v)); }
-  if (W.advSec === 'adjust') { bindIntake(); $$('[data-staff]').forEach(sl => sl.onchange = () => { W.fit = {}; render(); }); const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; W.engineMeta = {}; W.fit = {}; render(); }; const rs = $('#wzStaffReset'); if (rs) rs.onclick = () => { intake().staff = {}; intake().support_level = null; W.engineMeta = {}; W.fit = {}; render(); }; }
-  fillAdv();
+  if (k === 'compare') {
+    const rows = [['Fit match', x => pct1(W.fit[x]?.m?.fitMatch)], ['Total contact area', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...ZONES.map(([z, n]) => [n + ' gap', x => { const c = W.fit[x]?.m?.zones.find(y => y.key === z); return c ? c.mm.toFixed(1) + ' mm' : '–'; }]), ['Peak load (simulated)', x => { const s = simOf(x); return s ? s.peak + ' kPa' : '–'; }], ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']];
+    A.sheet('<div class="fx-sheet"><h3>Comparison · right vs left</h3><table class="fs-tab"><tr><th></th>' + sides.map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + sides.map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
+    return;
+  }
+  if (k === 'report') { const em = W.engineMeta[sd] || {}, r = W.res[sd], rs = em.recommended_size;
+    A.sheet('<div class="fx-sheet"><h3>Report · ' + sideName(sd) + ' foot</h3><table class="fs-tab">' + [['Data source', sourceLabel(W.fit[sd]?.kind || 'app')], ['Shoe type', em.shoe_type || intake().shoe_type], ['Support level', em.support_level || levelNow()], ['Weight', weightKg() ? weightKg() + ' kg' : '–'], ['Heel cup used', em.heel_cup_depth_mm != null ? (+em.heel_cup_depth_mm).toFixed(1) + ' mm' : '–'], ['Recommended size', rs ? 'EU ' + rs.eu + ' · US M ' + rs.us_men + ' · US W ' + rs.us_women + ' · UK ' + rs.uk : '–'], ['Print', em.print ? [em.print.infill_pct != null ? 'infill ' + em.print.infill_pct + '%' : '', em.print.walls != null ? em.print.walls + ' walls' : '', em.print.pattern || ''].filter(Boolean).join(' · ') : '–'], ['In-app preview check', r ? Math.round(r.score) + '% (estimate before the engine)' : '–']].map(([a, b]) => '<tr><td>' + a + '</td><td>' + esc(b) + '</td></tr>').join('') + '</table>' +
+      '<p class="muted small">Prescription: ' + rxSummary(A.state.rx?.[sd] || {}).map(x => esc(x[0]) + ' ' + esc(x[1])).join(' · ') + '</p><p class="muted small">The full customer PDF is made from the order (Orders → order → Report).</p></div>'); }
 }
 function sandalDefaults() { const s = A.state, p = s.product, Lmax = Math.max(0, ...SIDES.map(x => s.feet[x]?.length || 0));
   let eu = ''; try { eu = String(A.sizeFromLength(Lmax).eu); } catch {}
@@ -360,7 +398,7 @@ async function create(approve) {
 }
 function fitForOrder(at) {
   const ks = SIDES.filter(sd => W.fit[sd]?.m); if (!ks.length) return {};
-  return { fit: Object.fromEntries(ks.map(sd => { const m = W.fit[sd].m; return [sd, { fitMatch: m.fitMatch, contact: m.contact, support: m.support, bands: m.bands, planned: m.planned, pressing: m.pressing, zones: m.callouts.map(c => ({ key: c.key, name: c.name, mm: c.mm, okPct: c.okPct, redPct: c.redPct })), recs: m.recs, source: W.fit[sd].kind, at, method: 'foot-to-insole distance (engine aligned pair) minus top cover; bands 0.5/1.0/1.5 mm' }]; })),
+  return { fit: Object.fromEntries(ks.map(sd => { const m = W.fit[sd].m; return [sd, { fitMatch: m.fitMatch, contact: m.contact, support: m.support, bands: m.bands, planned: m.planned, pressing: m.pressing, zones: m.zones.map(c => ({ key: c.key, name: c.name, mm: c.mm, okPct: c.okPct, redPct: c.redPct })), recs: m.recs, source: W.fit[sd].kind, at, method: 'foot-to-insole distance (engine aligned pair) minus top cover; bands 0.5/1.0/1.5 mm' }]; })),
     fitMap: Object.fromEntries(ks.filter(sd => W.fit[sd].grid).map(sd => [sd, W.fit[sd].grid])) };
 }
 function doneHtml() {
