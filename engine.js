@@ -72,7 +72,24 @@ export function label3D(md, plan, geo) {
 
 /* ========================= engine adapter ========================= */
 export const ENGINE_VERSION = 'fixifoot-engine/1';
-export const engineUrl = () => (localStorage.getItem('fxEngineUrl') || window.FIXI_ENGINE_URL || '').replace(/\/+$/, '');
+const normUrl = u => String(u || '').trim().replace(/\/+$/, '');
+export const defaultEngineUrl = () => normUrl(window.FIXI_ENGINE_URL);
+export const engineUrl = () => normUrl(localStorage.getItem('fxEngineUrl')) || defaultEngineUrl();
+// save a per-device engine URL; empty or equal to the default clears the override
+export function setEngineUrl(u) { const n = normUrl(u); if (!n || n === defaultEngineUrl()) localStorage.removeItem('fxEngineUrl'); else localStorage.setItem('fxEngineUrl', n); return engineUrl(); }
+// GET {url}/health -> {ok, status, ms, engineVersion, error}
+export async function testEngine(url = engineUrl(), timeoutMs = 15000) {
+  url = normUrl(url); if (!url) return { ok: false, error: 'no engine URL' };
+  const t0 = performance.now(), ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const r = await fetch(url + '/health', { method: 'GET', cache: 'no-store', signal: ac.signal, ...(localStorage.getItem('fxEngineKey') ? { headers: { 'X-API-Key': localStorage.getItem('fxEngineKey') } } : {}) });
+    const ms = Math.round(performance.now() - t0); let j = null; try { j = await r.json(); } catch {}
+    if (!r.ok) return { ok: false, status: r.status, ms, error: 'HTTP ' + r.status };
+    if (!j || (j.status && j.status !== 'ok')) return { ok: false, status: r.status, ms, error: 'unexpected answer' + (j?.status ? ' (' + j.status + ')' : ' (not the Fixifoot engine)') };
+    return { ok: true, status: r.status, ms, engineVersion: j.engineVersion || j.version || null };
+  } catch (e) { return { ok: false, ms: Math.round(performance.now() - t0), error: e.name === 'AbortError' ? 'timeout' : 'not reachable (offline, wrong URL, or blocked by CORS)' }; }
+  finally { clearTimeout(t); }
+}
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 
 export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { contactCheck, colorFootMesh, plantarSheet, drawContactMap, drawSection, sectionDefs, registerImported, placeImported, plainVerdict, plainWarnings, SCAN_METHODS, SOFT_TISSUE_DEFAULT, CONTACT_COLORS, CLASS_LABEL, scanMethodFactor } from './contact.js';
 import { emptyRx, normRx, suggestRx, diffRx, rxSummary, DENSITY, WIDTHS, PADS, BUILTIN_TEMPLATES } from './rx.js';
 import { insertOrderCloud } from './cloud.js';
-import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, engineDistances, engineFootGeometry } from './engine.js';
+import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, setEngineUrl, engineDistances, engineFootGeometry } from './engine.js';
 import { $, $$, esc, dTime, dShort, wfOf, saveWf, moveStage, find, stores, who, loadOrderSession, render, stageName, branchName, FixiHooks, catOf } from './production.js';
 
 const sideName = s => (s === 'L' ? 'Left' : 'Right');
@@ -360,5 +360,5 @@ function bindLabelEngine(ctx, c, o, side, out) {
   $('#vEngSend') && ($('#vEngSend').onclick = async () => { try { A.toast('Sending to the engine…'); const req = buildEngineRequest(A, c, o, side); const r = await callEngine(req); applyEngine(ctx, c, o, side, out, r, req); } catch (e) { A.toast('Engine: ' + e.message, 5000); } });
   $('#vEngImp') && ($('#vEngImp').onchange = async e => { const f = e.target.files?.[0]; if (!f) return; try { applyEngine(ctx, c, o, side, out, JSON.parse(await f.text())); } catch (er) { A.toast('Not a valid engine result: ' + er.message, 4000); } });
   $('#vEngShow') && ($('#vEngShow').onchange = e => { V.showEngine = e.target.checked; V.keep = true; render(); });
-  $('#vEngUrl') && ($('#vEngUrl').onclick = () => { const u = prompt('Fixifoot engine URL (empty = files only):', engineUrl()); if (u == null) return; u.trim() ? localStorage.setItem('fxEngineUrl', u.trim()) : localStorage.removeItem('fxEngineUrl'); V.keep = true; render(); });
+  $('#vEngUrl') && ($('#vEngUrl').onclick = () => { const u = prompt('Fixifoot engine URL (empty = default):', engineUrl()); if (u == null) return; setEngineUrl(u); V.keep = true; render(); });
 }

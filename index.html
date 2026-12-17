@@ -311,6 +311,12 @@
           <button class="btn ghost" id="bizSave">Save business details</button></details>
         <label class="field">Staff name on receipts<input id="staffNameIn" placeholder="Your name"></label>
         <label class="switch"><input type="checkbox" id="testModeChk"> Test tools: “Test with sample feet” (staff only)</label>
+        <details open id="engSettings"><summary class="tiny"><b>3D print engine</b> <span class="muted" id="engState"></span></summary>
+          <p class="tiny muted">Address of the Fixifoot print engine. A URL saved here on this device replaces the default from config.js (the tunnel address can change when the server restarts). Leave it empty and press Save to go back to the default.</p>
+          <label class="field">Engine URL<input id="engUrlIn" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…"></label>
+          <div class="pd-actions"><button class="btn" id="engSave">Save</button><button class="btn ghost" id="engTest">Test connection</button><button class="btn ghost" id="engDefault">Use default</button></div>
+          <p class="small" id="engTestOut" role="status"></p>
+        </details>
         <p class="tiny muted" id="offlineNote"></p>
       </div>
     </div>

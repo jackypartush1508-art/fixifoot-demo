@@ -17,7 +17,8 @@ import { PAY_METHODS, bizSettings, saveBizSettings, bizConfigured, buildReceiptP
 import { SCAN_ACCEPT, MAX_TRIS, loadScanFile, decimateGeometry, triangleCount, disposeObject } from './scanio.js';
 import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './orthotic.js';
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
-import { applyRx, applyEdit } from './rx.js'; // v15 structured clinical prescription
+import { applyRx, applyEdit } from './rx.js';
+import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js'; // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
 const R = window.FixiRules;
@@ -1806,10 +1807,18 @@ function renderSettings() {
   $('#bizState').textContent = bizConfigured(b) ? '· configured (PDF title “Receipt”)' : '· not set (PDF title “Acknowledgement Receipt”)';
   if (document.activeElement !== $('#staffNameIn')) $('#staffNameIn').value = staffName();
   $('#testModeChk').checked = testMode();
+  if ($('#engUrlIn')) { if (document.activeElement !== $('#engUrlIn')) $('#engUrlIn').value = engineUrl(); const ov = !!localStorage.getItem('fxEngineUrl'); $('#engState').textContent = engineUrl() ? (ov ? '· custom URL on this device' : '· default URL') : '· not set'; }
   $('#offlineNote').textContent = !Cloud.configured ? 'Offline mode: cloud sync is not set up – data stays on this device (shop PIN).' : cloudOn() ? `☁️ Cloud connected · signed in as ${Cloud.profile.email}.` : '⚠️ Cloud unreachable – working offline with the shop PIN. Upload on-device customers from Customers when the cloud is back.';
 }
 $('#bizSave').onclick = () => { saveBizSettings({ name: $('#bizName').value.trim(), address: $('#bizAddress').value.trim(), tin: $('#bizTin').value.trim(), phone: $('#bizPhone').value.trim(), email: $('#bizEmail').value.trim() }); toast('Business details saved on this device'); renderSettings(); };
 $('#staffNameIn').onchange = e => { localStorage.setItem('fxStaffName', e.target.value.trim()); toast('Staff name saved'); };
+/* v15.4: engine URL settings + connection test */
+if ($('#engSave')) {
+  const showRes = r => { const el = $('#engTestOut'); el.textContent = r.ok ? `✅ OK – engine connected (${r.ms} ms${r.engineVersion ? ', ' + r.engineVersion : ''})` : `❌ Failed – ${r.error}${r.ms != null ? ' (' + r.ms + ' ms)' : ''}`; el.style.color = r.ok ? '#1a7f37' : '#c62828'; el.style.fontWeight = '700'; };
+  $('#engSave').onclick = () => { const v = $('#engUrlIn').value.trim(); if (v && !/^https?:\/\//i.test(v)) { toast('Engine URL must start with https://'); return; } setEngineUrl(v); $('#engUrlIn').value = engineUrl(); renderSettings(); toast('Engine URL saved on this device'); };
+  $('#engDefault').onclick = () => { setEngineUrl(''); $('#engUrlIn').value = defaultEngineUrl(); renderSettings(); toast('Using the default engine URL'); };
+  $('#engTest').onclick = async () => { const u = $('#engUrlIn').value.trim() || defaultEngineUrl(); $('#engTestOut').textContent = 'Testing…'; $('#engTestOut').style.color = ''; const r = await testEngine(u); showRes(r); };
+}
 $('#testModeChk').onchange = e => { localStorage.setItem('fxStaffTest', e.target.checked ? '1' : '0'); syncTestMode(); toast(e.target.checked ? '🧪 Test tools on (staff only)' : 'Test tools off'); };
 function logoData() { try { const im = $('.brand-logo'), c = document.createElement('canvas'); c.width = im.naturalWidth || 640; c.height = im.naturalHeight || 184; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return { logo: c.toDataURL('image/png'), logoAspect: c.width / c.height }; } catch { return {}; } }
 function receiptData(c, o) {

@@ -485,3 +485,7 @@ Staff → **Production** (button next to Customers). Modules: production.js (boa
 - **Fixifoot engine adapter:** engine.js and ENGINE_INTEGRATION.md. The app sends `POST /v1/insole`, places the scan-frame STL exactly, and shows the per-vertex heatmap on the scan.
 - **Frame tags:** exported STLs carry a `FIXIFOOT-FRAME1` header tag, so an STL edited in CAD is re-placed exactly. Scans store `align.toApp`, the transform from the scan to the app frame.
 - **Sole-only plate scans (EZSTEP):** the outline comes from the slope boundary, side detection is checked against the big toe, and the scan method defaults to plate scanner.
+
+## v15.4 – engine URL
+- Default engine: `window.FIXI_ENGINE_URL` in config.js (Cloudflare tunnel from the box).
+- Staff → Full staff dashboard → ⚙️ Settings → “3D print engine”: Engine URL + Save, **Test connection** (GET /health → ✅ OK / ❌ Failed), Use default. A URL saved on a device (localStorage `fxEngineUrl`) overrides the default; empty = default.
