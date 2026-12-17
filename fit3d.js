@@ -158,6 +158,8 @@ function fillGaps(g, G, passes) {
   return cur;
 }
 const MISSING = '#7d8794'; // grey: insole area with no foot scan data above it
+// v16.3 item 8: richer, more saturated heatmap colours on the insole (same classes/gaps, colour only)
+function heatCol(c, hex) { c.set(hex); const h = {}; c.getHSL(h); c.setHSL(h.h, Math.min(1, h.s * 1.45), Math.min(h.l, 0.5)); return c; } // grey: insole area with no foot scan data above it
 function colourInsole(ins, G, grid) {
   const g = ins.clone(); const P = g.attributes.position, N = g.attributes.normal, col = new Float32Array(P.count * 3), base = new THREE.Color('#14171c'), cc = new THREE.Color();
   const top = rasterTop(g, G);
@@ -165,11 +167,11 @@ function colourInsole(ins, G, grid) {
     let c = base; const ny = (N.getY(t) + N.getY(t + 1) + N.getY(t + 2)) / 3;
     if (grid && ny > 0.35) { const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
       const ii = Math.floor((cx - G.x0) / G.res), jj = Math.floor((cz - G.z0) / G.res);
-      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5) c = grid[k] >= 0 ? cc.set(bandHex(grid[k])).multiplyScalar(0.95) : cc.set(MISSING).multiplyScalar(0.55); } }
+      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5) c = grid[k] >= 0 ? heatCol(cc, bandHex(grid[k])).multiplyScalar(1.0) : cc.set(MISSING).multiplyScalar(0.55); } }
     else if (grid && ny > -0.25) { const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
       const ii = Math.floor((cx - G.x0) / G.res), jj = Math.floor((cz - G.z0) / G.res); let best = -1, bd = 1e9, ty = NaN;
       for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const a = ii + di, b2 = jj + dj; if (a < 0 || b2 < 0 || a >= G.nx || b2 >= G.nz) continue; const k = b2 * G.nx + a; if (!isFinite(top[k])) continue; const dd = di * di + dj * dj; if (dd < bd) { bd = dd; best = k; } }
-      if (best >= 0 && top[best] - cy < 7) { const fade = Math.max(0.35, 1 - Math.max(0, top[best] - cy) / 9); c = grid[best] >= 0 ? cc.set(bandHex(grid[best])).multiplyScalar(0.9 * fade) : cc.set(MISSING).multiplyScalar(0.5); } }
+      if (best >= 0 && top[best] - cy < 7) { const fade = Math.max(0.35, 1 - Math.max(0, top[best] - cy) / 9); c = grid[best] >= 0 ? heatCol(cc, bandHex(grid[best])).multiplyScalar(1.0 * fade) : cc.set(MISSING).multiplyScalar(0.5); } }
     for (let q = 0; q < 3; q++) { col[3 * (t + q)] = c.r; col[3 * (t + q) + 1] = c.g; col[3 * (t + q) + 2] = c.b; }
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
@@ -177,9 +179,9 @@ function colourInsole(ins, G, grid) {
 // glowing contact layer: the plantar foot surface coloured by gap band (additive, so un-banded parts vanish)
 function contactLayer(foot, band) {
   const g = foot.clone(), n = g.attributes.position.count, col = new Float32Array(n * 3), cc = new THREE.Color();
-  for (let i = 0; i < n; i++) { const b = band[i]; if (b < 0) continue; cc.set(bandHex(b)); const k = b === 0 ? 0.55 : 0.85; col[3 * i] = cc.r * k; col[3 * i + 1] = cc.g * k; col[3 * i + 2] = cc.b * k; }
+  for (let i = 0; i < n; i++) { const b = band[i]; if (b < 0) continue; cc.set(bandHex(b)); const k = 1.0; heatCol(cc, bandHex(b)); col[3 * i] = cc.r * k; col[3 * i + 1] = cc.g * k; col[3 * i + 2] = cc.b * k; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide })); m.toneMapped = false;
   m.name = 'f3dContact'; m.renderOrder = 3; return m;
 }
 // v16.1 decorative upper foot. Benjamin's scan (and most branch scans) is sole-only, so the upper foot is an illustration:
@@ -282,22 +284,22 @@ function sectionPlane(box) {
 function applyExplode(g) {
   if (!g) return; const on = !!S.explode;
   g.position.y = on ? 78 : 0;
-  const c = g.getObjectByName('f3dContact'); if (c) { c.visible = S.layers.contact; c.position.y = on ? -40 : -1.2; c.material.opacity = on ? 0.6 : 0.55; }
+  const c = g.getObjectByName('f3dContact'); if (c) { c.visible = S.layers.contact; c.position.y = on ? -40 : -1.2; c.material.opacity = on ? 0.85 : 0.88; }
 }
 function draw(A, vw, side, src, prep, gap, opts) {
   const { foot, ins } = prep, grp = new THREE.Group(), root = new THREE.Group(); // grp = content in geometry coords, centred inside root so the auto-rotate spins in place
   const G = gridSpec(ins); let grid = null;
   if (gap) grid = smoothClasses(fillGaps(bandGridXZ(foot, gap.G.band, G), G, 3), G, 1);
-  const insMesh = new THREE.Mesh(colourInsole(ins, G, grid), (() => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.emissive = new THREE.Color(0x000000); m.emissiveIntensity = 1.0; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.9;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>'); }; return m; })());
+  const insMesh = new THREE.Mesh(colourInsole(ins, G, grid), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.toneMapped = false; return m; })());
   insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
   { const rg = colourInsole(ins, G, grid); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
-    const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     const C0 = rg.attributes.color; for (let t = 0; t < P0.count; t += 3) { const ny = (N0.getY(t) + N0.getY(t + 1) + N0.getY(t + 2)) / 3; if (ny > 0.55 || ny < -0.3) for (let q = 0; q < 3; q++) { C0.setXYZ(t + q, 0, 0, 0); } }
-    rim.name = 'f3dRimGlow'; rim.scale.set(1.03, 1, 1.03); { const halo = rim.clone(); halo.material = rim.material.clone(); halo.material.opacity = 0.28; halo.scale.set(1.075, 1, 1.075); halo.name = 'f3dRimHalo'; halo.renderOrder = 0; grp.add(halo); } rim.visible = S.layers.insole; rim.renderOrder = 1; grp.add(rim); }
+    rim.name = 'f3dRimGlow'; rim.scale.set(1.03, 1, 1.03); { const halo = rim.clone(); halo.material = rim.material.clone(); halo.material.opacity = 0.42; halo.scale.set(1.075, 1, 1.075); halo.name = 'f3dRimHalo'; halo.renderOrder = 0; grp.add(halo); } rim.visible = S.layers.insole; rim.renderOrder = 1; grp.add(rim); }
   const lg = logoDecal(ins); if (lg) { lg.visible = S.layers.insole; grp.add(lg); }
   const footGrp = new THREE.Group(); footGrp.name = 'f3dFootGrp';
   const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01 && S.layers.foot; footGrp.add(footMesh);
-  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = S.layers.contact; if (!S.explode) { cl.material.opacity = 0.25; cl.scale.set(1.012, 1, 1.012); cl.position.y = -1.2; } footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
+  if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = S.layers.contact; if (!S.explode) { cl.material.opacity = 0.88; cl.scale.set(1.012, 1, 1.012); cl.position.y = -1.2; } footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
   let deco = null; try { deco = decorativeFoot(foot, prep.md.medialX); if (deco) { deco.visible = S.layers.foot; footGrp.add(deco); } } catch (e) { console.warn('deco foot', e); }
   grp.add(footGrp);
   const fb = new THREE.Box3(); for (const m of [insMesh, footMesh]) { m.geometry.computeBoundingBox(); fb.union(m.geometry.boundingBox); }
@@ -504,9 +506,9 @@ export function mountFit3D(host, opts) {
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
-export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); } } // v16.3: re-frame so the exploded stack leaves room for the side label columns
+export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); } } // v16.3: re-frame so the exploded stack leaves room for the side label columns
 export const isExploded = () => S.explode;
-export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
+export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
 export const layersOf = () => ({ ...S.layers });
 // still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
 export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
