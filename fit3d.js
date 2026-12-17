@@ -341,22 +341,39 @@ function spreadLabels(vw) {
   const tick = () => {
     requestAnimationFrame(tick);
     if (!vw.el.isConnected || vw.el.offsetParent === null || !vw.labels.length) return;
-    const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call'));
+    const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call') && l.el.style.opacity !== '0');
+    if (!L.length) return;
     const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(\s*([-\d.]+)px,\s*([-\d.]+)px\s*\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0; return { l, w, h, x, y, ox: l.dx || 0, oy: l.dy || 0 }; });
-    for (const b of box) { b.cx = b.x - b.ox; b.cy = b.y - b.oy; b.dx = 0; b.dy = 0; }
-    for (let it = 0; it < 12; it++) for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
-      const a = box[i], b = box[j], ax = a.cx + a.dx, ay = a.cy + a.dy, bx = b.cx + b.dx, by = b.cy + b.dy;
-      const ox = (a.w + b.w) / 2 + 6 - Math.abs(ax - bx), oy = (a.h + b.h) / 2 + 5 - Math.abs(ay - by);
-      if (ox <= 0 || oy <= 0) continue;
-      const s = ay <= by ? -1 : 1; a.dy += s * oy / 2; b.dy -= s * oy / 2;
+    for (const b of box) { b.ax = b.x - b.ox; b.ay = b.y - b.oy; }
+    // anchors' centre; each label starts pushed away from that centre (above for upper anchors, below for lower ones)
+    const mx = box.reduce((s, b) => s + b.ax, 0) / box.length, my = box.reduce((s, b) => s + b.ay, 0) / box.length;
+    const bar = vw.el.querySelector('.f3d-bar'), barH = bar ? bar.offsetHeight + 16 : 0;
+    const top = 8, bot = Hh - 8 - barH;
+    for (const b of box) {
+      const up = b.ay <= my + 4;
+      b.cx = b.ax + (b.ax - mx) * 0.25; b.cy = b.ay + (up ? -1 : 1) * (b.h / 2 + 26);
+    }
+    const hit = (a, b, pad = 4) => Math.abs(a.cx - b.cx) < (a.w + b.w) / 2 + pad && Math.abs(a.cy - b.cy) < (a.h + b.h) / 2 + pad;
+    for (let it = 0; it < 40; it++) {
+      let moved = false;
+      for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
+        const a = box[i], b = box[j]; if (!hit(a, b)) continue; moved = true;
+        const oy = (a.h + b.h) / 2 + 6 - Math.abs(a.cy - b.cy), ox = (a.w + b.w) / 2 + 6 - Math.abs(a.cx - b.cx);
+        if (oy <= ox) { const s = a.cy <= b.cy ? -1 : 1; a.cy += s * oy / 2; b.cy -= s * oy / 2; }
+        else { const s = a.cx <= b.cx ? -1 : 1; a.cx += s * ox / 2; b.cx -= s * ox / 2; }
+      }
+      for (const b of box) { b.cx = Math.max(6 + b.w / 2, Math.min(W - 6 - b.w / 2, b.cx)); b.cy = Math.max(top + b.h / 2, Math.min(bot - b.h / 2, b.cy)); }
+      if (!moved) break;
     }
     let lines = '';
     for (const b of box) {
-      b.dy = Math.max(8 + b.h / 2 - b.cy, Math.min(Hh - 8 - b.h / 2 - b.cy, b.dy));
-      b.l.dx = b.dx; b.l.dy = b.dy;
-      if (b.dx || b.dy) b.l.el.style.transform = 'translate(-50%,-50%) translate(' + (b.cx + b.dx).toFixed(1) + 'px,' + (b.cy + b.dy).toFixed(1) + 'px)';
-      b.l.el.classList.toggle('moved', Math.abs(b.dy) > 4 || Math.abs(b.dx) > 4);
-      if (Math.abs(b.dy) > 4 || Math.abs(b.dx) > 4) { const ex = b.cx + b.dx, ey = b.cy + b.dy + (b.dy < 0 ? b.h / 2 : -b.h / 2); lines += '<line x1="' + ex.toFixed(1) + '" y1="' + ey.toFixed(1) + '" x2="' + b.cx.toFixed(1) + '" y2="' + b.cy.toFixed(1) + '"/>'; }
+      b.l.dx = b.cx - b.x + b.ox; b.l.dy = b.cy - b.y + b.oy;
+      b.l.el.style.transform = 'translate(-50%,-50%) translate(' + b.cx.toFixed(1) + 'px,' + b.cy.toFixed(1) + 'px)';
+      b.l.el.classList.add('moved');
+      // leader from the label edge toward its anchor
+      const ddx = b.ax - b.cx, ddy = b.ay - b.cy, k = Math.min(Math.abs(ddx) > 0.1 ? (b.w / 2) / Math.abs(ddx) : 9, Math.abs(ddy) > 0.1 ? (b.h / 2) / Math.abs(ddy) : 9);
+      const sx = b.cx + ddx * Math.min(1, k), sy = b.cy + ddy * Math.min(1, k);
+      if (Math.hypot(ddx, ddy) > 6) lines += '<line x1="' + sx.toFixed(1) + '" y1="' + sy.toFixed(1) + '" x2="' + b.ax.toFixed(1) + '" y2="' + b.ay.toFixed(1) + '"/><circle cx="' + b.ax.toFixed(1) + '" cy="' + b.ay.toFixed(1) + '" r="2.5"/>';
     }
     if (svg.innerHTML !== lines) svg.innerHTML = lines;
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Hh);
@@ -372,6 +389,7 @@ function frameInsole(vw, dir, zoom) {
   const sph = box.getBoundingSphere(new THREE.Sphere()), c = box.getCenter(new THREE.Vector3());
   const aspect = vw.camera.aspect || 1;
   const dist = sph.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * 0.8 * Math.max(1, 1 / aspect) * (zoom || 1);
+  c.y -= box.getSize(new THREE.Vector3()).y * 0.1; // leave room for the toolbar at the bottom: nudge the model up
   vw.controls.target.copy(c);
   vw.camera.up.set(0, 1, 0);
   vw.camera.position.copy(c).addScaledVector(dir, dist);
@@ -468,6 +486,16 @@ export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
       if (n === 'iso') out.labels = vw.labels.map(L => { v.copy(L.pos).applyMatrix4(vw.obj.matrixWorld).project(vw.camera); return { text: L.el.dataset.raw || L.el.textContent, x: (v.x * 0.5 + 0.5) * 100, y: (-v.y * 0.5 + 0.5) * 100, band: +((L.el.className.match(/\bb(\d)\b/) || [])[1] ?? 0) }; }); } }
   finally { vw.obj.rotation.y = keep.ry; vw.camera.up.copy(keep.up); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; }
   return out;
+}
+// v16.1 exploded-view thumbnail for the Exploded View card: a real 3D render of the three separated layers
+export function snapExploded() {
+  const vw = [...S.viewers.entries()].find(([el, v]) => el.isConnected && v.obj)?.[1]; if (!vw) return null;
+  const g = vw.obj.getObjectByName('f3dFootGrp'); if (!g) return null;
+  const keep = { p: vw.camera.position.clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ex: S.explode, labels: vw.labels.map(l => l.el.style.visibility) };
+  let url = null;
+  try { S.explode = true; applyExplode(g); angleView(vw, 'explode', vw.medialX ?? -1, false); vw.labels.forEach(l => l.el.style.visibility = 'hidden'); vw.renderer.render(vw.scene, vw.camera); url = vw.renderer.domElement.toDataURL('image/jpeg', 0.85); }
+  finally { S.explode = keep.ex; applyExplode(g); vw.labels.forEach((l, i) => l.el.style.visibility = keep.labels[i] || ''); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; vw.renderer.render(vw.scene, vw.camera); }
+  return url;
 }
 export function setView(name) { for (const [el, vw] of S.viewers) if (el.isConnected) angleView(vw, name, vw.medialX ?? -1, false); }
 function metaLine(m) {
