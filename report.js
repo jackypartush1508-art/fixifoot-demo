@@ -38,7 +38,7 @@ function draw() {
   recs.push([true, 'Wearing in: 2–3 hours a day in the first week, then all day']);
   recs.push([true, 'Come back for a quick check after 4–6 weeks']);
   const call = (sn.labels || []).map((L, i) => { const c = m.callouts[i]; if (!c) return ''; const x = Math.max(8, Math.min(92, L.x)), y = Math.max(8, Math.min(92, L.y)); return '<span class="rp-call b' + c.band + '" style="left:' + x + '%;top:' + y + '%"><small>' + T(c.name) + '</small><b>' + f1(c.mm) + ' ' + mmU() + '</b></span>'; }).join('');
-  const views = [['side', 'Side'], ['rear', 'Rear'], ['front', 'Front'], ['sole', 'Sole']].map(([k, n]) => '<figure>' + (sn[k] ? '<img alt="" src="' + sn[k] + '">' : '<div class="rp-noimg"></div>') + '<figcaption>' + T(n) + '</figcaption></figure>').join('');
+  const views = [['side', 'Side'], ['rear', 'Rear'], ['front', 'Front'], ['top', 'Sole map']].map(([k, n]) => '<figure>' + (sn[k] ? '<img alt="" src="' + sn[k] + '">' : '<div class="rp-noimg"></div>') + '<figcaption>' + T(n) + '</figcaption></figure>').join('');
   const gapR = m.gapLo != null ? f1(m.gapLo) + ' – ' + f1(m.gapHi) : '–';
   el.innerHTML = '<div class="rp">' + head +
     '<section class="rp-c rp-map"><h3>' + T('Contact Map') + '</h3><div class="rp-soles">' + sides.map(s => '<figure><canvas data-rpmap="' + s + '" width="104" height="240"></canvas><figcaption>' + T(s === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '</div><div class="f3d-legend rp-legend">' + legendHtml(false).replace(/<b>([^<]*)<\/b>/g, (a, t) => '<b>' + T(t) + '</b>').replace(/<small>over 1.5 mm<\/small>/, '<small>' + T('over 1.5 mm') + '</small>') + '</div></section>' +

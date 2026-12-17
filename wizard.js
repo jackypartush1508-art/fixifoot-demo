@@ -6,7 +6,7 @@ import { suggestRx, rxSummary } from './rx.js';
 import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
 import { mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
 import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
-import { openReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
+import { openReport, refreshReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let A = null, P = null; // app internals, production module
@@ -248,7 +248,7 @@ function matchHtml(sd) {
   const v = verdictOf(m.fitMatch), C = 2 * Math.PI * 52, sim = simOf(sd);
   const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + (val ?? '') + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (val == null ? 'na' : ok ? 'ok' : 'warn') + '">' + (val == null ? '–' : ok ? '✓' : '!') + '</i></div>';
   return '<h4>Fit Match <span class="fs-big fs-' + v.cls + '"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b> ' + (v.cls === 'good' ? '✓' : '!') + '</span></h4>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
-    '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + esc(v.text.split(' ')[0]) + '</b><small>' + esc(v.text.split(' ').slice(1).join(' ') || 'fit') + '</small></div></div>' +
+    '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + pct1(m.fitMatch) + '</b><small>' + esc(v.text) + '</small></div></div>' +
     (m.gapAvg != null ? '<div class="fs-gstat"><span><small>Avg gap</small><b>' + m.gapAvg.toFixed(1) + ' mm</b></span><span><small>Max gap</small><b>' + m.gapMax.toFixed(1) + ' mm</b></span><span><small>Intersection</small><b>' + m.intersectCm2.toFixed(1) + ' cm²</b></span></div>' : '') +
     '<div class="fs-rows">' + row('Total Contact Area', m.contact, m.contact >= 70, 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
 }
@@ -308,7 +308,7 @@ function fillDash(animate) {
 }
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
 function prefetchOthers(sd) {
-  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); } }).catch(() => {});
+  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
 function bind3() {
   const host = $('#wzF3d');

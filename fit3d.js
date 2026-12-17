@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.45, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
@@ -178,7 +178,7 @@ function contactLayer(foot, band) {
 function xrayMaterial(op) {
   return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1d64d6') }, c2: { value: new THREE.Color('#a9cbe8') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); vec3 col = mix(c1, c2, f); gl_FragColor = vec4(col * (0.2 + 0.95 * f), (0.25 + 0.6 * f) * op); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); vec3 col = mix(c1, c2, f); gl_FragColor = vec4(col * (0.28 + 1.05 * f), (0.32 + 0.6 * f) * op); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 }
 let logoTex = null;
@@ -248,7 +248,7 @@ function angleView(vw, name, medialX = -1, intro = false) {
   if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0;
   const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
-  const fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * 1.0 * S.zoom;
+  const fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * 0.8 * S.zoom;
   vw.controls.target.copy(vw.home); vw.camera.up.set(0, 1, 0);
   const p1 = vw.home.clone().addScaledVector(dir, fit);
   if (intro && !RM) { const p0 = vw.home.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(vw.home);
@@ -326,7 +326,7 @@ export const isExploded = () => S.explode;
 export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
 export const layersOf = () => ({ ...S.layers });
 // still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
-export function snapViews(names = ['iso', 'side', 'rear', 'front', 'sole']) {
+export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
   const vw = [...S.viewers.entries()].find(([el, v]) => el.isConnected && v.obj)?.[1]; if (!vw) return null;
   const keep = { p: vw.camera.position.clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ry: vw.obj.rotation.y, up: vw.camera.up.clone() }, out = {}, v = new THREE.Vector3();
   try { for (const n of names) { angleView(vw, n, vw.medialX ?? -1, false); vw.camera.updateMatrixWorld(); vw.obj.updateMatrixWorld(true); vw.renderer.render(vw.scene, vw.camera); out[n] = vw.renderer.domElement.toDataURL('image/jpeg', 0.86);
