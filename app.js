@@ -1814,6 +1814,7 @@ $('#bizSave').onclick = () => { saveBizSettings({ name: $('#bizName').value.trim
 $('#staffNameIn').onchange = e => { localStorage.setItem('fxStaffName', e.target.value.trim()); toast('Staff name saved'); };
 /* v15.4: engine URL settings + connection test */
 if ($('#engSave')) {
+  renderSettings(); // fill the engine URL even before the staff dashboard renders
   const showRes = r => { const el = $('#engTestOut'); el.textContent = r.ok ? `✅ OK – engine connected (${r.ms} ms${r.engineVersion ? ', ' + r.engineVersion : ''})` : `❌ Failed – ${r.error}${r.ms != null ? ' (' + r.ms + ' ms)' : ''}`; el.style.color = r.ok ? '#1a7f37' : '#c62828'; el.style.fontWeight = '700'; };
   $('#engSave').onclick = () => { const v = $('#engUrlIn').value.trim(); if (v && !/^https?:\/\//i.test(v)) { toast('Engine URL must start with https://'); return; } setEngineUrl(v); $('#engUrlIn').value = engineUrl(); renderSettings(); toast('Engine URL saved on this device'); };
   $('#engDefault').onclick = () => { setEngineUrl(''); $('#engUrlIn').value = defaultEngineUrl(); renderSettings(); toast('Using the default engine URL'); };
