@@ -182,3 +182,22 @@ Read defensively from `metadata`, `meta`, the top level, `support`, `resolved`, 
 - print settings: `print_settings` / `printSettings` / `print`, with `infill_pct` / `infillPct` / `infill` and `wall_count` / `walls` / `wallCount`
 
 Shown under the 3D view, in the order detail (“Shoe, support & engine settings”) and in the customer PDF (“Shoe type, support and build”). Stored per side in `orders.workflow.engineMeta`.
+
+## v15.9 – wired to the live platform engine
+
+### Request
+- **Outline:** the official Fixifoot template is the engine default. The app does **not** send `rx.outline` (it is removed from the request unless an old outline was explicitly chosen) and does not send `rx.template_length_mm`.
+- `shoe_type`: `sport` / `casual` / `dress` / `work`, default `casual`. Buttons: Sport shoes, Casual, Dress/leather, Work/safety.
+- `weight_kg`: support preview uses the engine thresholds: standard < 70, reinforced 70–95, extra > 95.
+- Optional `shoe_size` + `size_system` (`eu` default, `us_men`, `us_women`, `uk`), sent only when a shoe size is entered. Saved on the order and the customer intake.
+- Staff sliders unchanged: `shell_thickness_mm` 1.5–6, `arch_support_mm` −3–+6, `heel_thickness_mm` 3–10, `heel_cup_depth_mm` 6–22, sent only when touched.
+- **Heel cup and the shoe preset:** the engine treats `rx.heelCupMm` as an explicit heel cup, which overrides the shoe-type preset. The simple wizard sends its auto prescription, so for wizard orders (and the wizard preview) the app leaves the heel-cup keys out of `rx`. A heel cup changed later by a clinician in Validation is still sent. Verified live: work gives heel cup 18 mm, casual 13 mm.
+
+### Response (exact keys read first, v15.8 fallbacks kept)
+- `foot_stl_b64`, `insole_stl_b64`, `frame: "shared"`, `aligned{foot_stl_b64, insole_stl_b64, frame: "shared"}`: engine frame, Z-up, +Y heel to toe, mm.
+- `contact.heatmap.classes_b64` (+ `classes_legend`): 2 = planned (dark green, “Planned support”), 5 = pressing (red/purple, “Pressing beyond plan”).
+- `shoe_type`, `support_level`, `support`, `print_settings`, `effective_params`, `recommended_size{eu, us_men, us_women, uk, mondopoint_mm}`, `size_used`.
+- Heel cup shown everywhere (3D view line, order detail, PDF “What we built into your insole” and “Shoe type, support and build”) comes from `effective_params.heel_cup_depth_mm`, not `rxUsed.heel_cup`.
+- `recommended_size` is shown on the order detail and in the customer PDF.
+- **Difference from the spec:** the live `/v1/insole` response does **not** include `shoe_type_preset` (the pipeline computes it, but `platform.py` does not copy it into the /v1 response). The app reads it when present and otherwise just omits it.
+- Engine metadata is stored for **both** feet when the wizard order is saved, even if only one side's 3D view was opened (cached results are reused, missing sides are fetched).

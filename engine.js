@@ -103,7 +103,12 @@ export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {
     customer: { id: c.id, name: c.name || null }, product: { id: p.id, kind: p.kind, name: p.name, shore: sp.params?.shore || null, sku: w.sku || null },
     sandal: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) === 'sandal' ? (w.sandal || {}) : null,
     scan, appMeasurements: md ? { lengthMm: md.L, ballWidthMm: md.W, heelWidthMm: md.heelW, archHeightMm: md.archH, csi: md.csi, archType: foot.archType || null, rearfootDeg: foot.rearfootDeg ?? null, ballLinePct: Math.round(md.ballU * 100), archApexPct: Math.round(md.archU * 100) } : null,
-    rx: w.rx?.[side] ? { ...w.rx[side], product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) } : null, edit: w.edit?.[side] || null, params: sp.params,
+    rx: w.rx?.[side] ? (() => { const rx = { ...w.rx[side], product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) }; if (!rx.outline || rx.outline === 'template') { delete rx.outline; delete rx.outlineType; }
+      // v15.9: the auto prescription from the simple wizard is not a clinician choice; its heel cup would override the shoe-type preset (sport 16 / casual 13 / dress 10 / work 18).
+      const auto = w.rxAuto === true || (!o.wf && !w.rxSuggested) || (w.via === 'wizard' && w.rxSuggested?.[side]?.rx && ['heelCupMm', 'heelCup', 'heel_cup'].every(k => JSON.stringify(w.rxSuggested[side].rx[k] ?? null) === JSON.stringify(w.rx[side][k] ?? null)) && !w.rxEditedHeel);
+      if (auto) { delete rx.heelCupMm; delete rx.heelCup; delete rx.heel_cup; }
+      return rx; })() : null, // v15.9: official template is the engine default; never send rx.outline unless an old outline was explicitly chosen
+    edit: w.edit?.[side] || null, params: sp.params,
     text: plan ? { enabled: true, mode: 'deboss', placement: 'underside-heel', direction: 'heel-to-toe', depthMm: plan.depthMm, font: 'bold', minStrokeMm: plan.minStrokeMm, minCapMm: LABEL_RULES.minCapMm, autoFit: true,
       lines: plan.lines.map(l => ({ role: l.role, text: l.text, capMm: l.cap })), customerName: labelOf(o).showName ? cleanName(labelOf(o).name || c.name) : null, sideMarker: side, orderNo: o.id, area: { uFrom: LABEL_RULES.uFrom, uTo: LABEL_RULES.uTo, ...plan.area } } : null,
     ...intakeFields(w, c), // v15.8 shoe_type, weight_kg, support_level override, staff sliders (only touched ones)
@@ -158,11 +163,12 @@ export function engineFootGeometry(A, side, dist, colors, tol = 0.5) {
 }
 
 /* ================= v15.8 platform intake: shoe type, weight / support level, staff sliders ================= */
-export const SHOE_TYPES = [['sport', 'Sport shoes', 16], ['casual', 'Everyday', 13], ['dress', 'Dress/leather', 10], ['work', 'Work/safety', 18]];
+export const SHOE_TYPES = [['sport', 'Sport shoes', 16], ['casual', 'Casual', 13], ['dress', 'Dress/leather', 10], ['work', 'Work/safety', 18]];
 export const shoeLabel = t => (SHOE_TYPES.find(x => x[0] === t) || SHOE_TYPES[1])[1];
 export const SUPPORT_LEVELS = [['standard', 'Standard'], ['reinforced', 'Reinforced'], ['extra', 'Extra support']];
 export const supportLabel = l => (SUPPORT_LEVELS.find(x => x[0] === l) || [l, l || '–'])[1];
 export function supportFromWeight(kg) { const w = +kg; if (!isFinite(w) || w <= 0) return 'standard'; return w < 70 ? 'standard' : w <= 95 ? 'reinforced' : 'extra'; }
+export const SIZE_SYSTEMS = [['eu', 'EU'], ['us_men', 'US men'], ['us_women', 'US women'], ['uk', 'UK']];
 export const STAFF_PARAMS = [
   ['shell_thickness_mm', 'Shell thickness', 1.5, 6.0, 0.1, 'mm'],
   ['arch_support_mm', 'Arch support (added to auto arch lift)', -3.0, 6.0, 0.5, 'mm'],
@@ -175,6 +181,7 @@ export function intakeFields(w, c) {
   const it = intakeOf(w, c), out = { shoe_type: SHOE_TYPES.some(x => x[0] === it.shoe_type) ? it.shoe_type : 'casual' };
   if (it.weight_kg != null && isFinite(+it.weight_kg) && +it.weight_kg > 0) out.weight_kg = +it.weight_kg;
   if (it.support_level && SUPPORT_LEVELS.some(x => x[0] === it.support_level)) out.support_level = it.support_level;
+  if (it.shoe_size != null && it.shoe_size !== '' && isFinite(+it.shoe_size) && +it.shoe_size > 0) { out.shoe_size = +it.shoe_size; out.size_system = SIZE_SYSTEMS.some(x => x[0] === it.size_system) ? it.size_system : 'eu'; } // v15.9 optional shoe size
   for (const [k] of STAFF_PARAMS) { const v = it.staff?.[k]; if (v != null && v !== '' && isFinite(+v)) out[k] = clampStaff(k, v); }
   return out;
 }
@@ -191,7 +198,17 @@ export function engineMeta(r) {
     effective: Object.fromEntries(Object.entries(eff).filter(([, v]) => v != null && typeof v !== 'object')),
     print: { infill_pct: ps.infill_pct ?? ps.infillPct ?? ps.infill ?? pick('infill_pct', 'infillPct'), walls: ps.wall_count ?? ps.walls ?? ps.wallCount ?? pick('wall_count', 'walls'), pattern: ps.infill_pattern ?? ps.pattern ?? null },
     engineVersion: r.engineVersion || null };
-  const any = out.shoe_type || out.support_level || Object.keys(out.effective).length || out.print.infill_pct != null || out.print.walls != null;
+  // v15.9 exact keys first (top level), then the fallbacks
+  if (r.shoe_type != null && typeof r.shoe_type !== 'object') out.shoe_type = r.shoe_type;
+  if (r.support_level != null && typeof r.support_level !== 'object') out.support_level = r.support_level;
+  const rs = [r.recommended_size, r.recommendedSize, ...boxes.map(b => b.recommended_size)].find(x => x && typeof x === 'object');
+  if (rs) out.recommended_size = Object.fromEntries(['eu', 'us_men', 'us_women', 'uk', 'mondopoint_mm'].filter(k => rs[k] != null).map(k => [k, rs[k]]));
+  const pr = [r.shoe_type_preset, r.shoeTypePreset, ...boxes.map(b => b.shoe_type_preset)].find(x => x && typeof x === 'object');
+  if (pr) out.shoe_type_preset = Object.fromEntries(Object.entries(pr).filter(([, v]) => v != null && typeof v !== 'object'));
+  const su = [r.size_used, r.effective_params?.size_used, ...boxes.map(b => b.size_used)].find(x => x && typeof x === 'object');
+  if (su) out.size_used = Object.fromEntries(Object.entries(su).filter(([, v]) => v != null && typeof v !== 'object'));
+  const cup = r.effective_params?.heel_cup_depth_mm ?? out.effective.heel_cup_depth_mm; if (cup != null && isFinite(+cup)) out.heel_cup_depth_mm = +cup; // heel cup actually used (not rxUsed.heel_cup)
+  const any = out.recommended_size || out.shoe_type || out.support_level || Object.keys(out.effective).length || out.print.infill_pct != null || out.print.walls != null;
   return any ? out : null;
 }
 const EFF_LABEL = { heel_cup_depth_mm: 'Heel cup depth', shell_thickness_mm: 'Shell thickness', heel_thickness_mm: 'Heel thickness', arch_support_mm: 'Arch support add', arch_lift_mm: 'Arch lift', toe_thickness_mm: 'Toe thickness' };
@@ -200,7 +217,11 @@ export function engineMetaRows(m, intake) {
   const shoe = m?.shoe_type || intake?.shoe_type; if (shoe) rows.push(['Shoe type', shoeLabel(shoe)]);
   if (intake?.weight_kg) rows.push(['Weight', intake.weight_kg + ' kg']);
   const lvl = m?.support_level || intake?.support_level || (intake?.weight_kg ? supportFromWeight(intake.weight_kg) : null); if (lvl) rows.push(['Support level', supportLabel(lvl) + (m?.support_level ? '' : ' (from weight)')]);
-  for (const [k, v] of Object.entries(m?.effective || {})) rows.push([(EFF_LABEL[k] || k.replace(/_/g, ' ')) + ' (engine)', typeof v === 'number' ? (+v.toFixed(2)) + (k.endsWith('_mm') ? ' mm' : '') : String(v)]);
+  const rs = m?.recommended_size; if (rs && rs.eu != null) rows.push(['Recommended size', 'EU ' + rs.eu + (rs.us_men != null ? ' · US men ' + rs.us_men : '') + (rs.us_women != null ? ' · US women ' + rs.us_women : '') + (rs.uk != null ? ' · UK ' + rs.uk : '') + (rs.mondopoint_mm != null ? ' · Mondopoint ' + rs.mondopoint_mm : '')]);
+  if (intake?.shoe_size) rows.push(['Shoe size entered', (SIZE_SYSTEMS.find(x => x[0] === (intake.size_system || 'eu')) || SIZE_SYSTEMS[0])[1] + ' ' + intake.shoe_size]);
+  const su = m?.size_used; if (su?.insole_length_mm != null) rows.push(['Insole length (engine)', (+su.insole_length_mm.toFixed(1)) + ' mm' + (su.mode === 'shoe_size' ? ' · scaled to shoe size' : ' · scaled to foot length')]);
+  if (m?.heel_cup_depth_mm != null) rows.push(['Heel cup depth (engine)', (+m.heel_cup_depth_mm.toFixed(2)) + ' mm']);
+  for (const [k, v] of Object.entries(m?.effective || {})) { if (k === 'heel_cup_depth_mm' || k === 'insole_length_mm') continue; rows.push([(EFF_LABEL[k] || k.replace(/_/g, ' ')) + ' (engine)', typeof v === 'number' ? (+v.toFixed(2)) + (k.endsWith('_mm') ? ' mm' : '') : String(v)]); }
   if (m?.print?.infill_pct != null) rows.push(['Infill', m.print.infill_pct + ' %' + (m.print.pattern ? ' · ' + m.print.pattern : '')]);
   if (m?.print?.walls != null) rows.push(['Walls', String(m.print.walls)]);
   for (const [k] of STAFF_PARAMS) if (intake?.staff?.[k] != null) rows.push([(EFF_LABEL[k] || k) + ' (staff set)', intake.staff[k] + ' mm']);

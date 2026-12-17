@@ -3,8 +3,8 @@
 // Everything else (full Rx form, edits, sections, numbers) lives behind the Advanced switch and in Orders → Validation.
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
-import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta } from './engine.js';
-import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view
+import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
+import { panelHtml, mountFit3D, engineFor } from './fit3d.js'; // v15.7 3D fit view
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let A = null, P = null; // app internals, production module
@@ -24,12 +24,13 @@ export function reset() { Object.assign(W, { step: 1, cat: null, q: '', newMode:
 
 /* v15.8 intake: shoe type + weight (support level) + Advanced staff sliders */
 const intake = () => (W.intake ||= { shoe_type: 'casual', weight_kg: null, support_level: null, staff: {} });
-function intakeFromCustomer(c) { const it = c?.settings?.intake; W.intake = { shoe_type: it?.shoe_type || 'casual', weight_kg: it?.weight_kg ?? null, support_level: null, staff: {} }; }
+function intakeFromCustomer(c) { const it = c?.settings?.intake; W.intake = { shoe_type: it?.shoe_type || 'casual', weight_kg: it?.weight_kg ?? null, support_level: null, staff: {}, shoe_size: it?.shoe_size ?? null, size_system: it?.size_system || 'eu' }; }
 function levelNow() { const it = intake(); return it.support_level || supportFromWeight(it.weight_kg); }
 function intakeHtml() {
   const it = intake(), lvl = levelNow();
   return '<div class="card wz-card wz-intake"><b>Which shoes?</b><div class="wz-shoes">' + SHOE_TYPES.map(([k, t, cup]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b><small>heel cup ' + cup + ' mm' + (k === 'dress' ? ' · slimmer' : '') + '</small></button>').join('') + '</div>' +
     '<label class="field wz-wt">Weight (kg, optional)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 75" value="' + (it.weight_kg ?? '') + '"></label>' +
+    '<div class="wz-size"><label class="field">Shoe size (optional)<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
     '<p class="wz-level">Support level: <b id="wzLevel" class="lvl-' + lvl + '">' + supportLabel(lvl) + '</b>' + (it.support_level ? ' <small>(set by staff)</small>' : it.weight_kg ? ' <small>(from weight)</small>' : ' <small>(no weight yet)</small>') + '</p>' +
     '<div class="adv-only wz-advbox wz-staff"><b>Advanced: support & build</b>' +
     '<label class="field">Support level<select id="wzSupp" class="wz-in"><option value="">Auto from weight</option>' + SUPPORT_LEVELS.map(([k, t]) => '<option value="' + k + '" ' + (it.support_level === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
@@ -39,6 +40,8 @@ function intakeHtml() {
 function bindIntake() {
   $$('[data-shoe]').forEach(b => b.onclick = () => { intake().shoe_type = b.dataset.shoe; W.engineMeta = {}; render(); });
   const w = $('#wzWeight'); if (w) w.oninput = () => { const v = w.value.trim(); intake().weight_kg = v === '' ? null : Math.max(0, +v) || null; const lvl = levelNow(), el = $('#wzLevel'); if (el) { el.textContent = supportLabel(lvl); el.className = 'lvl-' + lvl; const sm = el.nextElementSibling; if (sm && sm.tagName === 'SMALL' && !intake().support_level) sm.textContent = intake().weight_kg ? '(from weight)' : '(no weight yet)'; } W.engineMeta = {}; };
+  const ss = $('#wzShoeSize'); if (ss) ss.oninput = () => { const v = ss.value.trim(); intake().shoe_size = v === '' ? null : (+v > 0 ? +v : null); W.engineMeta = {}; };
+  const sy = $('#wzSizeSys'); if (sy) sy.onchange = () => { intake().size_system = sy.value || 'eu'; W.engineMeta = {}; };
   const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; W.engineMeta = {}; render(); };
   $$('[data-staff]').forEach(sl => sl.oninput = () => { const k = sl.dataset.staff; intake().staff = { ...(intake().staff || {}), [k]: clampStaff(k, sl.value) }; const b = $('#wzSv_' + k); if (b) b.textContent = intake().staff[k] + ' mm'; W.engineMeta = {}; });
   $$('[data-staff]').forEach(sl => sl.onchange = () => render());
@@ -178,7 +181,7 @@ function step3() {
     bottom(true, true, 'Looks good →') + '<button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button>';
 }
 function bind3() {
-  const f3 = $('#wzF3dHost'); if (f3) { f3.innerHTML = panelHtml(SIDES.filter(x => A.state.feet[x]), 'wzF3d'); mountFit3D($('#wzF3d'), { A, sides: SIDES, contact: W.res, onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; }, customer: { id: W.cust?.id || null, name: W.cust?.name || null }, order: { id: 'WIZARD', wf: { intake: { ...intake() }, category: W.cat || 'insole', rx: A.state.rx || W.sug, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } } }); }
+  const f3 = $('#wzF3dHost'); if (f3) { f3.innerHTML = panelHtml(SIDES.filter(x => A.state.feet[x]), 'wzF3d'); mountFit3D($('#wzF3d'), { A, sides: SIDES, contact: W.res, onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; }, customer: { id: W.cust?.id || null, name: W.cust?.name || null }, order: { id: 'WIZARD', wf: { intake: { ...intake() }, category: W.cat || 'insole', rx: A.state.rx || W.sug, rxAuto: true, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } } }); }
   for (const sd of SIDES) { const cv = $('#wzMap' + sd); if (cv && W.res[sd]) try { drawContactMap(cv, W.res[sd]); } catch (e) { console.warn(e); } }
   $$('[data-pid]').forEach(b => b.onclick = () => { const p = A.R.PRODUCTS.find(x => x.id === b.dataset.pid); A.state.product = p; A.state.color = p.colors?.[0]; A.state.design = null; W.res = {}; render(); });
   $('#wzNameOn').onchange = e => { W.showName = e.target.checked; };
@@ -214,8 +217,15 @@ function step4() {
 }
 function bind4() { $('#wzBack').onclick = () => go(4); $('#wzNext').onclick = () => create(true); $('#wzSenior').onclick = () => create(false); }
 
-function create(approve) {
+async function create(approve) {
   if (W.busy) return; W.busy = true;
+  // v15.9: engine metadata for BOTH feet, even if staff opened only one side's 3D view (uses the cached engine result or fetches it)
+  if (W.cat !== 'sandal') { try {
+    const sides0 = SIDES.filter(x => A.state.feet[x]), cust0 = { id: W.cust?.id || null, name: W.cust?.name || null };
+    const ord0 = { id: 'WIZARD', wf: { intake: { ...intake() }, category: W.cat || 'insole', rx: A.state.rx || W.sug, rxAuto: true, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } };
+    const got = await Promise.race([Promise.all(sides0.map(sd => engineFor(A, sd, cust0, ord0, {}).catch(() => null))), new Promise(res => setTimeout(() => res(null), 95000))]);
+    if (got) got.forEach((src, i) => { const m = src?.res ? engineMeta(src.res) : null; if (m) W.engineMeta[sides0[i]] = m; });
+  } catch (e) { console.warn('engine meta both sides', e); } }
   try {
     const s = A.state, sides = SIDES.filter(x => s.feet[x]); ensureProductDefault();
     if (W.cust?.isNew) { A.saveCurrentCustomer(W.cust.name, W.cust.phone || '', ''); W.cust.id = s.customerId; W.cust.isNew = false; }
@@ -227,7 +237,7 @@ function create(approve) {
     const id = A.newOrderId(), stls = sides.map(sd => A.buildStl(sd, id));
     A.recordOrder(id, 'staff', null, stls);
     // v15.8: keep the intake on the customer too (settings.intake; additive)
-    try { const list = A.crmAll(), cc = list.find(x => x.id === s.customerId); if (cc) { const it = intake(); cc.settings = { ...(cc.settings || {}), intake: { shoe_type: it.shoe_type, weight_kg: it.weight_kg ?? null, at: at } }; A.crmSave(list); if (A.cloudOn?.() && cc.cloud !== false) A.cloudJob?.('intake', () => A.saveCustomerCloud(cc)) ; } } catch (e) { console.warn('intake save', e); }
+    try { const list = A.crmAll(), cc = list.find(x => x.id === s.customerId); if (cc) { const it = intake(); cc.settings = { ...(cc.settings || {}), intake: { shoe_type: it.shoe_type, weight_kg: it.weight_kg ?? null, shoe_size: it.shoe_size ?? null, size_system: it.shoe_size ? (it.size_system || 'eu') : null, at: at } }; A.crmSave(list); if (A.cloudOn?.() && cc.cloud !== false) A.cloudJob?.('intake', () => A.saveCustomerCloud(cc)) ; } } catch (e) { console.warn('intake save', e); }
     const f = P.find(s.customerId, id);
     if (f?.o) P.moveStage(f.c, f.o, approve ? 'manufacture' : 'validation', approve ? 'approved in simple flow' : 'sent for senior check');
     W.done = { id, approve, stls: stls.map(x => x.name) }; W.stls = stls; render(); window.scrollTo(0, 0);

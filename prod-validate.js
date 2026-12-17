@@ -243,7 +243,10 @@ export async function buildCustomerReport(ctx, c, o) {
     const rows = [['Foot length', (m.lengthMm || ft.f.length) + ' mm (EU ' + Math.round(((m.lengthMm || ft.f.length) / 10 + 1.5) * 1.5) + ')'], ['Ball width', (m.ballWidthMm || ft.f.width) + ' mm'], ['Arch type', (m.archType || ft.f.archType || '–') + (m.archHeightMm != null ? ' · arch ' + m.archHeightMm + ' mm' : '')], ['Heel alignment', m.rearfootDeg != null ? m.rearfootDeg + '° ' + (m.rearfootDeg > 4 ? '(rolls inward)' : m.rearfootDeg < -2 ? '(rolls outward)' : '(normal range)') : '–']];
     for (const [k, v] of rows) { font('normal', 8.6, grey); doc.text(k, M + 2, y); font('normal', 8.8); doc.text(String(v), M + 40, y); y += 4.6; }
     y += 2; need(16); font('bold', 10, navy); doc.text('What we built into your insole – and why', M, y); y += 5;
-    const items = ft.corr.length || ft.rxApplied.length ? [...ft.rxApplied.map(x => ({ label: x.label, value: '', reason: 'Prescribed by your clinician.' })), ...ft.corr.filter(x => !ft.rxApplied.some(r => r.label.toLowerCase().startsWith(x.label.toLowerCase().split(' ')[0])))] : [{ label: 'Total contact shape', value: '', reason: 'The top of the insole follows your scanned sole so the load is spread evenly.' }];
+    const engCup = w.engineMeta?.[ft.side]?.heel_cup_depth_mm; // v15.9: heel cup actually used by the engine (effective_params.heel_cup_depth_mm)
+    const fixCup = x => engCup != null && /^heel cup/i.test(x.label || '') ? { ...x, label: 'Heel cup ' + (+(+engCup).toFixed(1)) + ' mm' } : x;
+    const items = ft.corr.length || ft.rxApplied.length ? [...ft.rxApplied.map(x => fixCup({ label: x.label, value: '', reason: 'Prescribed by your clinician.' })),
+ ...ft.corr.filter(x => !ft.rxApplied.some(r => r.label.toLowerCase().startsWith(x.label.toLowerCase().split(' ')[0]))).map(fixCup)] : [{ label: 'Total contact shape', value: '', reason: 'The top of the insole follows your scanned sole so the load is spread evenly.' }];
     for (const it of items) { const t = doc.splitTextToSize(it.reason || '', Rr - M - 66); need(t.length * 3.8 + 3); font('bold', 8.6); doc.text(doc.splitTextToSize(it.label + (it.value ? ' – ' + it.value : ''), 58), M + 2, y); font('normal', 8.2, grey); doc.text(t, M + 64, y); y += Math.max(t.length * 3.8, 4) + 2; }
     y += 4;
   }

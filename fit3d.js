@@ -32,7 +32,7 @@ const ZUP_TO_YUP = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 
 // mock hook for tests: window.__fixi3dMock = response object
 const mockRes = () => (typeof window !== 'undefined' && window.__fixi3dMock) || null;
 
-async function engineFor(A, side, c, o, opts = {}) {
+export async function engineFor(A, side, c, o, opts = {}) {
   const key = srcKey(A, side, o, c); if (S.src.has(key)) return S.src.get(key);
   if (S.pending.has(key)) return S.pending.get(key);
   const p = (async () => {
