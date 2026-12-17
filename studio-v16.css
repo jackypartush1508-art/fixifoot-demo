@@ -323,3 +323,44 @@ body.fx-intake #wzOld { max-width: 1180px; margin: 10px auto 0; display: block; 
 body.fx-intake #appVer { opacity: .5; }
 /* v16.2 item 11 leftover: phone Export STL screen without staff chrome */
 @media (max-width: 800px) { body.fx-export #modeBanner, body.fx-export #s-wiz .wz-nav, body.fx-export #staffBtn { display: none !important; } }
+
+/* ===== v16.2 item 14: Orders / Production screen in the dark v16 look ===== */
+body:has(#s-prod.active) { background: radial-gradient(1100px 600px at 50% -15%, #13274a 0%, rgba(19,39,74,0) 62%), linear-gradient(180deg, #0a1324 0%, #070d19 100%) fixed; color: var(--st-text); }
+#s-prod { color: var(--st-text); }
+#s-prod h1, #s-prod h2, #s-prod h3, #s-prod h4, #s-prod b, #s-prod .kb-h { color: #e6eef7; }
+#s-prod .muted, #s-prod small, #s-prod label, #s-prod .field > span { color: #9fb0c6; }
+#s-prod .card, #s-prod .kb-col, #s-prod .pd-kpi, #s-prod .kb-card { background: rgba(13,23,42,.82); border: 1px solid rgba(140,175,215,.16); box-shadow: 0 1px 2px rgba(0,0,0,.25); color: #e6eef7; }
+#s-prod .kb-card { background: rgba(20,34,60,.9); }
+#s-prod input, #s-prod select, #s-prod textarea, #s-prod .search { background: rgba(6,16,32,.75) !important; color: #e6eef7 !important; border: 1px solid rgba(90,180,235,.28) !important; color-scheme: dark; }
+#s-prod input::placeholder { color: #6f8299; }
+#s-prod .crm-tabs button { background: rgba(255,255,255,.04); color: #c9d8ea; border: 1px solid rgba(140,175,215,.16); }
+#s-prod .crm-tabs button.on { background: rgba(92,196,232,.16); color: #8fdcf5; border-color: rgba(110,190,235,.45); }
+#s-prod .btn.ghost, #s-prod .bottom-actions .btn.ghost { background: rgba(255,255,255,.035); border: 1px solid rgba(140,175,215,.2); color: #dbe7f5; }
+#s-prod .btn.primary { background: linear-gradient(180deg, #3c9fd6, #2f7cc4); color: #fff; }
+#s-prod .tag { background: rgba(92,196,232,.14); color: #8fdcf5; }
+#s-prod .tag.warn { background: rgba(220,181,74,.16); color: #e8cb7a; }
+#s-prod .pd-flags i { background: rgba(92,196,232,.14); color: #8fdcf5; }
+#s-prod .pd-flags .pd-ok { background: rgba(63,191,134,.16); color: #7fdcae; }
+#s-prod .pd-flag.pd-red, #s-prod .pd-red { color: #ec9aa1; }
+#s-prod .pd-ct-pass { background: rgba(63,191,134,.16) !important; color: #7fdcae !important; }
+#s-prod .pd-ct-review { background: rgba(220,181,74,.16) !important; color: #e8cb7a !important; }
+#s-prod .pd-ct-fail { background: rgba(214,95,105,.18) !important; color: #ec9aa1 !important; }
+#s-prod .pd-why { background: rgba(220,181,74,.12); color: #e8cb7a; }
+#s-prod .pd-sugbox { background: rgba(92,196,232,.08); border-color: rgba(110,190,235,.3); }
+#s-prod .pd-big { background: rgba(92,196,232,.12); color: #8fdcf5; }
+#s-prod .pd-big.pd-pass { background: rgba(63,191,134,.16); color: #7fdcae; } #s-prod .pd-big.pd-review { background: rgba(220,181,74,.16); color: #e8cb7a; } #s-prod .pd-big.pd-fail { background: rgba(214,95,105,.18); color: #ec9aa1; }
+#s-prod .pd-secs canvas { background: #0b1526; border-color: rgba(140,175,215,.16); }
+#s-prod table, #s-prod td, #s-prod th { color: #dbe7f5; border-color: rgba(140,175,215,.14); }
+#s-prod a { color: #8fdcf5; }
+#s-prod .pd-kanban { scrollbar-color: rgba(140,175,215,.3) transparent; }
+#s-prod .bottom-actions { background: transparent; }
+@media (max-width: 700px) { #s-prod .pd-kanban { display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; } #s-prod .pd-kanban .kb-col { flex: 0 0 78%; } #s-prod .pd-filters { grid-template-columns: 1fr 1fr; } }
+body:has(#s-prod.active) #app { background: transparent; box-shadow: none; }
+body:has(#s-prod.active) .topbar, body:has(#s-prod.active) header { background: transparent; color: #e6eef7; }
+#s-prod .crm-tabs button { color: #c9d8ea !important; } #s-prod .crm-tabs button.on { color: #8fdcf5 !important; }
+#s-prod .btn.ghost { color: #dbe7f5 !important; }
+#s-prod h2, #s-prod .staff-top h2 { color: #fff !important; }
+body:has(#s-prod.active) .topbar { background: rgba(8,16,32,.92); border-bottom: 1px solid rgba(140,175,215,.14); }
+body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { color: #fff; }
+#s-prod { background: linear-gradient(180deg, #0a1324 0%, #070d19 100%); min-height: 100vh; }
+#s-prod .bottom-actions .btn.ghost { background: rgba(255,255,255,.04) !important; color: #dbe7f5 !important; border: 1px solid rgba(140,175,215,.2); }
