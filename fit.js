@@ -147,12 +147,14 @@ export function alignScan(geoIn, filename = '', nudge = {}) {
   const cx = (xmn + xmx) / 2, cz = (zmn + zmx) / 2;
   let below = 0; for (let i = 0; i < nv; i++) { arr[3 * i] -= cx; arr[3 * i + 2] -= cz; if (arr[3 * i + 1] < -1.5) below++; }
   info.pointsBelowFloor = below;
+  // v15.1: exact as-scanned (file units) -> app frame transform, so engine outputs in the scan's own coordinates land exactly
+  info.toApp = new THREE.Matrix4().makeTranslation(-cx, -yOff, -cz).multiply(new THREE.Matrix4().makeScale(nudge.mirror ? -1 : 1, 1, 1)).multiply(M).multiply(new THREE.Matrix4().makeScale(scale, scale, scale)).elements.map(x => +x.toFixed(6));
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(arr, 3));
   out.setIndex(new THREE.BufferAttribute(nudge.mirror ? flipIdx(idx) : idx, 1)); out.computeVertexNormals();
   let maxY = 0; for (let i = 0; i < nv; i++) maxY = Math.max(maxY, arr[3 * i + 1]);
   info.heightMm = Math.round(maxY); info.trimAboveMm = 40; info.triangles = idx.length / 3;
   const model = deriveModel(rasterizePlantar(out));
-  info.side = model.side; info.sideMethod = model.sideMethod + (nudge.mirror ? ' (staff mirrored)' : '');
+  info.soleOnly = !!model.grid.soleOnly; info.side = model.side; info.sideMethod = model.sideMethod + (nudge.mirror ? ' (staff mirrored)' : '');
   return { geo: out, info, model };
 }
 function flipIdx(idx) { const o = idx.slice(); for (let i = 0; i < o.length; i += 3) { const t = o[i + 1]; o[i + 1] = o[i + 2]; o[i + 2] = t; } return o; }
@@ -169,8 +171,13 @@ export function rasterizePlantar(geo, res = 2, maxH = 45) {
   rasterTris(P, I, nt, { x0, z0, res, nx, nz }, raw, 'min', t => t.minY < maxH && Math.abs(t.ny) / (t.nl || 1) > 0.42);
   // outline (silhouette) = everything below 20 mm, used for the insole outline
   const silH = new Float32Array(nx * nz).fill(Infinity); rasterTris(P, I, nt, { x0, z0, res, nx, nz }, silH, 'min', t => t.minY < 20);
-  const sil = new Uint8Array(nx * nz); for (let k = 0; k < raw.length; k++) { if (!isFinite(raw[k])) raw[k] = NaN; sil[k] = isFinite(silH[k]) || !isNaN(raw[k]) ? 1 : 0; }
-  return { res, x0, z0, nx, nz, raw, sil };
+  // v15: sole-only scans (EZSTEP plate, foam box – no dorsum / ankle, rim walls up to ~20 mm): the outline comes from the plantar
+  // contact / slope boundary (flat plantar triangles below 16 mm), not from the scanner rim, which would make the insole too wide.
+  let ymax = -Infinity; for (let i = 0; i < P.count; i++) ymax = Math.max(ymax, P.getY(i));
+  const soleOnly = ymax < 35;
+  const sil = new Uint8Array(nx * nz); for (let k = 0; k < raw.length; k++) { if (!isFinite(raw[k])) raw[k] = NaN; sil[k] = soleOnly ? (!isNaN(raw[k]) && raw[k] < 16 ? 1 : 0) : (isFinite(silH[k]) || !isNaN(raw[k]) ? 1 : 0); }
+  if (soleOnly) for (let k = 0; k < raw.length; k++) if (!isNaN(raw[k]) && raw[k] >= 16) raw[k] = NaN;
+  return { res, x0, z0, nx, nz, raw, sil, soleOnly };
 }
 // rasterise triangles onto the grid at cell centres (min or max of the interpolated height)
 function rasterTris(P, I, nt, G, out, mode, accept) {
@@ -231,7 +238,10 @@ export function deriveModel(grid) {
   let medialX, sideMethod;
   const rb = rowAt(zOfU(ballU)), cBall = (rb.lo + rb.hi) / 2;
   let tipX = 0; { let s = 0, c = 0; for (let jj = jT; jj <= jT + 1; jj++) for (let i = 0; i < nx; i++) if (!isNaN(at(i, jj))) { s += x0 + (i + .5) * res; c++; } tipX = c ? s / c : cBall; }
-  if (Math.abs(archDiff) > 1.0) { medialX = Math.sign(archDiff); sideMethod = `arch side higher by ${Math.abs(archDiff).toFixed(1)} mm`; }
+  // v15: big-toe side = where the toe mass sits (hallux is the biggest toe) – used for sole-only scans (EZSTEP, foam box) with a low arch difference
+  let toeSign = 0; { let s = 0, c = 0; for (let j = jT; j <= jH; j++) { const u = uOfZ(z0 + (j + .5) * res); if (u < .86) continue; for (let i = 0; i < nx; i++) { const v = at(i, j); if (!isNaN(v) && v < 12) { s += x0 + (i + .5) * res - cBall; c++; } } } toeSign = c > 10 ? Math.sign(s / c) : 0; }
+  if (grid.soleOnly && toeSign && Math.abs(archDiff) < 3 && Math.sign(archDiff) !== toeSign) { medialX = toeSign; sideMethod = `big toe side (sole-only scan; arch difference only ${Math.abs(archDiff).toFixed(1)} mm)`; }
+  else if (Math.abs(archDiff) > 1.0) { medialX = Math.sign(archDiff); sideMethod = `arch side higher by ${Math.abs(archDiff).toFixed(1)} mm` + (grid.soleOnly && toeSign ? (toeSign === Math.sign(archDiff) ? ', big toe agrees' : ', big toe disagrees') : ''); }
   else { medialX = Math.sign(tipX - cBall) || -1; sideMethod = 'longest toe is on the inside (flat arch)'; }
   const side = medialX < 0 ? 'R' : 'L';
   // arch apex (highest plantar point on the medial half, 25-60 % of length)
@@ -299,8 +309,8 @@ function mods(md, p, u, sn, hw) {
   z += Math.tan(p.medialPost * rad) * hw * (sn + 1) * 0.5 * heelFade;
   z += Math.tan(p.medialHeelSkive * rad) * hw * Math.max(0, sn) * heelFade * 0.6;
   z += Math.tan(p.lateralWedge * rad) * hw * (1 - sn) * 0.5 * (1 - smooth(.75, .95, u));
-  const padU = md.ballU - 15 / L; // dome apex ~15 mm behind the met-head line -> front edge ~6-11 mm behind it
-  if (p.metPad) { const cs = p.metPad === 'neuroma' ? -.22 : 0.05; z += 4.5 * Math.exp(-(((u - padU) / (10 / L)) ** 2 + ((sn - cs) / .28) ** 2)); }
+  const padU = md.ballU - (15 - (p.metPadShiftMm || 0)) / L; // v15: clinician can move the pad (mm, + = towards the toes) // dome apex ~15 mm behind the met-head line -> front edge ~6-11 mm behind it
+  if (p.metPad) { const cs = p.metPad === 'neuroma' ? -.22 : 0.05; z += (p.metPadMm || 4.5) * Math.exp(-(((u - padU) / (10 / L)) ** 2 + ((sn - cs) / .28) ** 2)); }
   if (p.toeCrest) z += (p.toeCrestMm || 4) * gauss(u, md.sulcusU - .012, .02) * (1 - smooth(.45, .8, Math.abs(sn + .08)));
   if (p.mortonExtension) z += 1.5 * smooth(md.ballU - .04, md.ballU, u) * smooth(.25, .45, sn);
   const ell = (cu, cs, ru, rs) => 1 - smooth(.7, 1, Math.hypot((u - cu) / ru, (sn - cs) / rs));
@@ -309,11 +319,22 @@ function mods(md, p, u, sn, hw) {
   if (p.sesamoidCutout) dep = Math.max(dep, 1.5 * ell(md.ballU + .01, .58, .04, .22));
   if (p.offloadPockets) dep = Math.max(dep, 1.1 * ell(md.ballU + .02, 0, .045, .7));
   if (p.firstMTPRelief) dep = Math.max(dep, 1.0 * ell(md.ballU + .03, .75, .06, .3));
+  // v15 structured prescription (rx.js) – each term is only active when the clinician's prescription sets it
+  const ffBand = smooth(md.ballU - .2, md.ballU - .08, u) * (1 - smooth(md.ballU + .05, md.ballU + .12, u));
+  if (p.forefootVarusDeg) z += Math.tan(p.forefootVarusDeg * rad) * hw * (sn + 1) * 0.5 * ffBand;
+  if (p.forefootValgusDeg) z += Math.tan(p.forefootValgusDeg * rad) * hw * (1 - sn) * 0.5 * ffBand;
+  if (p.cuboidPad) z += p.cuboidPad * Math.exp(-(((u - .36) / .06) ** 2 + ((sn + .62) / .22) ** 2));
+  if (p.flangeMedialMm) z += p.flangeMedialMm * smooth(.62, .98, sn) * gauss(u, md.archU, .14);
+  if (p.flangeLateralMm) z += p.flangeLateralMm * smooth(.62, .98, -sn) * gauss(u, .42, .16);
+  if (p.metCutout) dep = Math.max(dep, (p.metCutoutMm || 2) * ell(md.ballU + .015, p.metCutout === 'first' ? .58 : 0, .05, p.metCutout === 'first' ? .25 : .72));
+  if (p.fasciaGroove) dep = Math.max(dep, (p.fasciaGrooveMm || 2) * (1 - smooth(.55, 1, Math.abs(sn - .25) / .15)) * smooth(.14, .2, u) * (1 - smooth(md.ballU - .1, md.ballU - .05, u)));
+  if (p.navicularAcc) dep = Math.max(dep, (p.navicularAccMm || 2) * ell(md.archU + .02, .75, .06, .2));
+  for (const r of p.customReliefs || []) dep = Math.max(dep, (+r.depth || 0) * ell(r.u, r.sn, Math.max(.02, r.ru), Math.max(.08, r.rs))); // v15 manual relief zones drawn on screen
   return z - dep;
 }
 // zones where the insole deliberately differs from the foot (excluded from the contact-accuracy number)
 export function modZoneTest(md, p) {
-  const L = md.L, padU = md.ballU - 15 / L, tests = [];
+  const L = md.L, padU = md.ballU - (15 - (p.metPadShiftMm || 0)) / L, tests = [];
   if (p.metPad) tests.push(['Metatarsal pad', (u, sn) => Math.hypot((u - padU) / (16 / L), (sn - (p.metPad === 'neuroma' ? -.22 : .05)) / .45) < 1]);
   if (p.heelLift) tests.push(['Heel lift', u => u < .58]);
   if (p.medialPost || p.medialHeelSkive) tests.push(['Medial heel post', (u, sn) => u < .45 && sn > -.2]);
@@ -328,6 +349,14 @@ export function modZoneTest(md, p) {
   if (p.heelCutout || p.offloadPockets) tests.push(['Heel offload pocket', (u, sn) => Math.hypot((u - .12) / .08, sn / .5) < 1]);
   if (p.offloadPockets) tests.push(['Forefoot offload pocket', (u, sn) => Math.abs(u - md.ballU - .02) < .07]);
   if (p.sesamoidCutout || p.firstMTPRelief) tests.push(['Big-toe joint relief', (u, sn) => Math.abs(u - md.ballU - .02) < .08 && sn > .3]);
+  // v15 prescription mods
+  if (p.metCutout) tests.push([p.metCutout === 'first' ? '1st met cut-out' : 'Met cut-out', (u, sn) => Math.abs(u - md.ballU - .015) < .055 && (p.metCutout === 'first' ? sn > .3 : Math.abs(sn) < .85)]);
+  if (p.fasciaGroove) tests.push(['Plantar fascia groove', (u, sn) => u > .14 && u < md.ballU - .06 && Math.abs(sn - .25) < .17]);
+  if (p.navicularAcc) tests.push(['Navicular accommodation', (u, sn) => Math.hypot((u - md.archU - .02) / .07, (sn - .75) / .22) < 1]);
+  if (p.cuboidPad) tests.push(['Cuboid pad', (u, sn) => Math.hypot((u - .36) / .07, (sn + .62) / .25) < 1]);
+  if (p.forefootVarusDeg || p.forefootValgusDeg) tests.push(['Forefoot wedge', u => Math.abs(u - md.ballU) < .1]);
+  if (p.flangeMedialMm || p.flangeLateralMm) tests.push(['Flange', (u, sn) => Math.abs(sn) > .62]);
+  (p.customReliefs || []).forEach((r, i) => tests.push(['Relief zone ' + (i + 1), (u, sn) => Math.hypot((u - r.u) / r.ru, (sn - r.sn) / r.rs) < 1]));
   return tests;
 }
 // v7 model extras: strong-arch boost and smooth-edged soft-insert pockets (diabetic met heads / hallux)

@@ -17,6 +17,7 @@ import { PAY_METHODS, bizSettings, saveBizSettings, bizConfigured, buildReceiptP
 import { SCAN_ACCEPT, MAX_TRIS, loadScanFile, decimateGeometry, triangleCount, disposeObject } from './scanio.js';
 import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './orthotic.js';
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
+import { applyRx, applyEdit } from './rx.js'; // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
 const R = window.FixiRules;
@@ -145,7 +146,7 @@ function show(id, push = true) {
   if (push && state.history[state.history.length - 1] !== id) state.history.push(id);
   const step = SCREENS.indexOf(id);
   $('#stepsFill').style.width = (step < 0 ? 100 : step / (SCREENS.length - 1) * 100) + '%';
-  $('#backBtn').classList.toggle('hide', id === 's-welcome'); document.body.classList.toggle('on-staff', ['s-staff', 's-align', 's-fit', 's-crm'].includes(id)); updateCrmSplit(); document.body.classList.toggle('on-welcome', id === 's-welcome'); renderBanner();
+  $('#backBtn').classList.toggle('hide', id === 's-welcome'); document.body.classList.toggle('on-staff', ['s-staff', 's-align', 's-fit', 's-crm', 's-prod', 's-wiz'].includes(id)); updateCrmSplit(); document.body.classList.toggle('on-welcome', id === 's-welcome'); renderBanner();
   window.scrollTo(0, 0);
   onEnter[id]?.(); syncTestMode();
 }
@@ -562,6 +563,7 @@ function currentSpec(side = state.side) {
     res.notes.unshift(`Orthotist engine${fit.measurements.approx ? ' (APPROX – no scan)' : ''}: ${fit.corrections.filter(c => (over[c.id] ?? c.value)).map(c => c.label + ' ' + fmtCorr(c, over[c.id] ?? c.value)).join(', ') || 'no corrections'} – starting prescription, to be reviewed by a licensed orthotist / podiatrist.`);
   }
   if (pr?.shoe) { res.params.heelCupDepth = Math.max(res.params.heelCupDepth || 0, pr.shoe.minCup || 0); if (pr.shoe.toeBar) res.params.toeCrest = true; if (pr.shoe.toeBarMm) res.params.toeCrestMm = pr.shoe.toeBarMm; if (pr.shoe.rim) res.params.shoeRim = pr.shoe.rim; if (pr.shoe.tread) res.params.tread = pr.shoe.tread; res.params.shore = '95A + 85A top'; } // v13 footwear: deep cup, raised toe bar
+  if (state.rx?.[side]) { const ap = applyRx(res.params, state.rx[side], footModel(side)); res.rxApplied = ap; if (ap.length) res.notes.unshift('Clinical prescription (v15): ' + ap.map(x => x.label).join(', ') + '.'); } if (state.edit?.[side]) { const ed = applyEdit(res.params, state.edit[side]); res.rxApplied = [...(res.rxApplied || []), ...ed]; } // v15: the clinician's prescription wins over the engine
   const md = pr?.shoe ? shoeData(side).md : scanModel(side);
   if (md) { res.totalContact = true; res.scanArchH = md.archH; res.notes.unshift(`Total contact: top surface = scanned plantar surface (2 mm grid, heel → toe sulcus), arch filled ${res.params.archFill ?? 100}%; clinical modifications added on top.`); }
   return res;
@@ -902,7 +904,8 @@ function buildStl(side, id) {
     if (obj.userData?.openings) info.openings = obj.userData.openings;
     if (eng.info) info.engraving = eng.info;
     if (pts.length) info.strapHolesMm = Object.fromEntries((p.kind === 'flipflop' ? ['toePost', 'medialStrap', 'lateralStrap'] : ['medialStrapEdge', 'lateralStrapEdge']).map((k, i) => [k, { x: +pr.points[i].x.toFixed(1), y: +pr.points[i].y.toFixed(1), zTop: +pr.points[i].z.toFixed(1) }]));
-    return { name, info, data: new STLExporter().parse(new THREE.Mesh(pr.geometry), { binary: true }) };
+    eng.geo.computeBoundingBox(); const fb = eng.geo.boundingBox; info.printFrame = { side, cx: +((fb.min.x + fb.max.x) / 2).toFixed(2), cz: +((fb.min.z + fb.max.z) / 2).toFixed(2), y0: +fb.min.y.toFixed(2), sizeMm: pr.stats.sizeMm };
+    return { name, info, data: tagStlFrame(new STLExporter().parse(new THREE.Mesh(pr.geometry), { binary: true }), info.printFrame) };
   }
   const d = productDims(side);
   const solid = useTpl ? (() => { const g = templateGeo(side, sp, false); const m = new THREE.Mesh(g); m.userData.stats = { ...g.userData.stats }; return m; })()
@@ -915,6 +918,9 @@ function buildStl(side, id) {
   const info = { file: name, ...(engInfo ? { engraving: engInfo } : {}), side: sideName(side), totalContact: false, units: 'mm', zUp: true, restsOnZ0: true, flatBottomZ0: !useTpl, base: useTpl ? 'template ' + state.base + ' (uniform scale)' : 'parametric', fromScan: !!state.feet[side], ...solid.userData.stats, ...(solid.userData.openings ? { openings: solid.userData.openings } : {}) };
   return { name, info, data: new STLExporter().parse(solid, { binary: true }) };
 }
+// v15.1: the binary STL header (80 bytes) carries where the print-frame insole sits on the scan, so an STL edited in CAD and
+// re-imported (or returned by the engine in the print frame) is placed exactly instead of by shape search
+function tagStlFrame(dv, f) { try { const t = ('FIXIFOOT-FRAME1 ' + f.side + ' ' + f.cx + ' ' + f.cz + ' ' + f.y0).slice(0, 79), u = new Uint8Array(dv.buffer, dv.byteOffset, 80); u.fill(32); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); } catch (e) { console.warn('stl tag', e); } return dv; }
 function buildSpec(id, stlInfos = []) {
   const p = ensureProduct(), feet = Object.keys(state.feet);
   const perFoot = feet.map(s => { const sp = currentSpec(s); return { side: sideName(s), fitting: fitSummary(sp.fitting), scan: { ...state.feet[s], map: state.feet[s].map ? `${state.feet[s].map.nx}×${state.feet[s].map.nz} plantar height map @ ${state.feet[s].map.res} mm (stored)` : null, plantar: undefined }, totalContact: !!sp.totalContact, archType: sp.archType, params: sp.params, clinicalRationale: R.rationale(sp, { totalContact: sp.totalContact, scanArchH: sp.scanArchH }).map(r => ({ title: r.title, value: r.value, why: r.why, sources: r.refs.map(x => x.url) })), zones: sp.zones.map(z => ({ id: z.id, label: z.label, reasons: z.reasons })), notes: sp.notes, conflicts: sp.conflicts }; });
@@ -965,7 +971,7 @@ function renderBanner() {
   $('#modeBanner').innerHTML = state.staff
     ? `<span class="mb-label">🛠 STAFF VIEW${Cloud.configured ? (cloudOn() ? ' · ☁️' : ' · offline') : ''}</span>${onStaffScreen ? '' : '<button class="primary" id="mbDash">Staff dashboard</button>'}<button id="mbCust">👤 Customer view</button>`
     : `<span class="mb-label">👤 Customer view</span><button id="mbStaff">🛠 Switch to Staff view</button>`;
-  $('#mbDash') && ($('#mbDash').onclick = () => show('s-staff'));
+  $('#mbDash') && ($('#mbDash').onclick = () => show(window.FixiWizard ? 's-wiz' : 's-staff'));
   $('#mbCust') && ($('#mbCust').onclick = () => setStaff(false));
   $('#mbStaff') && ($('#mbStaff').onclick = askPin);
   $('#staffBtn').textContent = state.staff ? '👤 Customer' : '🛠 Staff view';
@@ -974,7 +980,7 @@ function setStaff(on) {
   state.staff = on; document.body.classList.toggle('staff', on); sessionStorage.setItem('fxStaff', on ? '1' : '0');
   try { if (on && Cloud.ready) localStorage.setItem('fxStaffCloud', '1'); else if (!on) localStorage.setItem('fxStaffCloud', '0'); } catch (e) {}
   syncTestMode();
-  if (on) { $('#sheet').classList.add('hidden'); toast('Staff view on'); show('s-staff'); }
+  if (on) { $('#sheet').classList.add('hidden'); toast('Staff view on'); show(window.FixiWizard ? 's-wiz' : 's-staff'); }
   else { toast('Customer view'); if ($('#s-staff').classList.contains('active')) { state.history = state.history.filter(h => h !== 's-staff'); show(state.history[state.history.length - 1] || 's-welcome', false); } else { const act = document.querySelector('.screen.active'); if (act && onEnter[act.id] && !['s-scan'].includes(act.id)) onEnter[act.id](); } }
   renderBanner();
 }
@@ -1270,7 +1276,9 @@ function recordOrder(id, by, spec = null, stls = [], pay = null) {
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
   c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
-    payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id } });
+    payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
+    wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
+  state.wfExtra = null;
   crmSave(list);
   if (cloudOn()) { const o = c.orders.find(o => o.id === id), sp = spec || buildSpec(id, stls.map(x => x.info)); cloudJob('order', () => saveCustomerCloud(c, rawMeshFiles()).then(() => insertOrderCloud(c, o, sp, stls))); }
 }
@@ -1281,7 +1289,7 @@ function loadCustomer(c) {
   const s = c.settings || {}; state.product = R.PRODUCTS.find(x => x.id === s.productId) || null; state.color = s.color || state.product?.colors[0]; state.strapColor = s.strapColor || state.product?.strapColors?.[0];
   state.design = s.design ? JSON.parse(JSON.stringify(s.design)) : null; if (state.design) applyDesign();
   state.base = s.base || ''; state.sizeMode = s.sizeMode || 'scan'; state.integrate = s.integrate !== false; state.heelStrap = s.heelStrap !== false; state.totalContact = s.totalContact !== false; state.openings = { on: true, density: 'med', d: 3.5, ...(s.openings || {}) };
-  state.customerId = c.id; state.side = state.feet.R ? 'R' : 'L'; staffOrderId = null; recompute();
+  state.customerId = c.id; state.side = state.feet.R ? 'R' : 'L'; staffOrderId = null; state.rx = null; state.edit = null; recompute();
 }
 // v10: no fake customers in production; remove the old v1–v9 sample customers (C-DEMO*) from this device once
 function seedCRM() { const l = localAll(); if (l.some(c => String(c.id).startsWith('C-DEMO'))) localSave(l.filter(c => !String(c.id).startsWith('C-DEMO'))); }
@@ -1701,7 +1709,7 @@ $('#crmSaveBtn').onclick = () => {
   sheet(`<h3>Save customer</h3><label class="field">Name<input id="svName" value="${esc(cur?.name || '')}" placeholder="Full name"></label><label class="field">Mobile<input id="svPhone" inputmode="tel" value="${esc(cur?.phone || '')}" placeholder="09xx xxx xxxx"></label><button class="btn primary big" id="svOk">Save scans + settings</button>`);
   $('#svOk').onclick = () => { const n = $('#svName').value.trim(); if (!n) return toast('Name required'); const c = saveCurrentCustomer(n, $('#svPhone').value.trim()); $('#sheet').classList.add('hidden'); toast('Saved: ' + c.name); renderStaff(); };
 };
-$('#crmNewBtn').onclick = () => { state.feet = {}; state.uploaded = {}; state.qa = {}; state.staffAdds = new Set(); state.staffRemoves = new Set(); state.archOverride = {}; state.fitOver = {}; state.customerId = null; state.product = null; show('s-scan'); };
+$('#crmNewBtn').onclick = () => { state.rx = null; state.edit = null; state.feet = {}; state.uploaded = {}; state.qa = {}; state.staffAdds = new Set(); state.staffRemoves = new Set(); state.archOverride = {}; state.fitOver = {}; state.customerId = null; state.product = null; show('s-scan'); };
 
 /* ---------------- v9: design first – catalog -> designer -> summary -> scan ---------------- */
 function renderCatalog() {
@@ -1866,7 +1874,9 @@ const onEnter = {
   's-staff': () => { if (!state.staff) { askPin(); return; } renderStaff(false); },
   's-crm': () => { if (!state.staff) { askPin(); return; } enterCRM(); },
   's-align': () => { if (!state.staff) { askPin(); return; } requestAnimationFrame(() => renderAlign(false)); },
-  's-fit': () => { if (!state.staff) { askPin(); return; } recompute(); requestAnimationFrame(() => renderFit(false)); }
+  's-fit': () => { if (!state.staff) { askPin(); return; } recompute(); requestAnimationFrame(() => renderFit(false)); },
+  's-wiz': () => { if (!state.staff) { askPin(); return; } window.FixiWizard?.enter(); },
+  's-prod': () => { if (!state.staff) { askPin(); return; } window.FixiProd?.enter?.(); }
 };
 
 // guard: steps after scan require a foot
@@ -1887,6 +1897,10 @@ if (qp.get('demo') && testHooks) {
 }
 window.__fixiFit = { alignScan, rasterizePlantar, deriveModel, buildContactSole, morphTemplate, toPrintable, fitCheck, buildFoot, STLLoader, OBJLoader, PLYLoader, STLExporter, THREE, loadTemplate, templateCache, footModel, fitFor, buildStl, state, objToGeo, currentSpec, fittingFor, productObject, scanModel, renderStaff, applyAligned, objToGeo, manualFoot, dualFor, dualPrint, build3mfFor, bodyStls, shoeData, startDesign, R, show: id => show(id), renderDesign, ingestScan, loadScanFile, decimateGeometry, triangleCount, downloadBlob, isIOS, isStandalone, SCAN_ACCEPT, MAX_TRIS, Cloud, Viewers, resizeAllViewers };
 seedCRM();
+// v15: production workflow (orders board, prescription, validation + total-contact check, printers, reports) – production.js
+window.__fixiApp = { saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
+$('#prodBtn') && ($('#prodBtn').onclick = () => show('s-prod'));
+import('./production.js').then(m => m.init(window.__fixiApp)).catch(e => console.warn('production module', e));
 // v5 cloud init: no keys in config.js -> offline mode (PIN + on-device CRM); v10: PIN only when the cloud is unreachable
 function showAuthNote(html, showBtn) {
   const n = $('#authNote'); if (!n) return; if (!html) { n.classList.add('hidden'); n.innerHTML = ''; return; }

@@ -51,12 +51,25 @@ export async function resetPassword(email) { must(await Cloud.client.auth.resetP
 
 // ---------- CRM: cloud rows <-> app's customer shape ----------
 // app shape: { id, name, phone, email, notes, createdAt, updatedAt, feet:{R,L}, archOverride, qa, lld, staffAdds, staffRemoves, conditions, settings, orders:[...] }
+// v15: orders also carry the production workflow (stage, workflow jsonb, branch_id). Falls back to the v14 columns if the migration is missing.
+const ORDER_COLS = 'id,order_no,customer_id,product,color,size,status,stl_paths,settings,design,price_php,payment_method,paid,discount,receipt_no,status_history,status_updated_at,scan_pending,created_at';
+let wfCols = true;
+async function ordersQuery(sb) {
+  if (wfCols) { const r = await sb.from('orders').select(ORDER_COLS + ',stage,workflow,branch_id').order('created_at', { ascending: false }).limit(2000); if (!r.error) return r; if (!/column|stage|workflow|branch_id/i.test(r.error.message || '')) return r; wfCols = false; console.warn('v15 workflow columns missing – using v14 order columns'); }
+  return sb.from('orders').select(ORDER_COLS).order('created_at', { ascending: false }).limit(2000);
+}
+export const hasWorkflowCols = () => wfCols;
+export async function updateOrderWorkflowCloud(orderNo, wf, extra = {}) {
+  if (!wfCols) return null;
+  const row = { workflow: wf, stage: wf.stage || null, branch_id: wf.branch || null, ...extra };
+  return must(await Cloud.client.from('orders').update(row).eq('order_no', orderNo).select('order_no,status,status_history,status_updated_at'));
+}
 export async function fetchCustomers() {
   const sb = Cloud.client;
   const [cs, sc, os, vs] = await Promise.all([
     sb.from('customers').select('*').order('updated_at', { ascending: false }).limit(500),
     sb.from('scans').select('id,customer_id,side,source,mesh_path,plantar_map,metrics,created_at').order('created_at', { ascending: false }).limit(2000),
-    sb.from('orders').select('id,order_no,customer_id,product,color,size,status,stl_paths,settings,design,price_php,payment_method,paid,discount,receipt_no,status_history,status_updated_at,scan_pending,created_at').order('created_at', { ascending: false }).limit(2000),
+    ordersQuery(sb),
     sb.from('scan_visits').select('*').order('scanned_at', { ascending: false }).limit(5000)]);
   const C = must(cs), S = must(sc), O = must(os), V = vs.error ? [] : (vs.data || []);
   return C.map(c => {
@@ -70,7 +83,7 @@ export async function fetchCustomers() {
     return { id: c.id, cloud: true, scanSig: sig, name: c.name, phone: c.phone || '', email: c.email || '', notes: c.notes || '', tags: c.tags || [], scanPending: !!c.scan_pending, scanHistory, visits: V.filter(v => v.customer_id === c.id).map(visitFromRow), createdAt: c.created_at, updatedAt: c.updated_at,
       feet, scanIds, archOverride: p.archOverride || {}, qa: p.qa || {}, lld: p.lld, staffAdds: p.staffAdds || [], staffRemoves: p.staffRemoves || [], conditions: p.conditions || [], settings: p.settings || {},
       orders: O.filter(o => o.customer_id === c.id).map(o => ({ id: o.order_no, uuid: o.id, date: o.created_at, productId: o.settings?.productId || null, product: o.product, color: o.color, base: o.settings?.base || 'parametric', sides: o.settings?.sides || [], total: o.price_php ?? o.settings?.total ?? 0, by: o.settings?.by || 'staff', status: o.status, stlPaths: o.stl_paths || [], design: o.design || null, size: o.size || null, feetInfo: o.settings?.feetInfo || null,
-        statusHistory: o.status_history || [], statusAt: o.status_updated_at || null, scanPending: !!o.scan_pending,
+        statusHistory: o.status_history || [], statusAt: o.status_updated_at || null, scanPending: !!o.scan_pending, wf: o.workflow && Object.keys(o.workflow).length ? { ...o.workflow, stage: o.stage || o.workflow.stage } : (o.stage ? { stage: o.stage } : undefined),
         payment: { method: o.payment_method || null, paid: !!o.paid, discount: +(o.discount || 0), receiptNo: o.receipt_no || null, notes: o.settings?.receipt?.notes || null, staffName: o.settings?.receipt?.staffName || null } })) };
   });
 }
@@ -102,7 +115,10 @@ export async function insertOrderCloud(c, o, spec, stls = []) {
     // v9: design chosen before the scan (migration 20261004160000_orders_design)
     design: o.design || spec?.design || null, price_php: o.total ?? null, engraving_text: (o.design || spec?.design)?.text || null,
     color_ext1: (o.design || spec?.design)?.colors?.extruder1?.hex || null, color_ext2: (o.design || spec?.design)?.colors?.extruder2?.hex || null };
-  must(await sb.from('orders').upsert(row, { onConflict: 'order_no' }));
+  if (o.wf && wfCols) { row.workflow = o.wf; row.stage = o.wf.stage || null; row.branch_id = o.wf.branch || null; }
+  const up = await sb.from('orders').upsert(row, { onConflict: 'order_no' });
+  if (up.error && row.workflow && /column|stage|workflow|branch_id/i.test(up.error.message || '')) { wfCols = false; delete row.workflow; delete row.stage; delete row.branch_id; must(await sb.from('orders').upsert(row, { onConflict: 'order_no' })); }
+  else must(up);
   return paths;
 }
 // v10: payment fields of an existing order (staff update policy); notes / staff name are merged into settings.receipt

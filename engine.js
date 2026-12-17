@@ -1,0 +1,140 @@
+// Fixifoot v15.1 – insole text (underside label) preview + adapter for the Python "Fixifoot engine"
+// The browser keeps a live, approximate preview (contact.js / rx.js); the engine produces the production STL with the real
+// debossed text, parametric edits and its own contact heatmap. The JSON contract is documented in ENGINE_INTEGRATION.md.
+import * as THREE from 'three';
+
+export const LABEL_RULES = { depthMm: 0.8, minDepthMm: 0.6, maxDepthMm: 1.0, font: 'bold sans-serif (engine: Helvetiker Bold / DejaVu Sans Bold)', minCapMm: 5, minStrokeMm: 1.6,
+  caps: [9, 7, 6], uFrom: .05, uTo: .40, widthUse: .72, maxNameChars: 22 };
+export const cleanName = s => String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9&.\-' ]/g, '').replace(/\s+/g, ' ').trim().slice(0, LABEL_RULES.maxNameChars);
+export const labelOf = o => ({ showName: false, name: '', ...(o?.wf?.label || o?.workflow?.label || {}) });
+
+// lines printed under the heel: FIXIFOOT always, the customer name when the order asks for it, then side marker + order number
+export function labelLines(c, o, side) {
+  const l = labelOf(o), name = l.showName ? cleanName(l.name || c?.name) : '';
+  return [{ role: 'logo', text: 'FIXIFOOT' }, ...(name ? [{ role: 'name', text: name }] : []), { role: 'marker', text: (side === 'L' ? 'L' : 'R') + '  ' + String(o?.id || '').toUpperCase() }];
+}
+
+// available area on the underside of the heel/rearfoot (does not touch the fit surface); text runs heel -> toe, lines stacked across
+export function labelArea(md) {
+  const R = LABEL_RULES; let wMin = Infinity, cs = 0, n = 0;
+  for (let u = R.uFrom; u <= R.uTo + 1e-6; u += .025) { const r = md.rowAt(md.zOfU(u)); wMin = Math.min(wMin, r.hi - r.lo); cs += (r.lo + r.hi) / 2; n++; }
+  return { lenMm: (R.uTo - R.uFrom) * md.L * .92, widthMm: wMin * R.widthUse, cx: cs / n, uc: (R.uFrom + R.uTo) / 2 };
+}
+const measure = (() => { let cv; return (t, capMm) => { cv ||= document.createElement('canvas'); const x = cv.getContext('2d'); x.font = '900 100px Arial, Helvetica, sans-serif'; return x.measureText(t).width / 72 * capMm; }; })(); // cap ≈ .72 em
+
+// auto-fit: shrink everything to the area; if a line would fall under the minimum letter height, shrink only that line, then drop the name
+export function fitLabel(lines, area) {
+  const R = LABEL_RULES; let L = lines.map((l, i) => ({ ...l, cap: R.caps[Math.min(i === 0 ? 0 : l.role === 'name' ? 1 : 2, 2)] })), dropped = null;
+  for (let pass = 0; pass < 3; pass++) {
+    const gap = c => .5 * c, stackH = L.reduce((s, l, i) => s + l.cap + (i ? gap(l.cap) : 0), 0);
+    const k = Math.min(1, area.widthMm / stackH); L = L.map(l => ({ ...l, cap: l.cap * k }));
+    L = L.map(l => { const w = measure(l.text, l.cap); return w > area.lenMm ? { ...l, cap: l.cap * area.lenMm / w } : l; });
+    const bad = L.find(l => l.cap < R.minCapMm);
+    if (!bad) break;
+    if (bad.role === 'name') { dropped = bad.text; L = L.filter(l => l !== bad); continue; }
+    if (bad.role === 'marker' && bad.text.length > 10) { bad.text = bad.text.replace(/^([LR])\s+FXF-/, '$1 '); continue; }
+    break;
+  }
+  L = L.map(l => ({ ...l, cap: +l.cap.toFixed(1), widthMm: +measure(l.text, l.cap).toFixed(1) }));
+  return { lines: L, dropped, ok: L.every(l => l.cap >= R.minCapMm - .05), area: { lenMm: +area.lenMm.toFixed(1), widthMm: +area.widthMm.toFixed(1) } };
+}
+export function labelPlan(md, c, o, side, depthMm = LABEL_RULES.depthMm) {
+  const area = labelArea(md), f = fitLabel(labelLines(c, o, side), area);
+  return { ...f, depthMm: Math.min(LABEL_RULES.maxDepthMm, Math.max(LABEL_RULES.minDepthMm, depthMm)), mode: 'deboss', placement: 'underside-heel', direction: 'heel-to-toe', centerU: area.uc, centerX: +area.cx.toFixed(1), font: LABEL_RULES.font, minStrokeMm: LABEL_RULES.minStrokeMm };
+}
+
+// texture with the label (as seen from below); 1 px = .25 mm
+function labelTexture(plan, { ink = '#14323a', bg = null } = {}) {
+  const pxmm = 4, W = Math.ceil(plan.area.lenMm * pxmm), H = Math.ceil(plan.area.widthMm * pxmm), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'); if (bg) { x.fillStyle = bg; x.fillRect(0, 0, W, H); }
+  const tot = plan.lines.reduce((s, l, i) => s + l.cap + (i ? .5 * l.cap : 0), 0); let y = (plan.area.widthMm - tot) / 2 * pxmm;
+  x.fillStyle = ink; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  plan.lines.forEach((l, i) => { if (i) y += .5 * l.cap * pxmm; y += l.cap * pxmm; x.font = '900 ' + (l.cap / .72 * pxmm).toFixed(1) + 'px Arial, Helvetica, sans-serif'; x.fillText(l.text, W / 2, y); });
+  return cv;
+}
+// 2-D preview: underside outline (seen from below, toes up) with the label
+export function drawLabelPreview(canvas, md, plan) {
+  const x = canvas.getContext('2d'), W = canvas.width, H = canvas.height, s = Math.min((H - 16) / md.L, (W - 16) / (md.W * 1.25)); x.clearRect(0, 0, W, H);
+  const mir = -md.medialX, px = X => W / 2 + mir * (X - plan.centerX) * s * -1, py = u => H - 8 - u * md.L * s;
+  x.beginPath(); const N = 60; for (let i = 0; i <= N; i++) { const u = i / N, r = md.rowAt(md.zOfU(u)); i ? x.lineTo(px(r.lo), py(u)) : x.moveTo(px(r.lo), py(u)); } for (let i = N; i >= 0; i--) { const u = i / N, r = md.rowAt(md.zOfU(u)); x.lineTo(px(r.hi), py(u)); }
+  x.closePath(); x.fillStyle = '#e9eef0'; x.fill(); x.strokeStyle = '#9fb3b8'; x.lineWidth = 1.5; x.stroke();
+  const tex = labelTexture(plan); x.save(); x.translate(px(plan.centerX), py(plan.centerU)); x.rotate(-Math.PI / 2); x.drawImage(tex, -plan.area.lenMm * s / 2, -plan.area.widthMm * s / 2, plan.area.lenMm * s, plan.area.widthMm * s); x.restore();
+  x.fillStyle = '#5b7177'; x.font = '11px sans-serif'; x.fillText('underside · toes up', 8, 14);
+}
+// 3-D preview: the label as a decal on the underside of the insole (approximate; the engine debosses it into the STL)
+export function label3D(md, plan, geo) {
+  geo.computeBoundingBox(); const y = geo.boundingBox.min.y - .05, tex = new THREE.CanvasTexture(labelTexture(plan, { ink: '#0d2a31' })); tex.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(plan.area.lenMm, plan.area.widthMm), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const dz = md.zOfU(plan.centerU + .01) - md.zOfU(plan.centerU); // toe direction along z
+  m.rotation.order = 'YXZ'; m.rotation.x = Math.PI / 2; m.rotation.y = dz > 0 ? -Math.PI / 2 : Math.PI / 2; if (md.medialX > 0) m.scale.y = -1;
+  m.position.set(plan.centerX, y, md.zOfU(plan.centerU)); m.renderOrder = 5; return m;
+}
+
+/* ========================= engine adapter ========================= */
+export const ENGINE_VERSION = 'fixifoot-engine/1';
+export const engineUrl = () => (localStorage.getItem('fxEngineUrl') || window.FIXI_ENGINE_URL || '').replace(/\/+$/, '');
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+
+export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {
+  const s = A.state, w = o.wf || {}, foot = s.feet[side] || {}, md = A.footModel(side), sp = A.currentSpec(side), p = A.ensureProduct();
+  let scan = { side, source: foot.source || null, file: foot.file || s.rawScans?.[side]?.name || null, units: 'mm', soleOnly: !!foot.align?.soleOnly, scanMethod: w.rx?.[side]?.scanMethod || null, toAppMatrix: foot.align?.toApp || null, storagePath: (o.scanPaths || o.scans || {})[side] || null };
+  const raw = s.rawScans?.[side]?.geo;
+  if (includeScan && raw) { const data = new A.STLExporter().parse(new THREE.Mesh(raw), { binary: true }); scan = { ...scan, format: 'stl', encoding: 'base64', frame: 'as-scanned', data: b64(new Uint8Array(data.buffer || data)) }; }
+  const plan = md ? labelPlan(md, c, o, side) : null;
+  return { version: ENGINE_VERSION, requestId: crypto.randomUUID(), createdAt: new Date().toISOString(), orderId: o.id, side, branchId: w.branchId || o.branch_id || null,
+    product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')),
+    customer: { id: c.id, name: c.name || null }, product: { id: p.id, kind: p.kind, name: p.name, shore: sp.params?.shore || null, sku: w.sku || null },
+    sandal: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) === 'sandal' ? (w.sandal || {}) : null,
+    scan, appMeasurements: md ? { lengthMm: md.L, ballWidthMm: md.W, heelWidthMm: md.heelW, archHeightMm: md.archH, csi: md.csi, archType: foot.archType || null, rearfootDeg: foot.rearfootDeg ?? null, ballLinePct: Math.round(md.ballU * 100), archApexPct: Math.round(md.archU * 100) } : null,
+    rx: w.rx?.[side] ? { ...w.rx[side], product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) } : null, edit: w.edit?.[side] || null, params: sp.params,
+    text: plan ? { enabled: true, mode: 'deboss', placement: 'underside-heel', direction: 'heel-to-toe', depthMm: plan.depthMm, font: 'bold', minStrokeMm: plan.minStrokeMm, minCapMm: LABEL_RULES.minCapMm, autoFit: true,
+      lines: plan.lines.map(l => ({ role: l.role, text: l.text, capMm: l.cap })), customerName: labelOf(o).showName ? cleanName(labelOf(o).name || c.name) : null, sideMarker: side, orderNo: o.id, area: { uFrom: LABEL_RULES.uFrom, uTo: LABEL_RULES.uTo, ...plan.area } } : null,
+    want: { insole: 'stl', heatmap: 'per-vertex', contact: true, measurements: true, suggestedRx: true } };
+}
+// shape check of an engine result (see ENGINE_INTEGRATION.md); returns a list of problems (empty = ok)
+export function checkEngineResult(r) {
+  const e = []; if (!r || typeof r !== 'object') return ['not a JSON object'];
+  if (r.version && !String(r.version).startsWith('fixifoot-engine/')) e.push('unknown version ' + r.version);
+  if (r.status && r.status !== 'ok') e.push('engine status: ' + r.status + (r.error ? ' – ' + r.error : ''));
+  if (r.contact && typeof r.contact.percent !== 'number') e.push('contact.percent must be a number');
+  if (r.insole && !(r.insole.data || r.insole.url)) e.push('insole needs data (base64) or url');
+  if (r.contact?.heatmap && !['per-vertex', 'grid'].includes(r.contact.heatmap.kind)) e.push('heatmap.kind must be per-vertex or grid');
+  return e;
+}
+export async function callEngine(req, { timeoutMs = 120000 } = {}) {
+  const url = engineUrl(); if (!url) throw new Error('No engine URL set');
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+  try { const r = await fetch(url + '/v1/insole', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(localStorage.getItem('fxEngineKey') ? { 'X-API-Key': localStorage.getItem('fxEngineKey') } : {}) }, body: JSON.stringify(req), signal: ac.signal }); if (!r.ok) throw new Error('engine HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+export function decodeInsole(A, r) { // -> three geometry in the app frame (Y-up), or null
+  const ins = r?.insole; if (!ins?.data || (ins.format || 'stl') !== 'stl') return null;
+  const s = atob(ins.data), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  const g = new A.STLLoader().parse(u.buffer); g.userData.buf = u.buffer; return g;
+}
+// compact record stored on the order (no mesh payloads)
+export function engineSummary(r, req) {
+  return { at: new Date().toISOString(), requestId: r.requestId || req?.requestId || null, engineVersion: r.engineVersion || r.version || null, percent: r.contact?.percent ?? null, regions: r.contact?.regions || null,
+    measurements: r.measurements || null, suggestedRx: r.suggestedRx || null, text: r.text || null, warnings: r.warnings || [], insole: r.insole ? { format: r.insole.format || 'stl', url: r.insole.url || null, bytes: r.insole.data ? Math.round(r.insole.data.length * .75) : null, file: r.insole.file || null } : null };
+}
+
+// colours: green = contact band [-soft tissue, +1 mm], yellow 1-3 mm, red > 3 mm, purple = insole pushes in further (planned arch lift /
+// posting / pad – the engine v1 does not send per-vertex classes yet, so unplanned pressure looks the same; see its region warnings)
+// engine per-vertex heatmap: one signed distance (mm; + gap, - insole into the foot) per STL triangle corner of the scan we sent,
+// i.e. three.js STLLoader / toNonIndexed() order of state.rawScans[side].geo
+export function engineDistances(r) {
+  const h = r?.contact?.heatmap; if (!h || h.kind !== 'per-vertex') return null;
+  if (Array.isArray(h.distancesMm)) return Float32Array.from(h.distancesMm);
+  const b = h.data_b64 || r.contact?.per_vertex_distance_b64; if (!b) return null;
+  const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Float32Array(u.buffer);
+}
+const HEX = c => new THREE.Color(c);
+export function engineFootGeometry(A, side, dist, colors, tol = 0.5) {
+  const raw = A.state.rawScans?.[side]?.geo, M = A.state.feet[side]?.align?.toApp; if (!raw || !dist || !M) return null;
+  const g = raw.index ? raw.toNonIndexed() : raw.clone(); const n = g.attributes.position.count;
+  if (n !== dist.length) { console.warn('engine heatmap length', dist.length, 'vs scan corners', n); return { error: 'heatmap has ' + dist.length + ' values, the scan has ' + n + ' corners' }; }
+  g.applyMatrix4(new THREE.Matrix4().fromArray(M));
+  const C = { contact: HEX(colors.contact), gap: HEX(colors.gap), far: HEX(colors.far), press: HEX(colors.intended), none: HEX(colors.none) }, col = new Float32Array(n * 3), P = g.attributes.position;
+  for (let i = 0; i < n; i++) { const d = dist[i], y = P.getY(i); const c = !isFinite(d) || y > 25 ? C.none : d < -tol ? C.press : d <= 1 ? C.contact : d <= 3 ? C.gap : C.far; col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return { geometry: g };
+}

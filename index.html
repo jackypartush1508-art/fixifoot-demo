@@ -14,6 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Fixifoot Philippines – Custom Fit</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="production.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
 </script>
@@ -244,7 +245,7 @@
   <!-- STAFF DASHBOARD -->
   <section class="screen" id="s-staff" data-step="7">
     <div class="row-between"><h2>Staff dashboard</h2><span class="tag" id="staffOrderTag">–</span></div>
-    <div class="staff-top"><button class="btn ghost" id="crmBtn">📇 Customers</button><button class="btn ghost" id="crmSaveBtn">💾 Save customer</button><button class="btn ghost" id="crmNewBtn">＋ New scan</button></div>
+    <div class="staff-top"><button class="btn ghost" id="crmBtn">📇 Customers</button><button class="btn ghost" id="prodBtn">🏭 Production</button><button class="btn ghost" id="crmSaveBtn">💾 Save customer</button><button class="btn ghost" id="crmNewBtn">＋ New scan</button></div>
     <div id="staffEmpty" class="card hidden"><b>No customer yet.</b><p class="muted">Start with a new scan, or open a saved customer.</p><button class="btn primary big" id="emptyScanBtn">＋ New scan</button><button class="btn ghost big staff-test hidden" id="loadDemoBtn">🧪 Test with sample feet</button></div>
     <div id="staffBody">
       <div class="staff-grid">
@@ -395,6 +396,10 @@
     </div>
     <div class="bottom-actions"><button class="btn ghost" data-go="s-staff">← Back to dashboard</button></div>
   </section>
+
+  <!-- v15 production workflow (production.js) -->
+  <section class="screen" id="s-wiz"><div id="wizRoot"></div></section>
+  <section class="screen" id="s-prod"><div id="prodRoot"></div><div class="bottom-actions"><button class="btn primary" data-go="s-wiz">＋ New fitting</button><button class="btn ghost" data-go="s-staff">Full staff dashboard</button></div></section>
 
   <div class="thanks hidden" id="thanks"><div class="thanks-card"><div class="confetti" id="confetti"></div><div class="big-emoji">🎉</div><h2>Thank you!</h2><p>Your custom pair is on its way to our print room. We'll message you when it's ready for fitting.</p><p class="tiny muted" id="thanksNo"></p><p class="small hidden" id="thanksScan">📷 <b>Scan pending:</b> we'll message you to scan your feet before printing.</p><div class="rc-btns" id="thanksReceipt"><button class="btn ghost" data-rc="download">🧾 Download receipt (PDF)</button><button class="btn ghost" data-rc="share">↗ Share</button><button class="btn ghost" data-rc="print">🖨 Print</button></div><button class="btn primary big" id="thanksDone">Done</button></div></div>
   <div class="auth-note hidden" id="authNote" role="status"></div>

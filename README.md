@@ -454,3 +454,34 @@ The web app is the scanning/design tool on iPad (no native scanning app). Staff 
 - Staff checklist: `IPAD_TEST.md`.
 
 After restoring the paused Supabase project, a leftover **Connecting to the Fixifoot cloud…** sheet could stay open on reload even when the staff session was already restored. `askPin` / `askLogin` / `setStaff` now close that sheet when a ready session exists. Service worker cache: `fixifoot-demo-v14-1`.
+
+## v15 – Production workflow (Podform3D-style) + total-contact check
+
+Staff → **Production** (button next to Customers). Modules: production.js (board, stores, hooks), prod-validate.js (prescription form, validation, total-contact, manual edit, insole text, engine card, customer PDF), prod-ops.js (printers, reports/dashboard, labels/packing, Android capture, POS/inventory hooks), contact.js (total-contact check), rx.js (structured prescription + auto-suggestion), engine.js (insole-text preview + Python engine adapter – see ENGINE_INTEGRATION.md).
+
+- **Orders board:** Order form → Validation → Manufacture → Printing → Printed → Delivered. There is a next-step button on every card, a **Begin** button per column, and filters for patient, date, stage and branch.
+- **Prescription:** structured form with templates (built-in and saved), plus 🤖 *Suggest from scan*. The clinician's final choice is logged next to the suggestion in `rx_feedback`.
+- **Validation:** 3D foot coloured by distance to the insole (green 0–1 mm, yellow 1–3 mm, red >3 mm or pressure). It shows % contact, heel/arch/met warnings, intentional reliefs excluded, soft-tissue correction for NWB scans, and heel/arch/met cross-sections. Actions: Approve, Request revision, edit and resubmit, and import an edited STL.
+- **Manual edit (v15):** arch height, heel cup, rearfoot/forefoot posting, met pad, and relief zones drawn on the contact map. Every change is saved as a version with undo, and the final edit is stored on the order.
+- **Insole text (v15.1):** FIXIFOOT, the L/R marker and the order number always go on the underside under the heel. The customer name is optional, per order, set in the prescription form. Text is debossed 0.8 mm, bold and auto-fitted. Validation shows a 2-D and 3-D preview. The real deboss in the print STL is done by the Fixifoot engine.
+- **Sole-only plate scans (EZSTEP, v15.1):** detected automatically when the scan has no dorsum (under 35 mm tall). The outline comes from the plantar slope boundary, not the scanner rim. Side detection is cross-checked against the big-toe position, and the scan method is pre-set to *Full weight-bearing – plate scanner*.
+- **Schema (additive):** `orders.stage`, `orders.workflow` (jsonb), `orders.branch_id`, plus the new tables `branches`, `printers`, `rx_templates`, `rx_feedback`, `capture_sessions`. Migration: `production_workflow`.
+- **Tests:** test-v15.js (synthetic contact cases plus the full UI flow) and test-ezstep.js (real EZSTEP scans). Both are outside the repo.
+
+
+
+## v15.1–v15.3 – Simple staff flow, categories, engine
+
+- **Default staff screen = 5-step wizard** (wizard.js): **Type** (Insoles or Sandals & flip-flops) → **Customer** → **Scan** → **Check** → **Print**.
+  - The Check step fills in the prescription from the scan and shows a big contact % with plain warnings ("Arch gap – check the scan", "Heel not touching – check the scan").
+  - The Print step creates the order as approved, moves it to Manufacture, and stores the category, SKU, price, label and contact results. "Save for senior check" sends the order to Validation instead.
+  - Orders, Customers and More (printers, dashboard, phone photo scan, POS) are secondary tabs.
+- **Advanced switch:** saved as `localStorage.fxAdvanced`. It shows numbers, the full prescription, edits, cross-sections, soft-tissue settings and the engine card. With it off, staff see plain language only.
+- **Categories:** stored as `workflow.category` (insole or sandal), plus `workflow.sku`, `workflow.price` and `workflow.sandal` = {size, soleColor, strapColor, soleThickness, textPlace}.
+  - The orders board, reports and CSV have a Type filter or column.
+  - Rx templates are filtered by category, with built-in sandal templates added.
+  - Engine requests carry `product_type`.
+- **Insole text:** FIXIFOOT, the L/R marker and the order number always print, plus the customer name if chosen per order. It is previewed in Validation and debossed by the engine.
+- **Fixifoot engine adapter:** engine.js and ENGINE_INTEGRATION.md. The app sends `POST /v1/insole`, places the scan-frame STL exactly, and shows the per-vertex heatmap on the scan.
+- **Frame tags:** exported STLs carry a `FIXIFOOT-FRAME1` header tag, so an STL edited in CAD is re-placed exactly. Scans store `align.toApp`, the transform from the scan to the app frame.
+- **Sole-only plate scans (EZSTEP):** the outline comes from the slope boundary, side detection is checked against the big toe, and the scan method defaults to plate scanner.
