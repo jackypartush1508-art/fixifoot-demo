@@ -160,18 +160,48 @@ function fillGaps(g, G, passes) {
 const MISSING = '#7d8794'; // grey: insole area with no foot scan data above it
 // v16.3 item 8: richer, more saturated heatmap colours on the insole (same classes/gaps, colour only)
 function heatCol(c, hex) { c.set(hex); const h = {}; c.getHSL(h); c.setHSL(h.h, Math.min(1, h.s * 1.45), Math.min(h.l, 0.5)); return c; } // grey: insole area with no foot scan data above it
-function colourInsole(ins, G, grid) {
+// v16.4 item 2: smooth, richer contact ramp built ONLY from the real band grid (classes/gaps):
+// band values are blurred into a continuous field, then mapped cyan (closest contact) -> saturated green -> yellow-orange,
+// with warm yellow-orange at the outer rim of the contact area and wherever the real band is a gap / needs a check.
+function bandField(grid, G) {
+  if (!grid) return null; const N = G.nx * G.nz, f = new Float32Array(N), m = new Float32Array(N);
+  for (let k = 0; k < N; k++) { if (grid[k] >= 0) { f[k] = grid[k]; m[k] = 1; } }
+  for (let p = 0; p < 3; p++) { const nf = new Float32Array(N), nm = new Float32Array(N);
+    for (let j = 0; j < G.nz; j++) for (let i = 0; i < G.nx; i++) { const k = j * G.nx + i; let sf = f[k] * 2, sm = m[k] * 2;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= G.nx || b >= G.nz) continue; const q = b * G.nx + a; sf += f[q]; sm += m[q]; }
+      nf[k] = sm > 0 ? sf / sm : 0; nm[k] = sm / 10; }
+    f.set(nf); m.set(nm); }
+  // distance (cells) from each contact cell to the outside of the contact area, for the warm rim strip
+  const dist = new Float32Array(N).fill(0), R = 4;
+  for (let j = 0; j < G.nz; j++) for (let i = 0; i < G.nx; i++) { const k = j * G.nx + i; if (grid[k] < 0) continue; let best = R;
+    for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const a = i + di, b = j + dj; const out = a < 0 || b < 0 || a >= G.nx || b >= G.nz || grid[b * G.nx + a] < 0; if (out) best = Math.min(best, Math.hypot(di, dj)); }
+    dist[k] = best; }
+  return { f, dist, R };
+}
+const RAMP = [[0.00, '#16b8dc'], [0.22, '#1fcf9a'], [0.45, '#3fdc5a'], [0.68, '#b9e23a'], [0.86, '#f2c832'], [1.00, '#f59a2c']];
+function rampCol(c, t) { t = Math.max(0, Math.min(1, t)); let a = RAMP[0], b = RAMP[RAMP.length - 1];
+  for (let i = 1; i < RAMP.length; i++) if (t <= RAMP[i][0]) { a = RAMP[i - 1]; b = RAMP[i]; break; }
+  const u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); return c.set(a[1]).lerp(new THREE.Color(b[1]), u); }
+function glowCol(c, k, F, grid) {
+  const v = F.f[k], rim = 1 - Math.min(1, F.dist[k] / F.R); // 1 at the rim, 0 inside
+  let t = 0.10 + 0.30 * Math.min(1, v / 1.2);            // close contact: cyan -> green
+  t = Math.max(t, Math.min(1, Math.max(0, v - 1.2) / 1.6) * 0.9 + (v > 1.2 ? 0.45 : 0)); // real gaps: yellow-orange
+  t = Math.max(t, 0.55 * Math.pow(rim, 1.6) + 0.25 * rim * (v < 1.2 ? 1 : 0));   // soft warm rim strip
+  if (grid[k] === 3) t = Math.max(t, 0.9);
+  return rampCol(c, t);
+}
+function colourInsole(ins, G, grid, F) {
   const g = ins.clone(); const P = g.attributes.position, N = g.attributes.normal, col = new Float32Array(P.count * 3), base = new THREE.Color('#14171c'), cc = new THREE.Color();
   const top = rasterTop(g, G);
   for (let t = 0; t < P.count; t += 3) {
     let c = base; const ny = (N.getY(t) + N.getY(t + 1) + N.getY(t + 2)) / 3;
     if (grid && ny > 0.35) { const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
       const ii = Math.floor((cx - G.x0) / G.res), jj = Math.floor((cz - G.z0) / G.res);
-      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5) c = grid[k] >= 0 ? heatCol(cc, bandHex(grid[k])).multiplyScalar(1.0) : cc.set(MISSING).multiplyScalar(0.55); } }
+      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5) c = grid[k] >= 0 ? (F ? glowCol(cc, k, F, grid) : heatCol(cc, bandHex(grid[k]))).multiplyScalar(1.0) : cc.set(MISSING).multiplyScalar(0.55); } }
     else if (grid && ny > -0.25) { const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
       const ii = Math.floor((cx - G.x0) / G.res), jj = Math.floor((cz - G.z0) / G.res); let best = -1, bd = 1e9, ty = NaN;
       for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const a = ii + di, b2 = jj + dj; if (a < 0 || b2 < 0 || a >= G.nx || b2 >= G.nz) continue; const k = b2 * G.nx + a; if (!isFinite(top[k])) continue; const dd = di * di + dj * dj; if (dd < bd) { bd = dd; best = k; } }
-      if (best >= 0 && top[best] - cy < 7) { const fade = Math.max(0.35, 1 - Math.max(0, top[best] - cy) / 9); c = grid[best] >= 0 ? heatCol(cc, bandHex(grid[best])).multiplyScalar(1.0 * fade) : cc.set(MISSING).multiplyScalar(0.5); } }
+      if (best >= 0 && top[best] - cy < 7) { const fade = Math.max(0.35, 1 - Math.max(0, top[best] - cy) / 9); c = grid[best] >= 0 ? (F ? glowCol(cc, best, F, grid) : heatCol(cc, bandHex(grid[best]))).multiplyScalar(1.0 * fade) : cc.set(MISSING).multiplyScalar(0.5); } }
     for (let q = 0; q < 3; q++) { col[3 * (t + q)] = c.r; col[3 * (t + q) + 1] = c.g; col[3 * (t + q) + 2] = c.b; }
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
@@ -179,7 +209,23 @@ function colourInsole(ins, G, grid) {
 // glowing contact layer: the plantar foot surface coloured by gap band (additive, so un-banded parts vanish)
 function contactLayer(foot, band) {
   const g = foot.clone(), n = g.attributes.position.count, col = new Float32Array(n * 3), cc = new THREE.Color();
-  for (let i = 0; i < n; i++) { const b = band[i]; if (b < 0) continue; cc.set(bandHex(b)); const k = 1.0; heatCol(cc, bandHex(b)); col[3 * i] = cc.r * k; col[3 * i + 1] = cc.g * k; col[3 * i + 2] = cc.b * k; }
+  const bf = new Float32Array(n).fill(-1); for (let i = 0; i < n; i++) bf[i] = band[i];
+  // v16.4: smooth the real per-vertex bands over mesh neighbours, then use the same cyan -> green -> yellow-orange ramp
+  const adj = new Map(); const idx = g.index; const P = g.attributes.position;
+  const key = i => Math.round(P.getX(i) * 10) + '_' + Math.round(P.getY(i) * 10) + '_' + Math.round(P.getZ(i) * 10);
+  const rep = new Int32Array(n), first = new Map(); for (let i = 0; i < n; i++) { const k = key(i); if (!first.has(k)) first.set(k, i); rep[i] = first.get(k); }
+  const link = (a, b) => { a = rep[a]; b = rep[b]; if (a === b) return; if (!adj.has(a)) adj.set(a, new Set()); if (!adj.has(b)) adj.set(b, new Set()); adj.get(a).add(b); adj.get(b).add(a); };
+  const tri = idx ? idx.count : n; for (let t = 0; t < tri; t += 3) { const a = idx ? idx.getX(t) : t, b = idx ? idx.getX(t + 1) : t + 1, c = idx ? idx.getX(t + 2) : t + 2; link(a, b); link(b, c); link(c, a); }
+  let cur = Float32Array.from(bf, (v, i) => bf[rep[i]]);
+  for (let p = 0; p < 6; p++) { const nx = Float32Array.from(cur); for (const [a, ns] of adj) { if (cur[a] < 0) continue; let s2 = cur[a] * 2, w = 2; for (const q of ns) if (cur[q] >= 0) { s2 += cur[q]; w++; } nx[a] = s2 / w; } cur = nx; }
+  const edge = new Float32Array(n); for (const [a, ns] of adj) { let o = 0; for (const q of ns) if (bf[q] < 0 && cur[q] < 0) o++; edge[a] = Math.min(1, o / 2); }
+  for (let p = 0; p < 3; p++) { const ne = Float32Array.from(edge); for (const [a, ns] of adj) { let s2 = edge[a], w = 1; for (const q of ns) { s2 += edge[q]; w++; } ne[a] = s2 / w; } edge.set(ne); }
+  for (let i = 0; i < n; i++) { const b = band[i]; if (b < 0) continue; const v = Math.max(0, cur[rep[i]]);
+    let t = 0.10 + 0.30 * Math.min(1, v / 1.2);
+    if (v > 1.2) t = Math.max(t, 0.45 + 0.9 * Math.min(1, (v - 1.2) / 1.6));
+    const rim = Math.min(1, edge[rep[i]] * 1.8); t = Math.max(t, 0.8 * Math.pow(rim, 1.3));
+    if (b === 3) t = Math.max(t, 0.88);
+    rampCol(cc, t); col[3 * i] = cc.r; col[3 * i + 1] = cc.g; col[3 * i + 2] = cc.b; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide })); m.toneMapped = false;
   m.name = 'f3dContact'; m.renderOrder = 3; return m;
@@ -225,16 +271,16 @@ function decorativeFoot(foot, medialX = -1) {
   return grp;
 }
 function boneMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#5aa7e8') }, c2: { value: new THREE.Color('#e4f4ff') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#86c8ff') }, c2: { value: new THREE.Color('#f4fbff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float d = abs(dot(normalize(vN), normalize(vV))); float f = pow(1.0 - d, 1.4); vec3 col = mix(c1 * (0.5 + 0.5 * d), c2, f); gl_FragColor = vec4(col, (0.16 + 0.5 * f) * min(1.0, op + 0.25)); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float d = abs(dot(normalize(vN), normalize(vV))); float f = pow(1.0 - d, 1.4); vec3 col = mix(c1 * (0.8 + 0.45 * d), c2, min(1.0, f * 1.15)); gl_FragColor = vec4(col, (0.27 + 0.62 * f) * min(1.0, op + 0.25)); }',
     transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending });
 }
 // decorative foot material: translucent blue with a soft rim, normal blending so the shape reads on the dark background
 function decoMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#3b7cc4') }, c2: { value: new THREE.Color('#bfe0f7') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#4a8fd6') }, c2: { value: new THREE.Color('#dcf1ff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); vec3 lit = normalize(vec3(-0.45, 0.75, 0.5)); float sp = pow(max(0.0, dot(reflect(-lit, N), normalize(vV))), 24.0); col += vec3(0.35) * sp; gl_FragColor = vec4(col, (0.2 + 0.5 * f + 0.25 * (1.0 - li) + 0.2 * sp) * op); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); vec3 lit = normalize(vec3(-0.45, 0.75, 0.5)); float sp = pow(max(0.0, dot(reflect(-lit, N), normalize(vV))), 24.0); col += vec3(0.35) * sp; col += c2 * 0.35 * f; gl_FragColor = vec4(col, (0.22 + 0.66 * f + 0.25 * (1.0 - li) + 0.2 * sp) * op); }',
     transparent: true, depthWrite: false, side: THREE.DoubleSide });
 }
 // X-ray foot: fresnel rim glow, additive, opacity uniform (0..1)
@@ -290,9 +336,9 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const { foot, ins } = prep, grp = new THREE.Group(), root = new THREE.Group(); // grp = content in geometry coords, centred inside root so the auto-rotate spins in place
   const G = gridSpec(ins); let grid = null;
   if (gap) grid = smoothClasses(fillGaps(bandGridXZ(foot, gap.G.band, G), G, 3), G, 1);
-  const insMesh = new THREE.Mesh(colourInsole(ins, G, grid), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.toneMapped = false; return m; })());
+  const BF = bandField(grid, G); const insMesh = new THREE.Mesh(colourInsole(ins, G, grid, BF), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.toneMapped = false; return m; })());
   insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
-  { const rg = colourInsole(ins, G, grid); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
+  { const rg = colourInsole(ins, G, grid, BF); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
     const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     const C0 = rg.attributes.color; for (let t = 0; t < P0.count; t += 3) { const ny = (N0.getY(t) + N0.getY(t + 1) + N0.getY(t + 2)) / 3; if (ny > 0.55 || ny < -0.3) for (let q = 0; q < 3; q++) { C0.setXYZ(t + q, 0, 0, 0); } }
     rim.name = 'f3dRimGlow'; rim.scale.set(1.03, 1, 1.03); { const halo = rim.clone(); halo.material = rim.material.clone(); halo.material.opacity = 0.42; halo.scale.set(1.075, 1, 1.075); halo.name = 'f3dRimHalo'; halo.renderOrder = 0; grp.add(halo); } rim.visible = S.layers.insole; rim.renderOrder = 1; grp.add(rim); }
