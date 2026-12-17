@@ -249,12 +249,13 @@ function angleView(vw, name, medialX = -1, intro = false) {
   const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
   const fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * 0.8 * S.zoom;
-  vw.controls.target.copy(vw.home); vw.camera.up.set(0, 1, 0);
-  const p1 = vw.home.clone().addScaledVector(dir, fit);
-  if (intro && !RM) { const p0 = vw.home.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(vw.home);
+  const aim = vw.home.clone(); aim.y -= vw.radius * 0.18; // frame the insole a little above centre (the toolbar sits at the bottom)
+  vw.controls.target.copy(aim); vw.camera.up.set(0, 1, 0);
+  const p1 = aim.clone().addScaledVector(dir, fit);
+  if (intro && !RM) { const p0 = aim.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(aim);
     vw.tween = { t0: performance.now(), p0, p1, u0: new THREE.Vector3(0, 1, 0), u1: new THREE.Vector3(0, 1, 0), r0: 0 };
     setTimeout(() => { if (vw.obj && !vw.el.classList.contains('interacted')) vw.autoSpin = S.spin; }, 700); }
-  else { vw.camera.position.copy(p1); vw.camera.lookAt(vw.home); vw.controls.update?.(); }
+  else { vw.camera.position.copy(p1); vw.camera.lookAt(aim); vw.controls.update?.(); }
 }
 function setOpacity(vw) { const f = vw?.obj?.getObjectByName('f3dFoot'); if (f) { f.material.uniforms.op.value = S.opacity; f.visible = S.opacity > 0.01; } }
 // cross-section canvas: foot points over the insole top profile, gap colour
