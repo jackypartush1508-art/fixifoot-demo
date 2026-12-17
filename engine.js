@@ -106,6 +106,7 @@ export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {
     rx: w.rx?.[side] ? { ...w.rx[side], product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) } : null, edit: w.edit?.[side] || null, params: sp.params,
     text: plan ? { enabled: true, mode: 'deboss', placement: 'underside-heel', direction: 'heel-to-toe', depthMm: plan.depthMm, font: 'bold', minStrokeMm: plan.minStrokeMm, minCapMm: LABEL_RULES.minCapMm, autoFit: true,
       lines: plan.lines.map(l => ({ role: l.role, text: l.text, capMm: l.cap })), customerName: labelOf(o).showName ? cleanName(labelOf(o).name || c.name) : null, sideMarker: side, orderNo: o.id, area: { uFrom: LABEL_RULES.uFrom, uTo: LABEL_RULES.uTo, ...plan.area } } : null,
+    ...intakeFields(w, c), // v15.8 shoe_type, weight_kg, support_level override, staff sliders (only touched ones)
     want: { insole: 'stl', heatmap: 'per-vertex', contact: true, measurements: true, suggestedRx: true } };
 }
 // shape check of an engine result (see ENGINE_INTEGRATION.md); returns a list of problems (empty = ok)
@@ -154,4 +155,54 @@ export function engineFootGeometry(A, side, dist, colors, tol = 0.5) {
   const C = { contact: HEX(colors.contact), gap: HEX(colors.gap), far: HEX(colors.far), press: HEX(colors.intended), none: HEX(colors.none) }, col = new Float32Array(n * 3), P = g.attributes.position;
   for (let i = 0; i < n; i++) { const d = dist[i], y = P.getY(i); const c = !isFinite(d) || y > 25 ? C.none : d < -tol ? C.press : d <= 1 ? C.contact : d <= 3 ? C.gap : C.far; col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return { geometry: g };
+}
+
+/* ================= v15.8 platform intake: shoe type, weight / support level, staff sliders ================= */
+export const SHOE_TYPES = [['sport', 'Sport shoes', 16], ['casual', 'Everyday', 13], ['dress', 'Dress/leather', 10], ['work', 'Work/safety', 18]];
+export const shoeLabel = t => (SHOE_TYPES.find(x => x[0] === t) || SHOE_TYPES[1])[1];
+export const SUPPORT_LEVELS = [['standard', 'Standard'], ['reinforced', 'Reinforced'], ['extra', 'Extra support']];
+export const supportLabel = l => (SUPPORT_LEVELS.find(x => x[0] === l) || [l, l || '–'])[1];
+export function supportFromWeight(kg) { const w = +kg; if (!isFinite(w) || w <= 0) return 'standard'; return w < 70 ? 'standard' : w <= 95 ? 'reinforced' : 'extra'; }
+export const STAFF_PARAMS = [
+  ['shell_thickness_mm', 'Shell thickness', 1.5, 6.0, 0.1, 'mm'],
+  ['arch_support_mm', 'Arch support (added to auto arch lift)', -3.0, 6.0, 0.5, 'mm'],
+  ['heel_thickness_mm', 'Heel thickness', 3.0, 10.0, 0.5, 'mm'],
+  ['heel_cup_depth_mm', 'Heel cup depth', 6.0, 22.0, 0.5, 'mm']];
+export const clampStaff = (k, v) => { const p = STAFF_PARAMS.find(x => x[0] === k); v = +v; if (!p || !isFinite(v)) return null; return Math.min(p[3], Math.max(p[2], v)); };
+// intake stored on the order workflow (w.intake) – customer copy lives in customer.settings.intake
+export function intakeOf(w, c) { return { shoe_type: 'casual', weight_kg: null, support_level: null, staff: {}, ...(c?.settings?.intake || {}), ...(w?.intake || {}) }; }
+export function intakeFields(w, c) {
+  const it = intakeOf(w, c), out = { shoe_type: SHOE_TYPES.some(x => x[0] === it.shoe_type) ? it.shoe_type : 'casual' };
+  if (it.weight_kg != null && isFinite(+it.weight_kg) && +it.weight_kg > 0) out.weight_kg = +it.weight_kg;
+  if (it.support_level && SUPPORT_LEVELS.some(x => x[0] === it.support_level)) out.support_level = it.support_level;
+  for (const [k] of STAFF_PARAMS) { const v = it.staff?.[k]; if (v != null && v !== '' && isFinite(+v)) out[k] = clampStaff(k, v); }
+  return out;
+}
+// resolved engine metadata, read defensively: metadata / meta / top level / support / effective_params
+export function engineMeta(r) {
+  if (!r || typeof r !== 'object') return null;
+  const boxes = [r.metadata, r.meta, r, r.support, r.resolved, r.effective].filter(x => x && typeof x === 'object');
+  const pick = (...keys) => { for (const b of boxes) for (const k of keys) if (b[k] != null && typeof b[k] !== 'object') return b[k]; return null; };
+  const pickObj = (...keys) => { for (const b of boxes) for (const k of keys) if (b[k] && typeof b[k] === 'object') return b[k]; return null; };
+  const eff = pickObj('effective_params', 'effectiveParams', 'effective', 'resolved_params') || {};
+  const ps = pickObj('print_settings', 'printSettings', 'print') || {};
+  const shoe = pick('shoe_type', 'shoeType'), lvl = pick('support_level', 'supportLevel');
+  const out = { shoe_type: shoe, support_level: lvl, weight_kg: pick('weight_kg', 'weightKg'),
+    effective: Object.fromEntries(Object.entries(eff).filter(([, v]) => v != null && typeof v !== 'object')),
+    print: { infill_pct: ps.infill_pct ?? ps.infillPct ?? ps.infill ?? pick('infill_pct', 'infillPct'), walls: ps.wall_count ?? ps.walls ?? ps.wallCount ?? pick('wall_count', 'walls'), pattern: ps.infill_pattern ?? ps.pattern ?? null },
+    engineVersion: r.engineVersion || null };
+  const any = out.shoe_type || out.support_level || Object.keys(out.effective).length || out.print.infill_pct != null || out.print.walls != null;
+  return any ? out : null;
+}
+const EFF_LABEL = { heel_cup_depth_mm: 'Heel cup depth', shell_thickness_mm: 'Shell thickness', heel_thickness_mm: 'Heel thickness', arch_support_mm: 'Arch support add', arch_lift_mm: 'Arch lift', toe_thickness_mm: 'Toe thickness' };
+export function engineMetaRows(m, intake) {
+  const rows = [];
+  const shoe = m?.shoe_type || intake?.shoe_type; if (shoe) rows.push(['Shoe type', shoeLabel(shoe)]);
+  if (intake?.weight_kg) rows.push(['Weight', intake.weight_kg + ' kg']);
+  const lvl = m?.support_level || intake?.support_level || (intake?.weight_kg ? supportFromWeight(intake.weight_kg) : null); if (lvl) rows.push(['Support level', supportLabel(lvl) + (m?.support_level ? '' : ' (from weight)')]);
+  for (const [k, v] of Object.entries(m?.effective || {})) rows.push([(EFF_LABEL[k] || k.replace(/_/g, ' ')) + ' (engine)', typeof v === 'number' ? (+v.toFixed(2)) + (k.endsWith('_mm') ? ' mm' : '') : String(v)]);
+  if (m?.print?.infill_pct != null) rows.push(['Infill', m.print.infill_pct + ' %' + (m.print.pattern ? ' · ' + m.print.pattern : '')]);
+  if (m?.print?.walls != null) rows.push(['Walls', String(m.print.walls)]);
+  for (const [k] of STAFF_PARAMS) if (intake?.staff?.[k] != null) rows.push([(EFF_LABEL[k] || k) + ' (staff set)', intake.staff[k] + ' mm']);
+  return rows;
 }

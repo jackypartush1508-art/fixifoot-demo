@@ -5,6 +5,7 @@ import { updateOrderWorkflowCloud, hasWorkflowCols } from './cloud.js';
 import { renderValidate, openRxForm, buildCustomerReport, reportSheet } from './prod-validate.js';
 import { renderPrinters, renderReports, renderCapture, renderIntegrations, labelsPdf, packingPdf, packingCsv, assignPrinter, filamentFor } from './prod-ops.js';
 import { rxSummary } from './rx.js';
+import { engineMetaRows } from './engine.js';
 
 export const STAGES = [['order_form', 'Order form'], ['validation', 'Validation'], ['manufacture', 'Manufacture'], ['printing', 'Printing'], ['printed', 'Printed'], ['delivered', 'Delivered']];
 const STAGE_IDS = STAGES.map(s => s[0]);
@@ -220,6 +221,7 @@ export function openOrder(c, o) {
     '<div class="pd-actions"><button class="btn primary" id="odRx">✎ Prescription</button><button class="btn primary" id="odVal">🧪 3D validation</button><button class="btn ghost" id="odRep">📄 Customer report</button><button class="btn ghost" id="odLbl">🏷 Label</button>' +
     '<button class="btn ghost" id="odAgain">↻ Order again</button><button class="btn ghost" data-rp="L">Reprint left</button><button class="btn ghost" data-rp="R">Reprint right</button><button class="btn ghost" data-rp="LR">Reprint both</button>' +
     '<button class="btn ghost" id="odRet">' + (w.returned ? '↺ Undo return' : '⤺ Mark returned') + '</button><button class="btn ghost" id="odCust">📇 Customer card</button>' + (w.stage !== 'cancelled' && w.stage !== 'delivered' ? '<button class="btn ghost pd-red" id="odCancel">✕ Cancel order</button>' : w.stage === 'cancelled' ? '<button class="btn ghost" id="odReopen">↺ Re-open</button>' : '') + '</div>' +
+    intakeDetailHtml(w) +
     '<details open><summary><b>Prescription</b></summary>' + ['L', 'R'].filter(s => (o.sides || ['L', 'R']).includes(s)).map(s => '<h4>' + (s === 'L' ? 'Left' : 'Right') + '</h4>' + rxRows(s)).join('') + '</details>' +
     '<details><summary><b>Stage history</b></summary><ul class="pd-hist">' + (hist || '<li>' + stageName(w.stage) + ' (from the v11 status)</li>') + '</ul>' + (w.validation?.notes ? '<p class="small">Validation note: ' + esc(w.validation.notes) + '</p>' : '') + '</details>' +
     '<details><summary><b>Scan history (' + scans.length + ')</b></summary>' + (scans.length ? '<table class="params">' + scans.map(h => '<tr><td>' + dTime(h.date) + ' · ' + (h.side === 'L' ? 'Left' : 'Right') + '</td><td>' + (h.length || '–') + ' mm · ' + esc(h.archType || '') + (h.meshPath ? ' · 3D file' : h.source === 'self' ? ' · self-measured' : '') + '</td></tr>').join('') + '</table>' : '<p class="tiny muted">No scans.</p>') + '</details>');
@@ -288,4 +290,12 @@ export function init(A) {
   stores.captures = Store('capture_sessions', 'fxCaptures');
   import('./wizard.js').then(m => m.initWizard(A, { find, moveStage, catOf, CATEGORIES })).catch(e => console.warn('wizard', e));
   window.FixiProd = { catOf, CATEGORIES, newWorkflow, enter, render, ctx, stageOf, wfOf, moveStage, gate, allOrders, FixiHooks, stores };
+}
+
+/* v15.8: intake + engine metadata on the order detail */
+function intakeDetailHtml(w) {
+  const it = w.intake || null, em = w.engineMeta || {}; const sides = ['R', 'L'].filter(sd => em[sd]);
+  if (!it && !sides.length) return '';
+  const tbl = rows => '<table class="params">' + rows.map(([k, v]) => '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table>';
+  return '<details open><summary><b>Shoe, support & engine settings</b></summary>' + (sides.length ? sides.map(sd => '<h4>' + (sd === 'L' ? 'Left' : 'Right') + ' · engine</h4>' + tbl(engineMetaRows(em[sd], it))).join('') : tbl(engineMetaRows(null, it)) + '<p class="tiny muted">Engine values appear after the order is sent to the print engine.</p>') + '</details>';
 }

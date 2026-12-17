@@ -147,3 +147,38 @@ Future engine response – optional aligned pair (accepted now, ignored when abs
 - `frame`: `"shared"` or omitted means the pair is drawn as-is (any orientation is fine for viewing). `"scan"` means the shared frame is the scan frame, and the app applies `toApp` to **both** meshes, so they stay aligned and stand Y-up like the rest of the app.
 - When the pair is present it takes priority over `insole`. The heatmap colouring still uses the app's contact check on that insole, because the per-corner heatmap belongs to the scan we sent, not to the returned foot mesh.
 - Please keep `insole` in the response as well, so older app versions keep working.
+
+## v15.8 – intake, staff sliders, shared frame, classes, engine metadata
+
+### Request (all optional, sent only when set; older engines ignore them)
+Top level of `POST /v1/insole` (the engine also reads them from `rx`):
+
+| field | values | when sent |
+|---|---|---|
+| `shoe_type` | `sport` / `casual` / `dress` / `work` (labels: Sport shoes, Everyday, Dress/leather, Work/safety) | always (default `casual`) |
+| `weight_kg` | number | when entered |
+| `support_level` | `standard` / `reinforced` / `extra` | only when Advanced staff override it (otherwise the engine derives it: < 70 standard, 70–95 reinforced, > 95 extra) |
+| `shell_thickness_mm` | 1.5–6.0 | only when staff moved the slider |
+| `arch_support_mm` | −3.0–+6.0 (added to the auto arch lift) | only when staff moved the slider |
+| `heel_thickness_mm` | 3.0–10.0 | only when staff moved the slider |
+| `heel_cup_depth_mm` | 6.0–22.0 | only when staff moved the slider |
+
+The intake (shoe type, weight, staff overrides) is saved on the order (`orders.workflow.intake`) and the shoe type and weight on the customer (`customers.profile.settings.intake`).
+
+### Response – shared frame
+- `foot_stl_b64` + `insole_stl_b64`, top level or under `aligned`, with `frame: "shared"`.
+- `"shared"` is the **engine frame**: Z-up, +Y heel → toe, mm, origin at the heel back on the ground, foot already resting on the insole. The app draws both meshes exactly as returned and only turns them Z-up → Y-up for the viewer ((x, y, z) → (x, z, −y)); no scan alignment, seating or scaling.
+- `"scan"`: `toApp` is applied to both. `"app"`: drawn unchanged.
+- The camera is re-aimed when the source changes from the preview to the engine result, because the shared frame puts the heel at z = 0 instead of centred.
+
+### Response – classes
+- `classes_b64` (or `contact.heatmap.classes_b64`): uint8 per scan corner, same order as the distances. 0 outside, 1 contact (green, “Touching 0–1 mm”), 2 planned correction → dark green “Planned support”, 3 near (yellow, “Small gap 1–3 mm”), 4 gap (orange, “Gap > 3 mm”), 5 penetration → red/purple “Pressing beyond plan”, 6 relief (grey).
+- Without classes the distance colouring is kept.
+
+### Response – metadata (key names not confirmed yet)
+Read defensively from `metadata`, `meta`, the top level, `support`, `resolved`, `effective`:
+- shoe type: `shoe_type` / `shoeType`; support level: `support_level` / `supportLevel`; `weight_kg`
+- effective values: `effective_params` / `effectiveParams` / `effective` / `resolved_params`
+- print settings: `print_settings` / `printSettings` / `print`, with `infill_pct` / `infillPct` / `infill` and `wall_count` / `walls` / `wallCount`
+
+Shown under the 3D view, in the order detail (“Shoe, support & engine settings”) and in the customer PDF (“Shoe type, support and build”). Stored per side in `orders.workflow.engineMeta`.

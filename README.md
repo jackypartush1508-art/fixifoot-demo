@@ -500,3 +500,8 @@ Staff → **Production** (button next to Customers). Modules: production.js (boa
 
 ## v15.7 – 3D fit view
 - New `fit3d.js`: 3D panel with the foot scan on the engine insole (fallback: in-app preview), orbit/zoom, scan Solid / See-through / Hide, 3D / Side / Front views, insole top coloured by contact distance. Shown on the wizard Check step and in Advanced validation.
+
+## v15.8 – intake, staff build sliders, premium 3D view
+- Wizard Scan step (insoles): “Which shoes?” big buttons (Sport shoes, Everyday, Dress/leather, Work/safety), weight (kg) with live support level (standard / reinforced / extra). Advanced staff: support-level override, sliders for shell thickness, arch support add, heel thickness and heel cup depth (sent only when touched), “Reset to auto”. Saved on the order and the customer.
+- 3D fit view: frosted-glass foot (physical transmission; lighter translucent material on low-end Android) on a matte-black insole with the blue FIXIFOOT logo, studio lighting, soft contact shadow, light background, smoothed contact map.
+- New engine: shared-frame foot + insole pair drawn as returned; colouring by `classes_b64` (Planned support dark green, Pressing beyond plan) with distance colours as fallback; engine metadata on the view, order detail and customer PDF.

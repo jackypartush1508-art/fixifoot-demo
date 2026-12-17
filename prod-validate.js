@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { contactCheck, colorFootMesh, plantarSheet, drawContactMap, drawSection, sectionDefs, registerImported, placeImported, plainVerdict, plainWarnings, SCAN_METHODS, SOFT_TISSUE_DEFAULT, CONTACT_COLORS, CLASS_LABEL, scanMethodFactor } from './contact.js';
 import { emptyRx, normRx, suggestRx, diffRx, rxSummary, DENSITY, WIDTHS, PADS, BUILTIN_TEMPLATES } from './rx.js';
 import { insertOrderCloud } from './cloud.js';
-import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, setEngineUrl, engineDistances, engineFootGeometry } from './engine.js';
+import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, setEngineUrl, engineMeta, engineMetaRows, engineDistances, engineFootGeometry } from './engine.js';
 import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view
 import { $, $$, esc, dTime, dShort, wfOf, saveWf, moveStage, find, stores, who, loadOrderSession, render, stageName, branchName, FixiHooks, catOf } from './production.js';
 
@@ -247,6 +247,12 @@ export async function buildCustomerReport(ctx, c, o) {
     for (const it of items) { const t = doc.splitTextToSize(it.reason || '', Rr - M - 66); need(t.length * 3.8 + 3); font('bold', 8.6); doc.text(doc.splitTextToSize(it.label + (it.value ? ' – ' + it.value : ''), 58), M + 2, y); font('normal', 8.2, grey); doc.text(t, M + 64, y); y += Math.max(t.length * 3.8, 4) + 2; }
     y += 4;
   }
+  { const em = w.engineMeta || {}, it = w.intake || null; const sides = ['R', 'L'].filter(sd => em[sd]); // v15.8 intake + engine settings
+    if (it || sides.length) { need(24); font('bold', 10, navy); doc.text('Shoe type, support and build', M, y); y += 5;
+      const blocks = sides.length ? sides.map(sd => [sd, engineMetaRows(em[sd], it)]) : [[null, engineMetaRows(null, it)]];
+      for (const [sd, rows] of blocks) { if (sd && blocks.length > 1) { font('bold', 8.6); doc.text(sd === 'L' ? 'Left' : 'Right', M + 2, y); y += 4.4; }
+        for (const [k, v] of rows) { need(6); font('normal', 8.6, grey); doc.text(String(k), M + 2, y); font('normal', 8.8); doc.text(String(v), M + 62, y); y += 4.6; } }
+      y += 3; } }
   need(26); doc.setDrawColor(...blue); doc.setLineWidth(.5); doc.line(M, y, Rr, y); y += 6; font('bold', 10, navy); doc.text('Care tips', M, y); y += 5; font('normal', 8.6);
   for (const t of ['Wear them a few hours a day for the first week, then longer.', 'Wipe with a damp cloth; keep away from car dashboards and direct heat.', 'Bring them to any Fixifoot branch for a free check-up or adjustment.']) { doc.text('• ' + t, M + 2, y); y += 4.6; }
   footer();
@@ -347,7 +353,7 @@ function engineCard(ctx, c, o, side, out) {
 }
 function applyEngine(ctx, c, o, side, out, r, req) {
   const A = ctx.A, bad = checkEngineResult(r); if (bad.length) { A.toast('Engine result rejected: ' + bad.join('; '), 5000); return; }
-  const eng = { ...(wfOf(o).engine || {}), [side]: engineSummary(r, req) }; saveWf(c, o, { engine: eng });
+  const eng = { ...(wfOf(o).engine || {}), [side]: engineSummary(r, req) }; const em = engineMeta(r); saveWf(c, o, { engine: eng, ...(em ? { engineMeta: { ...(wfOf(o).engineMeta || {}), [side]: em } } : {}) });
   const dist = engineDistances(r);
   const g = decodeInsole(A, r); if (g && out) { const reg = placeImported(g, out.res.md, { buf: g.userData?.buf, side, frame: r.insole?.frame?.split(/[ ,]/)[0], toApp: A.state.feet[side]?.align?.toApp }); V.imported[o.id + side] = { geometry: reg.geometry, info: reg.info, name: 'engine insole' }; }
   if (dist) { const ef = engineFootGeometry(A, side, dist, CONTACT_COLORS, r.contact?.plannedSoftTissueMm ?? 0.5); V.engine[o.id + side] = { foot: ef, dist, n: dist.length }; if (ef?.error) A.toast('Engine heatmap not shown: ' + ef.error, 5000); }
