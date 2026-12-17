@@ -4,6 +4,7 @@ import { contactCheck, colorFootMesh, plantarSheet, drawContactMap, drawSection,
 import { emptyRx, normRx, suggestRx, diffRx, rxSummary, DENSITY, WIDTHS, PADS, BUILTIN_TEMPLATES } from './rx.js';
 import { insertOrderCloud } from './cloud.js';
 import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, setEngineUrl, engineDistances, engineFootGeometry } from './engine.js';
+import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view
 import { $, $$, esc, dTime, dShort, wfOf, saveWf, moveStage, find, stores, who, loadOrderSession, render, stageName, branchName, FixiHooks, catOf } from './production.js';
 
 const sideName = s => (s === 'L' ? 'Left' : 'Right');
@@ -115,6 +116,7 @@ export function renderValidate(body, ctx) {
   body.innerHTML = '<div class="row-between pd-vhead"><div><b>' + esc(c.name) + '</b> · ' + esc(o.id) + ' · ' + esc(o.product) + ' <span class="tag">' + stageName(w.stage) + '</span>' + (w.validation?.status === 'approved' ? ' <span class="tag fit-pass">Approved</span>' : w.validation?.status === 'revision' ? ' <span class="tag fit-fail">Revision requested</span>' : '') + '</div><div>' + (q ? '<small class="muted">Queue ' + (qi + 1) + ' / ' + q.length + '</small> ' : '') + '<button class="btn ghost small-btn" id="vBack">← Queue</button></div></div>' +
     '<div class="seg small" id="vSide">' + sides.map(s => '<button class="seg-btn ' + (s === side ? 'active' : '') + '" data-s="' + s + '">' + sideName(s) + ' foot</button>').join('') + '</div>' +
     (!out ? '<div class="card"><b>Total-contact check not available</b><p class="muted">' + esc(err ? err.message : 'This product has no insole surface to compare (or the scan is missing).') + '</p></div>' :
+    '<div id="vF3dHost"></div>' +
     '<div class="pd-vgrid"><div><div id="vHost"></div><div class="view-presets" id="vViews"><button data-view="bottom">Sole</button><button data-view="inside">Inside</button><button data-view="outside">Outside</button><button data-view="back">Back</button><button data-view="iso">3D</button></div>' +
       '<label class="switch"><input type="checkbox" id="vIns" ' + (V.showInsole ? 'checked' : '') + '> Show insole (translucent)</label>' +
       '<div class="gap-legend pd-legend">' + ['contact', 'gap', 'far', 'press', 'relief', 'intended'].map(k => '<span><i style="background:' + CONTACT_COLORS[k] + '"></i>' + CLASS_LABEL[k] + '</span>').join('') + '</div>' +
@@ -174,6 +176,7 @@ export function renderValidate(body, ctx) {
   $('#vImpClr') && ($('#vImpClr').onclick = () => { delete V.imported[o.id + side]; render(); });
   $('#vRep').onclick = () => reportSheet(ctx, c, o);
   bindLabelEngine(ctx, c, o, side, out);
+  if ($('#vF3dHost') && out) { $('#vF3dHost').innerHTML = panelHtml(sides, 'vF3d'); mountFit3D($('#vF3d'), { A, sides: [side], contact: { [side]: out.res }, customer: c, order: { ...o, wf: wfOf(o) } }); } // v15.7
 }
 function nextInQueue(ctx) { const q = ctx.queue; if (q) { const i = q.findIndex(x => x.cid === ctx.sel.cid && x.oid === ctx.sel.oid); ctx.sel = q[i + 1] || null; if (!ctx.sel) { ctx.queue = null; ctx.A.toast('Validation queue done ✓'); } } else ctx.sel = null; V.key = null; render(); }
 function regenerate(ctx, c, o) {

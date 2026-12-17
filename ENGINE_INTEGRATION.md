@@ -122,3 +122,28 @@ Notes on the result:
 - **Optional shared secret:** set `localStorage.fxEngineKey`, which is sent as `X-API-Key`. It is visible in the browser, so treat it only as a light gate. The real protection is CORS plus HTTPS plus rate limits.
 - **Sign convention:** `edit.rearfootDeg` and `edit.forefootDeg` are positive for a medial post (varus / forefoot varus) and negative for lateral. See `rx.js` `applyEdit`.
 - **Endpoint:** the app calls only `POST {engineUrl}/v1/insole`.
+
+## v15.7 – 3D fit view and the optional aligned pair
+
+The app's **3D fit view** (wizard Check step and Advanced → Validation) shows the foot scan in 3D with the insole directly beneath it, in the same coordinates.
+
+Current engine v1 path (unchanged):
+- `POST {engineUrl}/v1/insole` returns `insole` (STL, base64 in `insole.data`) with `insole.frame = "scan"`. The app moves it into the app frame with the scan's `align.toApp` matrix (the same `toAppMatrix` sent in the request).
+- The contact colours on the insole top come from `contact.heatmap` (per-vertex distances, one per scan triangle corner). If there is no heatmap, the app uses its own `contact.js` distances.
+- If the engine is unreachable or returns an error, the panel shows the in-app insole preview instead, and says so.
+
+Future engine response – optional aligned pair (accepted now, ignored when absent):
+
+```json
+{
+  "foot_stl_b64": "<base64 binary STL, mm>",
+  "insole_stl_b64": "<base64 binary STL, mm>",
+  "frame": "shared"
+}
+```
+
+- The two files must be in **one shared frame**, in mm. The app draws them exactly as returned, with no extra alignment or seating.
+- They may also be nested: `aligned.foot_stl_b64` / `aligned.insole_stl_b64` (also `alignedPair` or `meshes`).
+- `frame`: `"shared"` or omitted means the pair is drawn as-is (any orientation is fine for viewing). `"scan"` means the shared frame is the scan frame, and the app applies `toApp` to **both** meshes, so they stay aligned and stand Y-up like the rest of the app.
+- When the pair is present it takes priority over `insole`. The heatmap colouring still uses the app's contact check on that insole, because the per-corner heatmap belongs to the scan we sent, not to the returned foot mesh.
+- Please keep `insole` in the response as well, so older app versions keep working.

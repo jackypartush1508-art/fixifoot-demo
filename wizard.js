@@ -4,6 +4,7 @@
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
 import { cleanName } from './engine.js';
+import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let A = null, P = null; // app internals, production module
@@ -143,6 +144,7 @@ function step3() {
         (w.length ? w.map(x => '<p class="wz-warn wz-' + x.level + '">⚠ ' + esc(x.text) + '</p>').join('') : '<p class="wz-okline">✓ Heel and arch touching</p>') +
         '<canvas class="wz-map" id="wzMap' + sd + '" width="150" height="270"></canvas>' +
         '<div class="adv-only wz-advbox"><small>' + rxSummary(s.rx?.[sd] || {}).map(x => esc(x[0]) + ': ' + esc(x[1])).join('<br>') + '<br>Heel ' + r.regions.heel.contact + '% · arch ' + r.regions.arch.contact + '% · ball ' + r.regions.met.contact + '% within 1 mm</small></div></div>'; }).join('') + '</div>' +
+    '<div id="wzF3dHost"></div>' +
     '<div class="card wz-card"><b>Product</b><div class="wz-chips">' + prods.map(p => '<button class="wz-chip ' + (s.product?.id === p.id ? 'on' : '') + '" data-pid="' + p.id + '">' + esc(p.name.replace(/^Fixifoot /, '')) + '</button>').join('') + '</div>' +
       (W.cat === 'sandal' ? sandalOptions() : '') +
       '<div class="wz-text"><div>🔤 ' + (W.cat === 'sandal' ? 'Printed on the ' + (W.sandal.textPlace === 'side' ? 'side of the sole' : 'footbed (heel)') : 'Printed under the heel') + ': <b>FIXIFOOT</b> · L/R · order no.</div><label class="switch"><input type="checkbox" id="wzNameOn" ' + (W.showName ? 'checked' : '') + '> Add name: <b>' + esc(name || '–') + '</b></label></div></div>' +
@@ -150,6 +152,7 @@ function step3() {
     bottom(true, true, 'Looks good →') + '<button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button>';
 }
 function bind3() {
+  const f3 = $('#wzF3dHost'); if (f3) { f3.innerHTML = panelHtml(SIDES.filter(x => A.state.feet[x]), 'wzF3d'); mountFit3D($('#wzF3d'), { A, sides: SIDES, contact: W.res, customer: { id: W.cust?.id || null, name: W.cust?.name || null }, order: { id: 'WIZARD', wf: { category: W.cat || 'insole', rx: A.state.rx || W.sug, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } } }); }
   for (const sd of SIDES) { const cv = $('#wzMap' + sd); if (cv && W.res[sd]) try { drawContactMap(cv, W.res[sd]); } catch (e) { console.warn(e); } }
   $$('[data-pid]').forEach(b => b.onclick = () => { const p = A.R.PRODUCTS.find(x => x.id === b.dataset.pid); A.state.product = p; A.state.color = p.colors?.[0]; A.state.design = null; W.res = {}; render(); });
   $('#wzNameOn').onchange = e => { W.showName = e.target.checked; };

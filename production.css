@@ -177,3 +177,14 @@ body.fx-adv .adv-hide{display:none!important}
 .wz-note{display:block;color:#8a5d00;font-size:13px;margin-top:6px}
 
 .wz-ben{border:2px solid #0a7d3b;background:#f1fbf4}
+/* v15.7 3D fit view */
+.f3d{padding:12px;margin:10px 0}
+.f3d-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.f3d-src{font-size:12px;color:#5b6b78}
+.f3d-sides{margin:8px 0 4px}
+.f3d-view{position:relative;width:100%;height:min(62vh,460px);min-height:300px;border-radius:14px;overflow:hidden;background:linear-gradient(#f7fbff,#e8f1fa);touch-action:none;margin-top:6px}
+.f3d-view canvas{display:block}
+.f3d-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:14px}
+.f3d-tools .seg-btn{min-height:40px;padding:6px 14px}
+.f3d-legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:12px;color:#445}
+.f3d-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}

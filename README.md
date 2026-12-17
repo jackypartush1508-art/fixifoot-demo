@@ -497,3 +497,6 @@ Staff → **Production** (button next to Customers). Modules: production.js (boa
 
 ## v15.6 – Benjamin scan
 - Wizard customer step: “👤 Benjamin · EZSTEP scan ready” row. Scan step: “Load / Use saved scan: Benjamin (EZSTEP left + right)”. Both load `assets/scans/benjamin-right.stl` and `benjamin-left.stl` (copies of /workspace/fixifoot-scans), no upload needed, works offline.
+
+## v15.7 – 3D fit view
+- New `fit3d.js`: 3D panel with the foot scan on the engine insole (fallback: in-app preview), orbit/zoom, scan Solid / See-through / Hide, 3D / Side / Front views, insole top coloured by contact distance. Shown on the wizard Check step and in Advanced validation.
