@@ -23,16 +23,16 @@ async function switchSide(sd) {
 function draw() {
   const el = document.getElementById('fxReport'); if (!el) return;
   const sd = side, f = ctx.fit(sd), m = f?.m, sim = ctx.sim(sd), sn = snaps[sd] || {}, cust = ctx.cust() || {}, em = ctx.meta(sd) || {}, sides = ctx.sides();
-  const date = new Date().toLocaleDateString('en-PH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const sname = s => T(s === 'L' ? 'Left foot' : 'Right foot');
   const head = '<header class="rp-head"><div class="rp-brand"><b>FIXIFOOT</b><small>SMART FIT 3D VIEWER</small></div><div class="rp-title"><h1>' + T('Personal insole fit report') + '</h1><p>' + T('3D analysis, contact map, support and recommendations') + '</p></div>' +
     '<div class="rp-chips"><div class="rp-chip"><small>' + T('Patient') + '</small><b>' + esc(cust.name || '–') + '</b>' + (cust.idShort ? '<small>ID ' + esc(cust.idShort) + '</small>' : '') + '</div><div class="rp-chip"><small>' + T('Date') + '</small><b>' + date + '</b></div></div>' +
     '<div class="rp-acts no-print"><button class="btn ghost" data-rp="pdf">⇩ ' + T('Save as PDF') + '</button><button class="btn ghost" data-rp="close" aria-label="' + T('Close') + '">✕</button></div></header>';
   if (!m) { el.innerHTML = '<div class="rp">' + head + '<p class="muted rp-wait">' + T('Measuring the fit…') + '</p></div>'; bind(el); return; }
   const v = verdictOf(m.fitMatch), Z = k => m.callouts.find(c => c.key === k);
-  const rows4 = [['Total Contact Area', m.contact], ['Support Coverage', m.support], ['Pressure Balance', sim ? sim.balance : null, sim ? T('Simulated') : ''], ['Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10]];
+  const ePct = ctx.eng?.(sd)?.pct; const rows4 = [['Total Contact Area', typeof ePct === 'number' ? ePct : m.contact], ['Support Coverage', m.support], ['Pressure Balance', sim ? sim.balance : null, sim ? T('Simulated') : ''], ['Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10]];
   const reg = [['heel', 'Heel'], ['latArch', 'Lateral Arch'], ['medArch', 'Medial Arch'], ['met', 'Forefoot'], ['toes', 'Toes']].map(([k, n]) => ({ n, z: Z(k) }));
-  const sz = m.size || {}, meas = [['Foot length', sz.length], ['Forefoot width', sz.forefoot], ['Midfoot width', sz.midfoot], ['Heel width', sz.heel], ['Arch height', sz.arch]];
+  const sz = m.size || {}, em2 = ctx.eng?.(sd)?.meas || {}, E = (k, fb) => (typeof em2[k] === 'number' ? em2[k] : fb), meas = [['Foot length', E('lengthMm', sz.length)], ['Forefoot width', E('ballWidthMm', sz.forefoot)], ['Midfoot width', sz.midfoot], ['Heel width', E('heelWidthMm', sz.heel)], ['Arch height', E('archHeightMm', sz.arch)]];
   const recs = (ctx.recs(sd) || []).map(r => [r.ok, T(r.k) + ': ' + T(r.t)]);
   const rs = em.recommended_size; if (rs?.eu) recs.push([true, T('Recommended size') + ': EU ' + rs.eu + (rs.us_men ? ' · US M ' + rs.us_men : '') + (rs.uk ? ' · UK ' + rs.uk : '')]);
   recs.push([true, 'Wearing in: 2–3 hours a day in the first week, then all day']);

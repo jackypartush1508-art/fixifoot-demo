@@ -15,7 +15,7 @@ export const isAdvanced = () => localStorage.getItem('fxAdvanced') === '1';
 export function setAdvanced(on) { localStorage.setItem('fxAdvanced', on ? '1' : '0'); document.body.classList.toggle('fx-adv', !!on); }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SIDES = ['R', 'L'], sideName = s => (s === 'L' ? 'Left' : 'Right');
-const STEPS = [['Type', '🧩'], ['Customer', '👤'], ['Scan', '🦶'], ['Check', '✔'], ['Print', '🖨']];
+const STEPS = [['Type', ''], ['Customer', ''], ['Scan', ''], ['Check', '✔'], ['Print', '']];
 const catOfP = p => (p && p.kind !== 'insole' ? 'sandal' : 'insole'), DEFAULT_P = { insole: 'fullcontact', sandal: 'flipflop_scan' };
 
 export function initWizard(app, prod) {
@@ -65,13 +65,13 @@ function bindIntake() {
 export function enter() { if (W.done) reset(); render(); }
 
 function nav() {
-  return '<div class="wz-nav"><button class="wz-tab on" data-wn="wiz">＋ New fitting</button><button class="wz-tab" data-wn="orders">📋 Orders</button><button class="wz-tab" data-wn="crm">📇 Customers</button><button class="wz-tab" data-wn="more">⋯ More</button>' +
+  return '<div class="wz-nav"><button class="wz-tab on" data-wn="wiz">+ New fitting</button><button class="wz-tab" data-wn="orders">Orders</button><button class="wz-tab" data-wn="crm">Customers</button><button class="wz-tab" data-wn="more">⋯ More</button>' +
     '<label class="wz-adv"><input type="checkbox" id="wzAdv" ' + (isAdvanced() ? 'checked' : '') + '> Advanced</label></div>';
 }
 function moreSheet() {
-  A.sheet('<h3>Menu</h3><div class="wz-more">' + [['wiz', '＋ New fitting'], ['board', '📋 Orders'], ['crm', '📇 Customers'], ['adv', (isAdvanced() ? '☑' : '☐') + ' Advanced details']].map(([t, n]) => '<button class="btn ghost big" data-mn="' + t + '">' + n + '</button>').join('') + [['printers', '🖨 Printers'], ['reports', '📊 Dashboard'], ['capture', '📷 Phone photo scan'], ['integrations', '🔌 POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="staff">🛠 Full staff dashboard</button></div>');
+  A.sheet('<h3>Menu</h3><div class="wz-more">' + [['wiz', '+ New fitting'], ['board', 'Orders'], ['crm', 'Customers'], ['adv', (isAdvanced() ? '☑' : '☐') + ' Advanced details']].map(([t, n]) => '<button class="btn ghost big" data-mn="' + t + '">' + n + '</button>').join('') + [['printers', 'Printers'], ['reports', 'Dashboard'], ['capture', 'Phone photo scan'], ['integrations', 'POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="cust">Customer view</button><button class="btn ghost big" data-mt="staff">Full staff dashboard</button></div>');
   $$('[data-mn]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); const t = x.dataset.mn; if (t === 'wiz') { reset(); freshState(); render(); } else if (t === 'board') { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=board]')?.click(), 50); } else if (t === 'crm') A.show('s-crm'); else if (t === 'adv') { setAdvanced(!isAdvanced()); render(); } });
-  $$('[data-mt]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); if (x.dataset.mt === 'staff') return A.show('s-staff'); A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=' + x.dataset.mt + ']')?.click(), 50); });
+  $$('[data-mt]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); if (x.dataset.mt === 'cust') return $('#mbCust')?.click(); if (x.dataset.mt === 'staff') return A.show('s-staff'); A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=' + x.dataset.mt + ']')?.click(), 50); });
 }
 function bindNav() {
   $$('[data-wn]').forEach(b => b.onclick = () => { const k = b.dataset.wn;
@@ -81,6 +81,7 @@ function bindNav() {
   });
   $('#wzAdv').onchange = e => { setAdvanced(e.target.checked); render(); };
   $('#wzGear') && ($('#wzGear').onclick = moreSheet);
+  { const br = $('.st-brand'); let n = 0, t = 0; if (br) br.onclick = () => { if (A.state.staff) return; const now = Date.now(); n = now - t < 900 ? n + 1 : 1; t = now; if (n >= 3) { n = 0; A.askPin?.(); } }; } // hidden staff step-in for the customer view: triple-tap the brand
   $$('[data-pill]').forEach(b => b.onclick = () => { const k = +b.dataset.pill, have = SIDES.some(x => A.state.feet[x]);
     if (k === 0) go(W.step <= 3 ? W.step : 3); else if (!have) A.toast('Add the foot scan first'); else if (k === 1 || k === 2) go(4); else if (k === 3) { if (W.step === 4) panelSheet('adjust'); else { W.openAdjust = true; go(4); } } else if (k === 4) go(5); });
 }
@@ -91,10 +92,10 @@ function head() {
   const act = W.done ? 5 : pillNow(), sub = ['Customer details', '3D Scan', 'Fit Analysis', 'Insole Production'], subAt = W.step <= 2 ? 0 : 1;
   const pills = PILLS.map((n, k) => { const done = k < act || (k === 1 && act >= 2), on = k === act, busy = k === 1 && W.step === 4 && !Object.keys(W.fit).length;
     return '<button class="st-pill ' + (on ? 'on' : done ? 'ok' : '') + (busy ? ' busy' : '') + '" data-pill="' + k + '"><span>' + (done ? '✓' : k + 1) + '</span><b>' + n + '</b></button>'; }).join('<i class="st-link"></i>');
-  const nm = W.cust?.name || '', id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : (nm ? 'NEW' : '');
-  return '<div class="st-top"><div class="st-brand"><b>FIXIFOOT</b><small>AI ORTHOTIC DESIGN STUDIO</small></div><div class="st-steps">' + pills + '</div>' +
+  const nm = W.cust?.name || '', id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : '';
+  return '<div class="st-top"><div class="st-brand"><b>FIXIFOOT</b><small>AI ORTHOTIC DESIGN STUDIO</small></div>' + (W.step <= 3 && !W.done ? '<div class="st-sub">' + sub.map((n, k) => '<span class="' + (k === subAt ? 'on' : k < subAt ? 'ok' : '') + '"><em>' + (k < subAt ? '✓' : k + 1) + '</em>' + n + '</span>').join('<i>›</i>') + '</div>' : '<div class="st-steps">' + pills + '</div>') +
     '<div class="st-patient">' + (nm ? '<span class="st-av">' + esc(nm.trim()[0] || '?').toUpperCase() + '</span><div><small>Patient</small><b>' + esc(nm) + '</b>' + (id ? '<small>ID: ' + esc(id) + '</small>' : '') + '</div>' : '<div><small>Patient</small><b>Not chosen</b></div>') + '<button class="st-gear" id="wzGear" aria-label="Settings">⚙</button></div></div>' +
-    (W.step <= 3 && !W.done ? '<div class="st-sub">' + sub.map((n, k) => '<span class="' + (k === subAt ? 'on' : k < subAt ? 'ok' : '') + '"><em>' + (k < subAt ? '✓' : k + 1) + '</em>' + n + '</span>').join('<i>›</i>') + '</div>' : '');
+    '';
 }
 function render() {
   const root = $('#wizRoot'); if (!root) return;
@@ -122,8 +123,8 @@ function step1() {
   return '<h2 class="wz-h">Who is the customer?</h2>' +
     (W.newMode ? intakeForm() + bottom(true, true, 'Continue →') +
       '<button class="btn ghost wz-link" id="wzOld">Find an existing customer instead</button>'
-    : '<button class="btn ghost wz-link" id="wzType">← ' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + ' · change</button><button class="btn primary big wz-wide" id="wzNew">＋ New customer</button><input id="wzQ" class="wz-in wz-search" placeholder="🔍 Search name or mobile" value="' + esc(W.q) + '">' +
-      '<button class="wz-row wz-ben" id="wzBen"><b>👤 Benjamin</b><small>EZSTEP scan ready · tap to continue</small><span>›</span></button>' +
+    : '<button class="btn ghost wz-link" id="wzType">← ' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + ' · change</button><button class="btn primary big wz-wide" id="wzNew">＋ New customer</button><input id="wzQ" class="wz-in wz-search" placeholder="Search name or mobile" value="' + esc(W.q) + '">' +
+      '<button class="wz-row wz-ben" id="wzBen"><b>Benjamin</b><small>EZSTEP scan ready · tap to continue</small><span>›</span></button>' +
       '<div class="wz-list">' + (list.length ? list.map(c => '<button class="wz-row" data-cid="' + esc(c.id) + '"><b>' + esc(c.name || 'No name') + '</b><small>' + esc(c.phone || '') + (Object.keys(c.feet || {}).length ? ' · scan saved' : '') + (c.orders?.length ? ' · ' + c.orders.length + ' order' + (c.orders.length > 1 ? 's' : '') : '') + '</small><span>›</span></button>').join('') : '<p class="muted">No customers found.</p>') + '</div>');
 }
 function freshState() { const s = A.state; s.rx = null; s.edit = null; s.feet = {}; s.uploaded = {}; s.qa = {}; s.staffAdds = new Set(); s.staffRemoves = new Set(); s.archOverride = {}; s.fitOver = {}; s.customerId = null; W.res = {}; W.sug = {}; }
@@ -169,8 +170,8 @@ function step2() {
     (W.cat !== 'sandal' ? intakeHtml() : '') +
     '<label class="btn primary big wz-wide wz-file">⬆ Upload scan files<input type="file" id="wzFile" accept=".stl,.obj,.ply,.zip,model/stl,*/*" multiple hidden></label>' +
     '<p class="wz-hint">Choose the left and right files together (STL / OBJ / PLY / ZIP). The app finds which foot is which.</p>' +
-    '<button class="btn ghost big wz-wide" id="wzBenScan">🦶 ' + (SIDES.some(s => A.state.feet[s]) ? 'Use saved scan: ' : 'Load ') + 'Benjamin (EZSTEP left + right)</button>' +
-    '<button class="btn ghost big wz-wide" id="wzPhoto">📷 Take photos with this phone</button>' +
+    '<button class="btn ghost big wz-wide" id="wzBenScan">' + (SIDES.some(s => A.state.feet[s]) ? 'Use saved scan: ' : 'Load ') + 'Benjamin (EZSTEP left + right)</button>' +
+    '<button class="btn ghost big wz-wide" id="wzPhoto">Take photos with this phone</button>' +
     bottom(true, true, 'Next →', !have.length);
 }
 function bind2() {
@@ -207,6 +208,9 @@ const simOf = sd => { const f = W.fit[sd]; if (!f?.grid || !weightKg()) return n
 const NAV = [['3d', '3D Fit View', '◈'], ['map', 'Contact Map', '◐'], ['section', 'Cross Section', '⊟'], ['pressure', 'Pressure (Load)', '◉'], ['support', 'Support Analysis', '⇡'], ['adjust', 'Adjust & Optimize', '⚙'], ['compare', 'Comparison', '⇄'], ['report', 'Report', '▤']];
 const NAV_TARGET = { '3d': 'dHero', map: 'dPlantar', section: 'dSec', pressure: 'dPress', support: 'dSupport' };
 function card(id, title, body, extra = '') { return '<div class="glow fs-card dc" id="' + id + '"' + extra + '><h4>' + title + '</h4><div class="dc-body">' + body + '</div></div>'; }
+function engRaw(sd, r) { (W.engRaw ||= {})[sd] = { pct: typeof r?.contact?.percent === 'number' ? r.contact.percent : null, meas: r?.measurements || null }; }
+const engPct = sd => (sd && W.engRaw?.[sd]?.pct != null ? Math.round(W.engRaw[sd].pct * 10) / 10 : null);
+const sd0 = f => (f && Object.keys(W.fit).find(k => W.fit[k] === f)) || curSide();
 function step3() {
   const s = A.state, sides = SIDES.filter(x => s.feet[x]);
   if (!Object.keys(W.res).length) analyse();
@@ -226,7 +230,7 @@ function step3() {
       card('dSec', 'Cross Section <small>Dynamic</small>', '<div class="d-secmm"><b data-sec-mm>–</b><small>average gap here</small></div><canvas data-sec-canvas width="560" height="170"></canvas><div class="d-secrow"><span>Section</span><input type="range" min="2" max="98" value="52" data-section aria-label="Section position"><b id="dSecPct">52%</b></div><div class="d-carousel" id="dCarousel"><button class="d-car-btn" data-car="-1" aria-label="Previous section">‹</button><div class="d-car-mid"><canvas id="dCarCv" width="560" height="220"></canvas><div class="d-car-mm"><b id="dCarName">Arch</b><span id="dCarMm">–</span></div><div class="d-car-dots" id="dCarDots"></div></div><button class="d-car-btn" data-car="1" aria-label="Next section">›</button></div>') +
       card('dSurf', 'Contact Surface <small>3D</small>', '<div id="dSurfBody"></div>') +
       card('dSupport', 'Support Analysis', '<div id="dSupportBody"></div>') +
-      card('dLoad', 'Load Simulation', '<div id="dLoadBody"></div>') +
+      card('dLoad', 'Load Simulation <small>Simulated</small>', '<div id="dLoadBody"></div>') +
     '</div>' +
     '<footer class="glow df"><div class="df-recs"><h4>Smart Recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(curSide()) + '</div></div>' +
       '<div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
@@ -234,7 +238,7 @@ function step3() {
 }
 function reportCtx() {
   const id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : '';
-  return { side: curSide, sides: () => SIDES.filter(x => A.state.feet[x]), fit: sd => W.fit[sd], sim: simOf, recs: recsList, meta: sd => W.engineMeta[sd], cust: () => ({ name: W.cust?.name, idShort: id }),
+  return { side: curSide, sides: () => SIDES.filter(x => A.state.feet[x]), fit: sd => W.fit[sd], sim: simOf, recs: recsList, meta: sd => W.engineMeta[sd], eng: sd => W.engRaw?.[sd] || null, cust: () => ({ name: W.cust?.name, idShort: id }),
     drawPlantar: (cv, sd) => drawGrid(cv, W.fit[sd]?.grid, W.fit[sd]?.grid ? plantarCol(W.fit[sd].grid) : () => null),
     showSide: sd => $('[data-f3s="' + sd + '"]')?.click(), ready: sd => W.side === sd && !!W.fit[sd]?.shown };
 }
@@ -250,7 +254,7 @@ function matchHtml(sd) {
   return '<h4>Fit Match <span class="fs-big fs-' + v.cls + '"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b> ' + (v.cls === 'good' ? '✓' : '!') + '</span></h4>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
     '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + pct1(m.fitMatch) + '</b><small>' + esc(v.text) + '</small></div></div>' +
     (m.gapAvg != null ? '<div class="fs-gstat"><span><small>Avg gap</small><b>' + m.gapAvg.toFixed(1) + ' mm</b></span><span><small>Max gap</small><b>' + m.gapMax.toFixed(1) + ' mm</b></span><span><small>Intersection</small><b>' + m.intersectCm2.toFixed(1) + ' cm²</b></span></div>' : '') +
-    '<div class="fs-rows">' + row('Total Contact Area', m.contact, m.contact >= 70, 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
+    '<div class="fs-rows">' + row('Total Contact Area', engPct(sd0(f)) ?? m.contact, (engPct(sd0(f)) ?? m.contact) >= 70, engPct(sd0(f)) != null ? 'engine contact' : 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
 }
 function recsList(sd) {
   const m = W.fit[sd]?.m; if (!m) return null; const sim = simOf(sd), r = m.recs, get = k => r.find(x => x.k === k);
@@ -337,7 +341,7 @@ function bind3() {
   const host = $('#wzF3d');
   prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
-    onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; },
+    onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; engRaw(sd, r); },
     onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
     onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
     customer: studioCust(), order: studioOrder() });
@@ -420,7 +424,7 @@ async function create(approve) {
     const sides0 = SIDES.filter(x => A.state.feet[x]), cust0 = { id: W.cust?.id || null, name: W.cust?.name || null };
     const ord0 = { id: 'WIZARD', wf: { intake: { ...intake() }, category: W.cat || 'insole', rx: A.state.rx || W.sug, rxAuto: true, sandal: W.sandal, label: { showName: !!W.showName, name: W.cust?.name } } };
     const got = await Promise.race([Promise.all(sides0.map(sd => engineFor(A, sd, cust0, ord0, {}).catch(() => null))), new Promise(res => setTimeout(() => res(null), 95000))]);
-    if (got) got.forEach((src, i) => { const m = src?.res ? engineMeta(src.res) : null; if (m) W.engineMeta[sides0[i]] = m; });
+    if (got) got.forEach((src, i) => { const m = src?.res ? engineMeta(src.res) : null; if (m) W.engineMeta[sides0[i]] = m; if (src?.res) engRaw(sides0[i], src.res); });
     // v16.0: real gap fit for both feet (cached engine result + worker), saved on the order for the PDF
     if (got) { const fs = await Promise.all(sides0.map(sd => W.fit[sd]?.m ? Promise.resolve(W.fit[sd]) : fitSummary(A, sd, cust0, ord0).catch(() => null))); fs.forEach((d, i) => { if (d?.m) W.fit[sides0[i]] = { m: d.m, grid: d.grid, kind: d.kind, shown: W.fit[sides0[i]]?.shown }; }); }
   } catch (e) { console.warn('engine meta both sides', e); } }
@@ -449,9 +453,9 @@ function fitForOrder(at) {
 }
 function doneHtml() {
   const d = W.done;
-  return '<div class="wz-done"><div class="wz-big">' + (d.approve ? '🖨' : '🩺') + '</div><h2>' + (d.approve ? 'Sent to print!' : 'Saved for senior check') + '</h2><p class="wz-sub">Order <b>' + esc(d.id) + '</b> · ' + esc(W.cust?.name) + '</p>' +
+  return '<div class="wz-done"><div class="wz-big">' + (d.approve ? '' : '') + '</div><h2>' + (d.approve ? 'Sent to print!' : 'Saved for senior check') + '</h2><p class="wz-sub">Order <b>' + esc(d.id) + '</b> · ' + esc(W.cust?.name) + '</p>' +
     '<p class="wz-status">Status: <b>' + (d.approve ? 'Manufacture' : 'Validation') + '</b></p>' +
-    '<button class="btn primary big wz-wide" id="wzAgain">＋ Next customer</button><button class="btn ghost big wz-wide" id="wzFiles">⬇ Print files (' + d.stls.length + ')</button><button class="btn ghost big wz-wide" id="wzOrders">📋 Go to orders</button></div>';
+    '<button class="btn primary big wz-wide" id="wzAgain">＋ Next customer</button><button class="btn ghost big wz-wide" id="wzFiles">⬇ Print files (' + d.stls.length + ')</button><button class="btn ghost big wz-wide" id="wzOrders">Go to orders</button></div>';
 }
 function bindDone() {
   $('#wzAgain').onclick = () => { reset(); freshState(); render(); };

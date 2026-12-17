@@ -970,19 +970,19 @@ const STAFF_PIN = String(window.FIXI_STAFF_PIN || '1234'); // offline fallback P
 function renderBanner() {
   const onStaffScreen = $('#s-staff').classList.contains('active');
   $('#modeBanner').innerHTML = state.staff
-    ? `<span class="mb-label">🛠 STAFF VIEW${Cloud.configured ? (cloudOn() ? ' · ☁️' : ' · offline') : ''}</span>${onStaffScreen ? '' : '<button class="primary" id="mbDash">Staff dashboard</button>'}<button id="mbCust">👤 Customer view</button>`
-    : `<span class="mb-label">👤 Customer view</span><button id="mbStaff">🛠 Switch to Staff view</button>`;
+    ? `<span class="mb-label">STAFF VIEW${Cloud.configured ? (cloudOn() ? ' · ☁️' : ' · offline') : ''}</span>${onStaffScreen ? '' : '<button class="primary" id="mbDash">Staff dashboard</button>'}<button id="mbCust">Customer view</button>`
+    : `<span class="mb-label">Customer view</span><button id="mbStaff">Switch to staff view</button>`;
   $('#mbDash') && ($('#mbDash').onclick = () => show(window.FixiWizard ? 's-wiz' : 's-staff'));
   $('#mbCust') && ($('#mbCust').onclick = () => setStaff(false));
   $('#mbStaff') && ($('#mbStaff').onclick = askPin);
-  $('#staffBtn').textContent = state.staff ? '👤 Customer' : '🛠 Staff view';
+  $('#staffBtn').textContent = state.staff ? 'Customer view' : 'Staff view';
 }
 function setStaff(on) {
   state.staff = on; document.body.classList.toggle('staff', on); sessionStorage.setItem('fxStaff', on ? '1' : '0');
   try { if (on && Cloud.ready) localStorage.setItem('fxStaffCloud', '1'); else if (!on) localStorage.setItem('fxStaffCloud', '0'); } catch (e) {}
   syncTestMode();
   if (on) { $('#sheet').classList.add('hidden'); toast('Staff view on'); show(window.FixiWizard ? 's-wiz' : 's-staff'); }
-  else { toast('Customer view'); if ($('#s-staff').classList.contains('active')) { state.history = state.history.filter(h => h !== 's-staff'); show(state.history[state.history.length - 1] || 's-welcome', false); } else { const act = document.querySelector('.screen.active'); if (act && onEnter[act.id] && !['s-scan'].includes(act.id)) onEnter[act.id](); } }
+  else { toast('Customer view'); if ($('#s-staff').classList.contains('active')) { state.history = state.history.filter(h => h !== 's-staff'); show(state.history[state.history.length - 1] || 's-welcome', false); } else { const act = document.querySelector('.screen.active'); if (act && onEnter[act.id] && !['s-scan', 's-wiz'].includes(act.id)) onEnter[act.id](); } }
   renderBanner();
 }
 async function askPin() {
@@ -1910,6 +1910,7 @@ seedCRM();
 // v15: production workflow (orders board, prescription, validation + total-contact check, printers, reports) – production.js
 window.__fixiApp = { saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
 $('#prodBtn') && ($('#prodBtn').onclick = () => show('s-prod'));
+window.__fixiApp.askPin = askPin;
 import('./production.js').then(m => m.init(window.__fixiApp)).catch(e => console.warn('production module', e));
 // v5 cloud init: no keys in config.js -> offline mode (PIN + on-device CRM); v10: PIN only when the cloud is unreachable
 function showAuthNote(html, showBtn) {
