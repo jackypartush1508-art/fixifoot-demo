@@ -373,7 +373,7 @@ function frameInsole(vw, dir, zoom) {
   vw.obj.rotation.y = 0; vw.obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(ins); const deco = vw.obj.getObjectByName('f3dDecoShell'), dg = vw.obj.getObjectByName('f3dDeco');
   // frame the insole + the foot up to the ankle (the decorative lower leg may run out of the top of the view, as in the mockup)
-  if (deco && deco.visible && dg) { const db = new THREE.Box3().setFromObject(deco); db.max.y = Math.min(db.max.y, box.min.y + (dg.userData.len || 250) * 0.24); box.union(db); }
+  if (deco && deco.visible && dg) { const db = new THREE.Box3().setFromObject(deco); if (!S.explode) db.max.y = Math.min(db.max.y, box.min.y + (dg.userData.len || 250) * 0.24); box.union(db); }
   const fg = vw.obj.getObjectByName('f3dFootGrp'); if (S.explode && fg) box.max.y += fg.position.y;
   const sph = box.getBoundingSphere(new THREE.Sphere()), c = box.getCenter(new THREE.Vector3());
   const aspect = vw.camera.aspect || 1;
@@ -382,7 +382,7 @@ function frameInsole(vw, dir, zoom) {
   vw.camera.up.set(0, 1, 0);
   // v16.1: fit by projection so the foot + insole fill ~72% of the view width (and stay clear of the toolbar)
   let d = dist; const corners = []; for (let i = 0; i < 8; i++) corners.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
-  const fx = 0.74 * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.76 : 0.9) * (zoom ? 1 / zoom : 1);
+  const fx = 0.74 * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.62 : 0.9) * (zoom ? 1 / zoom : 1);
   for (let it = 0; it < 3; it++) { vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld(); vw.camera.updateProjectionMatrix?.();
     let ex = 0, ey = 0, cy = 0, y0 = Infinity, y1 = -Infinity; const v = new THREE.Vector3();
     for (const p of corners) { v.copy(p).project(vw.camera); ex = Math.max(ex, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -390,7 +390,7 @@ function frameInsole(vw, dir, zoom) {
   vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld();
   { // keep the insole above the toolbar: lowest projected corner at NDC y = -0.5
     let y0 = Infinity; const v = new THREE.Vector3(); for (const p of corners) { v.copy(p).project(vw.camera); y0 = Math.min(y0, v.y); }
-    const k = d * Math.tan(THREE.MathUtils.degToRad(vw.camera.fov / 2)); c.y -= ((S.explode ? -0.62 : -0.56) - y0) * k; vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); }
+    const k = d * Math.tan(THREE.MathUtils.degToRad(vw.camera.fov / 2)); c.y -= ((S.explode ? -0.3 : -0.56) - y0) * k; vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); }
   vw.controls.target.copy(c); vw.controls.update?.();
   return { c, dist: d };
 }
