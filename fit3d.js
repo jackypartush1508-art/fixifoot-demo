@@ -133,9 +133,13 @@ function runGap(foot, ins, classes, cover) {
 const GAPS = new WeakMap();
 function gapOf(src, prep) { if (src.kind === 'app' && !src.error && !src.preview) return Promise.resolve(null); let p = GAPS.get(src); if (!p) { p = runGap(prep.foot, prep.ins, prep.classes, prep.cover); GAPS.set(src, p); } return p; }
 // fit summary for a side without drawing (order save, Advanced both-feet views)
+// v16.1 phone carousel: cross-sections at heel / arch / midfoot / forefoot / toes (real gaps)
+export const SECTION_STOPS = [['Heel', 0.12], ['Arch', 0.38], ['Midfoot', 0.52], ['Forefoot', 0.72], ['Toes', 0.9]];
+function sectionsOf(g) { try { return SECTION_STOPS.map(([name, f]) => ({ name, f, sec: section(g.foot, g.G, f) })); } catch (e) { return null; } }
+export { drawSection };
 export async function fitSummary(A, side, customer, order) {
   const src = await engineFor(A, side, customer, order); const prep = prepare(A, side, src.kind === 'app' ? (src.preview = true, src) : src);
-  const g = await gapOf(src, prep); return g ? { side, kind: src.kind, m: g.m, grid: g.grid, src } : null;
+  const g = await gapOf(src, prep); return g ? { side, kind: src.kind, m: g.m, grid: g.grid, src, sections: sectionsOf(g) } : null;
 }
 export function sourceLabel(kind) { return kind === 'pair' ? 'Live fit from the Fixifoot engine' : kind === 'engine' ? 'Insole from the Fixifoot engine' : 'Preview (engine offline)'; }
 function bandGridXZ(foot, band, G) {
@@ -236,21 +240,84 @@ function draw(A, vw, side, src, prep, gap, opts) {
   if (vw.shadow) vw.shadow.visible = false;
   vw.home.set(0, 0, 0); vw.radius = fb.getBoundingSphere(new THREE.Sphere()).radius * 1.02; vw._f3side = side; vw._f3kind = src.kind; vw.medialX = prep.md.medialX; vw._f3box = fb;
   footGrp.position.y = S.explode ? 30 : 0;
-  if (!keep) { vw.autoSpin = false; angleView(vw, 'iso', prep.md.medialX, true); }
+  vw._f3frame = () => { if (vw.obj && !vw.el.classList.contains('interacted')) angleView(vw, vw._f3view || 'iso', vw.medialX ?? -1, false); };
+  if (!keep) { vw.autoSpin = false; vw._f3view = 'iso'; angleView(vw, 'iso', prep.md.medialX, true); } else vw._f3frame();
   // callouts at heel / arch / ball / toes from the real gap
   const labels = gap ? gap.m.callouts.map(c => ({ text: c.name.replace('Ball of foot', 'Ball') + ' ' + c.mm.toFixed(1) + ' mm', pos: new THREE.Vector3(c.pos[0], c.pos[1] - 1, c.pos[2]).sub(ctr), band: c.band })) : [];
   vw.setLabels(labels.map(({ text, pos }) => ({ text, pos })));
-  vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); L.el.dataset.raw = labels[i].text; });
+  vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); L.el.dataset.raw = labels[i].text; L.dx = 0; L.dy = 0; });
+  spreadLabels(vw);
   return { grid: !!grid };
 }
 // camera presets; animate = ease in from further away, then a gentle auto-rotate (unless reduced motion)
+// v16.1: keep the mm callouts from overlapping (Lateral / Medial Arch sit close together). Each label is moved up/down in
+// screen space, and a thin leader line joins it back to its point when it moved.
+function spreadLabels(vw) {
+  if (vw._f3spread) return; vw._f3spread = true;
+  let svg = vw.el.querySelector('.f3d-leaders'); if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'f3d-leaders'); vw.el.appendChild(svg); }
+  const tick = () => {
+    requestAnimationFrame(tick);
+    if (!vw.el.isConnected || vw.el.offsetParent === null || !vw.labels.length) return;
+    const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call'));
+    const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0; return { l, w, h, x, y, ox: l.dx || 0, oy: l.dy || 0 }; });
+    for (const b of box) { b.cx = b.x - b.ox; b.cy = b.y - b.oy; b.dx = 0; b.dy = 0; }
+    for (let it = 0; it < 12; it++) for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
+      const a = box[i], b = box[j], ax = a.cx + a.dx, ay = a.cy + a.dy, bx = b.cx + b.dx, by = b.cy + b.dy;
+      const ox = (a.w + b.w) / 2 + 6 - Math.abs(ax - bx), oy = (a.h + b.h) / 2 + 5 - Math.abs(ay - by);
+      if (ox <= 0 || oy <= 0) continue;
+      const s = ay <= by ? -1 : 1; a.dy += s * oy / 2; b.dy -= s * oy / 2;
+    }
+    let lines = '';
+    for (const b of box) {
+      b.dy = Math.max(8 + b.h / 2 - b.cy, Math.min(Hh - 8 - b.h / 2 - b.cy, b.dy));
+      b.l.dx = b.dx; b.l.dy = b.dy;
+      if (b.dx || b.dy) b.l.el.style.transform = 'translate(-50%,-50%) translate(' + (b.cx + b.dx).toFixed(1) + 'px,' + (b.cy + b.dy).toFixed(1) + 'px)';
+      b.l.el.classList.toggle('moved', Math.abs(b.dy) > 4 || Math.abs(b.dx) > 4);
+      if (Math.abs(b.dy) > 4 || Math.abs(b.dx) > 4) { const ex = b.cx + b.dx, ey = b.cy + b.dy + (b.dy < 0 ? b.h / 2 : -b.h / 2); lines += '<line x1="' + ex.toFixed(1) + '" y1="' + ey.toFixed(1) + '" x2="' + b.cx.toFixed(1) + '" y2="' + b.cy.toFixed(1) + '"/>'; }
+    }
+    if (svg.innerHTML !== lines) svg.innerHTML = lines;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Hh);
+  };
+  requestAnimationFrame(tick);
+}
+// v16.1 framing: fit the insole + ring to the view by projecting their box corners (works for any canvas size / aspect), centred,
+// leaving room at the bottom for the toolbar. Re-run on resize while the user has not moved the view.
+const _fv = new THREE.Vector3();
+function projectedBox(vw) {
+  const box = vw._f3box; if (!box) return null; vw.obj.updateMatrixWorld(true); vw.camera.updateMatrixWorld(true);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), R = Math.max(size.x, size.z) * 0.62;
+  const pts = [];
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push([x, y, z]);
+  for (let a = 0; a < 16; a++) pts.push([c.x + Math.cos(a / 16 * Math.PI * 2) * R, box.min.y - 0.6, c.z + Math.sin(a / 16 * Math.PI * 2) * R]);
+  for (const p of pts) { _fv.set(p[0], p[1], p[2]).applyMatrix4(vw.obj.children[0]?.matrixWorld || vw.obj.matrixWorld).project(vw.camera); const sx = _fv.x * 0.5 + 0.5, sy = -_fv.y * 0.5 + 0.5; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+  return { x0, x1, y0, y1 };
+}
+function frameToView(vw, aim, dir, dist) {
+  const W = vw.el.clientWidth || 600, Hh = vw.el.clientHeight || 400, phone = W < 520;
+  const top = phone ? 0.1 : 0.06, bottom = 1 - (phone ? 0.16 : 0.17), availH = bottom - top, availW = 0.9, cy = (top + bottom) / 2;
+  const right = new THREE.Vector3(), up = new THREE.Vector3();
+  for (let it = 0; it < 6; it++) {
+    vw.controls.target.copy(aim); vw.camera.position.copy(aim).addScaledVector(dir, dist); vw.camera.lookAt(aim); vw.camera.updateMatrixWorld(true);
+    const b = projectedBox(vw); if (!b) break;
+    const k = Math.max((b.x1 - b.x0) / availW, (b.y1 - b.y0) / availH); if (!isFinite(k) || k <= 0) break;
+    const dx = (b.x0 + b.x1) / 2 - 0.5, dy = (b.y0 + b.y1) / 2 - cy;
+    // world size of one screen fraction at the aim depth
+    const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(vw.camera.fov / 2)), visW = visH * vw.camera.aspect;
+    right.setFromMatrixColumn(vw.camera.matrixWorld, 0); up.setFromMatrixColumn(vw.camera.matrixWorld, 1);
+    aim.addScaledVector(right, dx * visW).addScaledVector(up, -dy * visH);
+    dist *= k;
+    if (Math.abs(k - 1) < 0.01 && Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) break;
+  }
+  vw.controls.target.copy(aim); vw.camera.position.copy(aim).addScaledVector(dir, dist); vw.camera.lookAt(aim);
+}
 function angleView(vw, name, medialX = -1, intro = false) {
-  if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0;
+  if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0; if (name) vw._f3view = name;
   const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
-  const fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * 0.8 * S.zoom;
-  const aim = vw.home.clone(); aim.y -= vw.radius * 0.18; // frame the insole a little above centre (the toolbar sits at the bottom)
-  vw.controls.target.copy(aim); vw.camera.up.set(0, 1, 0);
+  let fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * S.zoom;
+  const aim = vw.home.clone();
+  vw.camera.up.set(0, 1, 0); vw.el.style.position ||= 'relative';
+  if (vw._f3box && name !== 'top' && name !== 'sole') { frameToView(vw, aim, dir, fit); fit = vw.camera.position.distanceTo(aim); } else { vw.controls.target.copy(aim); }
   const p1 = aim.clone().addScaledVector(dir, fit);
   if (intro && !RM) { const p0 = aim.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(aim);
     vw.tween = { t0: performance.now(), p0, p1, u0: new THREE.Vector3(0, 1, 0), u1: new THREE.Vector3(0, 1, 0), r0: 0 };
@@ -291,6 +358,7 @@ export function mountFit3D(host, opts) {
   let vw = S.viewers.get(viewEl);
   if (!vw) { vw = new A.Viewer(viewEl, { free: true }); S.viewers.set(viewEl, vw); if (vw.shadow) vw.shadow.visible = false; vw.renderer.setClearColor(0x000000, 0); }
   vw.resize();
+  if (!vw._f3ro && typeof ResizeObserver !== 'undefined') { let t = 0, lw = viewEl.clientWidth, lh = viewEl.clientHeight; vw._f3ro = new ResizeObserver(() => { if (Math.abs(viewEl.clientWidth - lw) < 2 && Math.abs(viewEl.clientHeight - lh) < 2) return; lw = viewEl.clientWidth; lh = viewEl.clientHeight; clearTimeout(t); t = setTimeout(() => vw._f3frame?.(), 120); }); vw._f3ro.observe(viewEl); }
   const op = q('[data-opacity]'); if (op) op.oninput = () => { S.opacity = +op.value / 100; const ov = q('[data-opv]'); if (ov) ov.textContent = op.value + '%'; setOpacity(vw); };
   qa('[data-f3act]').forEach(b => b.onclick = () => { const a = b.dataset.f3act; if (a === 'spin') { S.spin = !vw.autoSpin; vw.autoSpin = S.spin; b.classList.toggle('on', S.spin); }
     else if (a === 'reset') { S.zoom = 1; angleView(vw, 'iso', vw.medialX ?? -1, false); }
@@ -318,7 +386,7 @@ export function mountFit3D(host, opts) {
         if (mmEl) { mmEl.textContent = sec.mm == null ? '–' : sec.mm.toFixed(1) + ' mm'; mmEl.className = 'b' + sec.band; }
         const pl = vw.obj?.getObjectByName('f3dSection'); if (pl) { pl.position.set(vw._f3c.x, vw._f3c.y, sec.z); pl.visible = show; } };
       sl.oninput = () => upd(true); sl.onchange = () => setTimeout(() => upd(false), 1600); upd(false); }
-    try { opts.onFit?.(side, gap ? { m: gap.m, grid: gap.grid, kind: src.kind } : { kind: src.kind, m: null }); } catch (e) { console.warn(e); }
+    try { opts.onFit?.(side, gap ? { m: gap.m, grid: gap.grid, kind: src.kind, sections: sectionsOf(gap) } : { kind: src.kind, m: null }); } catch (e) { console.warn(e); }
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook

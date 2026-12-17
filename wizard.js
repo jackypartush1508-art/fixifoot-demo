@@ -4,7 +4,7 @@
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
 import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
-import { mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
+import { drawSection, mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
 import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
 import { openReport, refreshReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
 
@@ -223,7 +223,7 @@ function step3() {
     '</aside>' +
     '<div class="db">' +
       card('dLayers', 'Exploded View', layersHtml()) +
-      card('dSec', 'Cross Section <small>Dynamic</small>', '<div class="d-secmm"><b data-sec-mm>–</b><small>average gap here</small></div><canvas data-sec-canvas width="560" height="170"></canvas><div class="d-secrow"><span>Section</span><input type="range" min="2" max="98" value="52" data-section aria-label="Section position"><b id="dSecPct">52%</b></div>') +
+      card('dSec', 'Cross Section <small>Dynamic</small>', '<div class="d-secmm"><b data-sec-mm>–</b><small>average gap here</small></div><canvas data-sec-canvas width="560" height="170"></canvas><div class="d-secrow"><span>Section</span><input type="range" min="2" max="98" value="52" data-section aria-label="Section position"><b id="dSecPct">52%</b></div><div class="d-carousel" id="dCarousel"><button class="d-car-btn" data-car="-1" aria-label="Previous section">‹</button><div class="d-car-mid"><canvas id="dCarCv" width="560" height="220"></canvas><div class="d-car-mm"><b id="dCarName">Arch</b><span id="dCarMm">–</span></div><div class="d-car-dots" id="dCarDots"></div></div><button class="d-car-btn" data-car="1" aria-label="Next section">›</button></div>') +
       card('dSurf', 'Contact Surface <small>3D</small>', '<div id="dSurfBody"></div>') +
       card('dSupport', 'Support Analysis', '<div id="dSupportBody"></div>') +
       card('dLoad', 'Load Simulation', '<div id="dLoadBody"></div>') +
@@ -279,6 +279,26 @@ function drawGrid(cv, grid, valOf) {
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 function plantarCol(grid) { return k => { const c = grid.codes[k]; return c === '.' ? null : hexRgb(BANDS[+c].color); }; }
+// v16.1 phone cross-section carousel (ref2): heel · arch · midfoot · forefoot · toes, each with its average gap in mm
+function carouselHtml(sd) {
+  const S = W.fit[sd]?.sections; if (!S?.length) return false;
+  W.car = Math.min(S.length - 1, W.car ?? 1); const c = S[W.car];
+  const cv = $('#dCarCv'); if (cv) drawSection(cv, c.sec);
+  const nm = $('#dCarName'); if (nm) nm.textContent = c.name + ' · ' + Math.round(c.f * 100) + '%';
+  const mm = $('#dCarMm'); if (mm) { mm.textContent = c.sec.mm == null ? '–' : c.sec.mm.toFixed(1) + ' mm'; mm.className = 'b' + c.sec.band; }
+  const dt = $('#dCarDots'); if (dt) dt.innerHTML = S.map((s, i) => '<button class="' + (i === W.car ? 'on' : '') + '" data-cardot="' + i + '" aria-label="' + s.name + '"><i></i><small>' + s.name + '</small><em>' + (s.sec.mm == null ? '–' : s.sec.mm.toFixed(1)) + '</em></button>').join('');
+  $$('[data-cardot]').forEach(b => b.onclick = () => { W.car = +b.dataset.cardot; carouselHtml(sd); });
+  return true;
+}
+// v16.1 ref3: 3D surface deviation ±1.5 mm – the real signed foot-to-insole gap per sole cell on a diverging scale
+function drawDeviation(cv, grid) {
+  const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); if (!grid) return;
+  const s = Math.min(cv.width / grid.nx, cv.height / grid.nz), ox = (cv.width - grid.nx * s) / 2, oy = (cv.height - grid.nz * s) / 2;
+  for (let j = 0; j < grid.nz; j++) for (let i = 0; i < grid.nx; i++) { const k = j * grid.nx + i, c = grid.codes[k]; if (c === '.') continue; const g = grid.gaps[k];
+    x.fillStyle = g == null ? '#7d8794' : devColor(g); x.fillRect(ox + i * s, oy + (grid.nz - 1 - j) * s, s + 0.5, s + 0.5); }
+}
+const DEV_STOPS = [[-1.5, [79, 130, 196]], [-0.5, [120, 176, 214]], [0, [120, 196, 160]], [0.5, [222, 196, 110]], [1.5, [204, 96, 104]]];
+function devColor(g) { const v = Math.max(-1.5, Math.min(1.5, g)); let a = DEV_STOPS[0], b = DEV_STOPS[DEV_STOPS.length - 1]; for (let i = 0; i < DEV_STOPS.length - 1; i++) if (v >= DEV_STOPS[i][0] && v <= DEV_STOPS[i + 1][0]) { a = DEV_STOPS[i]; b = DEV_STOPS[i + 1]; break; } const t = b[0] === a[0] ? 0 : (v - a[0]) / (b[0] - a[0]); return 'rgb(' + a[1].map((c, i) => Math.round(c + (b[1][i] - c) * t)).join(',') + ')'; }
 function fillDash(animate) {
   const sd = curSide(), m = W.fit[sd]?.m, sides = SIDES.filter(x => A.state.feet[x]), kg = weightKg();
   const mc = $('#fsMatch'); if (mc) { mc.innerHTML = matchHtml(sd); if (animate && m) { mc.classList.remove('fs-pop'); void mc.offsetWidth; mc.classList.add('fs-pop'); countUp(mc); } }
@@ -294,9 +314,10 @@ function fillDash(animate) {
     const ak = $('#dAddKg'); if (ak) ak.onclick = () => go(3);
   }
   // contact surface
-  const sb = $('#dSurfBody'); if (sb) sb.innerHTML = m ? '<canvas id="dSurfCv" width="200" height="110"></canvas><div class="d-kv"><span>Contact points</span><b data-count="' + m.touchPts + '">' + m.touchPts.toLocaleString('en-PH') + '</b></div><div class="d-kv"><span>Coverage</span><b data-count="' + m.contact + '" data-suffix="%">' + pct1(m.contact) + '</b></div><div class="d-kv"><span>Contact area</span><b>' + m.contactCm2 + ' cm²</b></div>' : '<p class="muted">Measuring…</p>';
+  const sb = $('#dSurfBody'); if (sb) sb.innerHTML = m ? '<div class="d-surf2"><div><canvas id="dSurfCv" width="200" height="110"></canvas></div><div class="d-dev"><canvas id="dDevCv" width="80" height="170"></canvas><div class="d-devscale"><span>+1.5</span><i></i><span>0</span><i></i><span>−1.5</span></div></div></div><p class="d-note d-devcap">Surface deviation ±1.5 mm</p>' + '<canvas id="dSurfCv" width="200" height="110"></canvas><div class="d-kv"><span>Contact points</span><b data-count="' + m.touchPts + '">' + m.touchPts.toLocaleString('en-PH') + '</b></div><div class="d-kv"><span>Coverage</span><b data-count="' + m.contact + '" data-suffix="%">' + pct1(m.contact) + '</b></div><div class="d-kv"><span>Contact area</span><b>' + m.contactCm2 + ' cm²</b></div>' : '<p class="muted">Measuring…</p>';
   const scv = $('#dSurfCv'); if (scv && W.fit[sd]?.grid) { const g = W.fit[sd].grid, x = scv.getContext('2d'); x.clearRect(0, 0, scv.width, scv.height); const s = Math.min(scv.width / g.nz, scv.height / g.nx), ox = (scv.width - g.nz * s) / 2, oy = (scv.height - g.nx * s) / 2;
     for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) { const c = g.codes[j * g.nx + i]; if (c === '.') continue; x.fillStyle = c === '0' ? '#1fe08f' : 'rgba(95,208,255,.25)'; x.beginPath(); x.arc(ox + j * s + s / 2, oy + i * s + s / 2, c === '0' ? s * 0.32 : s * 0.18, 0, 7); x.fill(); } }
+  const dcv = $('#dDevCv'); if (dcv) drawDeviation(dcv, W.fit[sd]?.grid);
   // support analysis – heel, arch, midfoot, forefoot, toes
   const sp = $('#dSupportBody'); if (sp) sp.innerHTML = m ? '<div class="d-sup">' + m.zones.map(z => '<div class="d-supc b' + z.band + '"><span class="d-arrow" style="--h:' + Math.max(12, z.okPct) + '%"></span><b data-count="' + z.okPct + '" data-suffix="%">' + z.okPct + '%</b><small>' + esc(z.name) + '</small><em>' + z.mm.toFixed(1) + ' mm</em></div>').join('') + '</div><p class="d-note">Share of each area touching within 1 mm · average gap.</p>' : '<p class="muted">Measuring…</p>';
   // load simulation – selected foot
@@ -304,20 +325,23 @@ function fillDash(animate) {
     '<div class="d-load"><canvas id="dLoadCv" width="90" height="200"></canvas><div><div class="d-kv"><span>Heel</span><b>' + sim.heelPct + '%</b></div><div class="d-kv"><span>Forefoot</span><b>' + sim.forePct + '%</b></div><div class="d-kv"><span>Average</span><b>' + sim.mean + ' kPa</b></div><div class="d-kv"><span>Peak</span><b>' + sim.peak + ' kPa</b></div></div></div><div class="d-scale"><span>Low</span><i class="d-grad heat"></i><span>High stress</span></div><p class="d-note">Simulated · ' + sideName(sd) + ' foot · ' + kg + ' kg</p>';
   const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
   const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = verdictOf(m.fitMatch); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
+  carouselHtml(sd);
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
 }
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
 function prefetchOthers(sd) {
-  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
+  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
 function bind3() {
   const host = $('#wzF3d');
+  prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; },
     onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
     onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
     customer: studioCust(), order: studioOrder() });
   W.side = curSide(); fillDash(true);
+  $$('[data-car]').forEach(b => b.onclick = () => { const n = W.fit[curSide()]?.sections?.length || 5; W.car = ((W.car ?? 1) + +b.dataset.car + n) % n; carouselHtml(curSide()); });
   const sl = $('[data-section]'); if (sl) sl.addEventListener('input', () => { $('#dSecPct').textContent = sl.value + '%'; });
   $$('[data-layer]').forEach(c => c.onchange = () => setLayer(c.dataset.layer, c.checked));
   const eb = $('[data-explode-btn]'); if (eb) eb.onclick = () => { setExplode(!isExploded()); eb.textContent = isExploded() ? 'Collapse layers' : 'Explode layers'; };
