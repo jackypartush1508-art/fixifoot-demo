@@ -148,6 +148,7 @@ function show(id, push = true) {
   const step = SCREENS.indexOf(id);
   $('#stepsFill').style.width = (step < 0 ? 100 : step / (SCREENS.length - 1) * 100) + '%';
   $('#backBtn').classList.toggle('hide', id === 's-welcome'); document.body.classList.toggle('on-staff', ['s-staff', 's-align', 's-fit', 's-crm', 's-prod', 's-wiz'].includes(id)); updateCrmSplit(); document.body.classList.toggle('on-welcome', id === 's-welcome'); renderBanner();
+  { const lg = document.querySelector('#topbar .brand-logo'); if (lg) { const want = id === 's-prod' ? 'assets/logo-light.png' : 'assets/logo.png'; if (!lg.getAttribute('src').endsWith(want)) lg.setAttribute('src', want); } } // v16.3: light logo on the dark Orders/Production screen
   window.scrollTo(0, 0);
   onEnter[id]?.(); syncTestMode();
 }
