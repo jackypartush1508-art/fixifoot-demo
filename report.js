@@ -54,8 +54,58 @@ function draw() {
   bind(el);
 }
 function bind(el) {
-  el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => (b.dataset.rp === 'pdf' ? window.print() : close()));
+  el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => (b.dataset.rp === 'pdf' ? savePdf(b) : close()));
   el.querySelectorAll('[data-rpside]').forEach(b => b.onclick = () => switchSide(b.dataset.rpside));
 }
 export const reportOpen = () => !!document.getElementById('fxReport');
 export function refreshReport() { if (reportOpen()) draw(); }
+
+// v16.2: "Save as PDF" builds a one-page A4 landscape PDF in the browser (html2canvas + jsPDF, both vendored) and downloads it.
+// The report is cloned off-screen at a fixed landscape size with the light print style. window.print() stays as the fallback.
+let libP = null;
+function loadLib(src, ready) {
+  if (ready()) return Promise.resolve();
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => ready() ? res() : rej(new Error(src)); s.onerror = () => rej(new Error(src)); document.head.appendChild(s); });
+}
+function loadLibs() { return libP ||= Promise.all([loadLib('vendor/html2canvas.min.js', () => !!window.html2canvas), loadLib('vendor/jspdf.umd.min.js', () => !!window.jspdf?.jsPDF)]).catch(e => { libP = null; throw e; }); }
+// put a 3D snapshot on a light background: near-black pixels become light grey-blue
+function lighten(img) {
+  return new Promise(res => {
+    const go = () => { try {
+      const w = img.naturalWidth, h = img.naturalHeight; if (!w) return res();
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, w, h), p = d.data;
+      for (let i = 0; i < p.length; i += 4) { const L = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+        if (L < 34) { const t = L / 34; p[i] = 236 + t * 8; p[i + 1] = 241 + t * 6; p[i + 2] = 247 + t * 4; }
+        else { p[i] = Math.min(255, p[i] * 1.12 + 10); p[i + 1] = Math.min(255, p[i + 1] * 1.12 + 10); p[i + 2] = Math.min(255, p[i + 2] * 1.12 + 10); } }
+      g.putImageData(d, 0, 0); res(c.toDataURL('image/jpeg', 0.9));
+    } catch (e) { res(); } };
+    if (img.complete) go(); else { img.onload = go; img.onerror = () => res(); }
+  });
+}
+async function savePdf(btn) {
+  const src = document.querySelector('#fxReport .rp'); if (!src) return window.print();
+  const old = btn.innerHTML; btn.disabled = true; btn.textContent = T('Preparing PDF…');
+  let host = null;
+  try {
+    await loadLibs();
+    const W = 1400, H = 990;
+    host = document.createElement('div'); host.id = 'fxReportPdfHost';
+    host.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + W + 'px;height:' + H + 'px;background:#fff;overflow:hidden;z-index:-1;';
+    const wrap = document.createElement('div'); wrap.id = 'fxReportPdf'; wrap.className = 'rp-pdf';
+    const clone = src.cloneNode(true);
+    const sc = src.querySelectorAll('canvas'), dc = clone.querySelectorAll('canvas');
+    dc.forEach((c, i) => { const im = document.createElement('img'); im.src = sc[i].toDataURL('image/png'); im.className = c.className; im.alt = ''; c.replaceWith(im); });
+    clone.querySelectorAll('.no-print').forEach(e => e.remove());
+    wrap.appendChild(clone); host.appendChild(wrap); document.body.appendChild(host);
+    await Promise.all([...clone.querySelectorAll('.rp-vgrid img, .rp-iso')].map(async im => { const u = await lighten(im); if (u) im.src = u; }));
+    await Promise.all([...clone.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
+    const ch = clone.scrollHeight; if (ch > H) { const k = H / ch; clone.style.transformOrigin = 'top left'; clone.style.transform = 'scale(' + k + ')'; clone.style.width = (W / k) + 'px'; }
+    const cv = await window.html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2, width: W, height: H, windowWidth: W, windowHeight: H, logging: false });
+    const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    pdf.addImage(cv.toDataURL('image/jpeg', 0.93), 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
+    const nm = (ctx?.cust?.()?.name || 'customer').replace(/[^\w\-]+/g, '_');
+    pdf.save('Fixifoot-fit-report-' + nm + '-' + side + '.pdf');
+  } catch (e) { console.warn('PDF download failed, using print', e); window.print(); }
+  finally { host?.remove(); btn.disabled = false; btn.innerHTML = old; }
+}

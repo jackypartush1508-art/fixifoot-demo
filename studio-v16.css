@@ -282,3 +282,17 @@ body:not(.staff) .st-brand { cursor: default; user-select: none; -webkit-user-se
   /* QA item 13: the sticky Approve bar covered the summary rows; let it sit in the flow on phone */
   #s-wiz .fs-cta { position: static; }
 }
+
+/* ===== v16.2 report PDF (light, one landscape page) ===== */
+#fxReportPdfHost #fxReportPdf { width: 1400px; height: 990px; background: #fff; color: #10213a; font-family: Inter, 'Segoe UI', Arial, sans-serif; overflow: hidden; }
+.rp-pdf .rp { max-width: none; width: 1400px; min-height: 990px; box-sizing: border-box; padding: 18px 22px; gap: 12px; grid-template-columns: 280px minmax(0, 1fr) 330px; grid-template-rows: auto 1fr 1fr auto auto; grid-template-areas: 'head head head' 'map hero sum' 'views hero reg' 'meas tiles recs' 'foot foot foot'; }
+.rp-pdf .rp-c, .rp-pdf .rp-chip { background: #fff; border-color: #d5dee9; color: #10213a; }
+.rp-pdf .rp-c h3, .rp-pdf .rp-title h1, .rp-pdf .rp-brand b, .rp-pdf .rp-rows b, .rp-pdf .rp-tile b, .rp-pdf .rp-kv b, .rp-pdf .rp-chip b, .rp-pdf .rp-gauge b, .rp-pdf .rp-regc b, .rp-pdf .rp-legend b { color: #10213a !important; }
+.rp-pdf .rp-brand small { color: #1f7fb4; }
+.rp-pdf .rp-title p, .rp-pdf .rp-chip small, .rp-pdf .rp-tile > small, .rp-pdf .rp-tile b small, .rp-pdf .rp-soles figcaption, .rp-pdf .rp-vgrid figcaption, .rp-pdf .rp-foot, .rp-pdf .rp-c h3 small { color: #50637b; }
+.rp-pdf .rp-rows span, .rp-pdf .rp-kv span, .rp-pdf .rp-regc small, .rp-pdf .rp-recs p { color: #33475f; }
+.rp-pdf .rp-hero { min-height: 440px; background: #eef3f9; border-color: #d5dee9; }
+.rp-pdf .rp-vgrid figure { background: #eef3f9; border-color: #d5dee9; }
+.rp-pdf .rp-print-side { display: block; position: absolute; top: 8px; left: 10px; z-index: 3; font-weight: 700; color: #10213a; }
+.rp-pdf .rp-call { background: rgba(255,255,255,.94); }
+.rp-pdf .rp-title { order: 0; }
