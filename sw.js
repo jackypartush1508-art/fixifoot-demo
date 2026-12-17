@@ -1,7 +1,7 @@
 // Fixifoot demo – network-first service worker (offline fallback to last cached copy)
 // v15.5: HTML/JS/CSS/manifest always revalidated from the network (cache: 'no-store'), old caches deleted on activate,
 // skipWaiting + clients.claim so a new version takes over at once.
-const VERSION = '16.2';
+const VERSION = '16.3';
 const CACHE = 'fixifoot-demo-v' + VERSION.replace('.', '-');
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
