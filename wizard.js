@@ -193,7 +193,7 @@ function matchHtml(sd) {
   const v = verdictOf(m.fitMatch), C = 2 * Math.PI * 52;
   const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + val + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (ok ? 'ok' : 'warn') + '">' + (ok ? '✓' : '!') + '</i></div>';
   return '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b><small>Fit match</small></div></div>' +
-    '<div class="fs-rows"><p class="fs-verdict fs-' + v.cls + '">' + (v.cls === 'good' ? '✓ ' : '⚠ ') + v.text + '</p>' +
+    '<div class="fs-rows"><p class="fs-verdict fs-' + v.cls + '">' + (v.cls === 'good' ? '✓ ' : '⚠ ') + v.text + '</p>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
     row('Perfect contact', m.contact, m.contact >= 70, 'within 0.5 mm') + row('Support coverage', m.support, m.support >= 85, 'heel, arch, ball') + row('Needs a check', m.bands[3], m.bands[3] <= 10, 'over 1.5 mm') + '</div></div>';
 }
 function recsHtml(sd) { const m = W.fit[sd]?.m; if (!m) return '<p class="muted">Recommendations appear when the fit is measured.</p>';
@@ -237,7 +237,9 @@ function bind3() {
   const host = $('#wzF3d');
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; refreshFit(sd, false); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; },
-    onFit: (sd, d) => { const first = !W.fit[sd]?.m || W.fit[sd]?.shown !== true; W.fit[sd] = { ...d, shown: true }; refreshFit(sd, first); },
+    onFit: (sd, d) => { const first = !W.fit[sd]?.m || W.fit[sd]?.shown !== true; W.fit[sd] = { ...d, shown: true }; refreshFit(sd, first);
+      // measure the other foot in the background so its button shows its fit % too
+      for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) refreshFit(o, false); } }).catch(() => {}); },
     customer: studioCust(), order: studioOrder() });
   W.side = curSide(); setExplode(W.tab === 'adv' && W.advSec === 'layers' && !!W.explode);
   if (W.fit[W.side]?.m) countUp($('#fsMatch') || host);

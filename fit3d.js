@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { side: null, opacity: 0.6, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { side: null, opacity: 0.45, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
