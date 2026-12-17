@@ -401,3 +401,4 @@ body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { co
 @media (max-width: 600px) and (prefers-reduced-motion: reduce) { .d-accbody, .d-accbtn i { transition: none; } }
 @media (max-width: 600px) { body.fx-dash .dash > * { min-width: 0; max-width: 100%; } body.fx-dash .dash .dn { overflow-x: auto; } body.fx-dash .dash .d-acc { min-width: 0; } }
 @media (max-width: 600px) { body.fx-dash .dash { gap: 6px; } body.fx-dash .df { gap: 6px; } .d-accbtn { min-height: 44px; padding: 8px 14px; } }
+@media (max-width: 600px) { .d-acc .d-accin > h4 { display: none; } }
