@@ -333,7 +333,7 @@ function fillDash(animate) {
   const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
   const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = verdictOf(m.fitMatch); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
   carouselHtml(sd);
-  const ex = $('#dExpImg'); if (ex && m && W.fit[sd]?.shown) { try { const u = snapExploded(); if (u) ex.innerHTML = '<img alt="Exploded view: foot scan, contact layer, custom insole" src="' + u + '"><span class="xl l1">Foot Scan</span><span class="xl l2">Contact Layer</span><span class="xl l3">Custom Insole</span>'; } catch (e) { console.warn(e); } }
+  const ex = $('#dExpImg'); if (ex && m && W.fit[sd]?.shown) scheduleExplodedThumb(sd); // v16.4: offscreen exploded snapshot deferred until after the fit screen is painted
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
   phoneFit(false);
 }
@@ -377,7 +377,25 @@ function phoneFit(reset) {
 }
 
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
+// v16.4: the engine computes one foot at a time and the tunnel holds the first response until the second request finishes,
+// so the other foot is requested only after the displayed foot's engine result has arrived (right foot visible ~13 s sooner).
+let othersWait = null;
+// v16.4: render the exploded-view thumbnail when the browser is idle, after the main 3D fit is on screen
+let expThumbPending = false;
+function scheduleExplodedThumb(sd) {
+  if (expThumbPending) return; expThumbPending = true;
+  const run = () => { expThumbPending = false; const ex = $('#dExpImg'); if (!ex || !ex.isConnected || sd !== curSide() || !W.fit[sd]?.m) return;
+    try { const u = snapExploded(); if (u) ex.innerHTML = '<img alt="Exploded view: foot scan, contact layer, custom insole" src="' + u + '"><span class="xl l1">Foot Scan</span><span class="xl l2">Contact Layer</span><span class="xl l3">Custom Insole</span>'; } catch (e) { console.warn(e); } };
+  const later = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 1200 }) : setTimeout(run, 60));
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
+}
 function prefetchOthers(sd) {
+  if (othersWait === sd && !W.fit[sd]?.m) return;
+  if (!W.fit[sd]?.m && !othersWait) {
+    othersWait = sd;
+    engineFor(A, sd, studioCust(), studioOrder(), {}).catch(() => null).then(() => { othersWait = null; if (W.step === 4) prefetchOthers(sd); });
+    return;
+  }
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
 function bind3() {
