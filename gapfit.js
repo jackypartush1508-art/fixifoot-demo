@@ -4,10 +4,10 @@
 // gap = distance from every foot-scan vertex to the nearest point of the insole surface (spatial-hash of insole triangles),
 // negative when the foot point is below the insole top (pressing in). Engine classes (2 planned support, 5 pressing) refine the colour.
 export const BANDS = [
-  { key: 'perfect', label: 'Perfect contact', range: '0–0.5 mm', color: '#1fe08f', pdf: [31, 190, 120] },
-  { key: 'close', label: 'Close fit', range: '0.5–1.0 mm', color: '#3aa0ff', pdf: [40, 140, 230] },
-  { key: 'small', label: 'Small gap', range: '1.0–1.5 mm', color: '#ffd23f', pdf: [235, 185, 20] },
-  { key: 'check', label: 'Needs a check', range: 'over 1.5 mm', color: '#ff4d5e', pdf: [225, 60, 75] }];
+  { key: 'perfect', label: 'Perfect contact', range: '0–0.5 mm', color: '#3fbf86', pdf: [46, 165, 112] },
+  { key: 'close', label: 'Close fit', range: '0.5–1.0 mm', color: '#4f9ad9', pdf: [62, 135, 205] },
+  { key: 'small', label: 'Small gap', range: '1.0–1.5 mm', color: '#dcb54a', pdf: [214, 172, 52] },
+  { key: 'check', label: 'Needs a check', range: 'over 1.5 mm', color: '#d65f69', pdf: [205, 80, 92] }];
 export const bandOfGap = d => { const a = Math.abs(d); return a <= 0.5 ? 0 : a <= 1.0 ? 1 : a <= 1.5 ? 2 : 3; };
 // band per foot vertex: class 2 (planned support) -> perfect contact, class 5 (pressing beyond plan) -> needs a check
 export function bandOf(d, cls) { if (cls === 5) return 3; if (cls === 2) return 0; if (!isFinite(d)) return -1; return d < 0 ? 0 : bandOfGap(d); } // below the insole top but not "pressing beyond plan" = the planned soft-tissue squeeze -> contact
@@ -106,15 +106,22 @@ export function medialSign(foot, G) {
   for (let i = 0; i < G.inside.length; i++) { if (!G.inside[i]) continue; const f = (G.zmax - foot[3 * i + 2]) / L; if (f < 0.3 || f > 0.6) continue; const x = foot[3 * i], y = foot[3 * i + 1]; if (x < cx) { yl += y; nl++; } else { yr += y; nr++; } }
   return { sign: (nr ? yr / nr : 0) > (nl ? yl / nl : 0) ? 1 : -1, cx }; // +1 = medial is +x
 }
+// key measurements straight from the plantar scan (mm): length, forefoot / midfoot / heel width, medial arch height
+export function measure(foot, G, med) {
+  const L = Math.max(1, G.zmax - G.zmin), band = (a, b) => { let x0 = Infinity, x1 = -Infinity; for (let i = 0; i < G.inside.length; i++) { const f = (G.zmax - foot[3 * i + 2]) / L; if (f < a || f > b) continue; const x = foot[3 * i]; if (x < x0) x0 = x; if (x > x1) x1 = x; } return isFinite(x1 - x0) ? Math.round((x1 - x0) * 10) / 10 : null; };
+  let y0 = Infinity, ya = -Infinity; for (let i = 0; i < G.inside.length; i++) { const y = foot[3 * i + 1]; if (y < y0) y0 = y; }
+  for (let i = 0; i < G.inside.length; i++) { const f = (G.zmax - foot[3 * i + 2]) / L; if (f < 0.3 || f > 0.6) continue; if (Math.sign((foot[3 * i] - med.cx) * med.sign) !== 1) continue; const y = foot[3 * i + 1]; if (y > ya) ya = y; }
+  return { length: Math.round(L * 10) / 10, forefoot: band(0.66, 0.76), midfoot: band(0.42, 0.52), heel: band(0.08, 0.18), arch: isFinite(ya - y0) ? Math.round((ya - y0) * 10) / 10 : null };
+}
 // support zones along the foot (fraction of length from the heel) and the four callout spots of the 3D view
 export const SUPPORT_ZONES = [['heel', 'Heel', 0, 0.2], ['arch', 'Arch', 0.2, 0.42], ['midfoot', 'Midfoot', 0.42, 0.6], ['forefoot', 'Forefoot', 0.6, 0.82], ['toes', 'Toes', 0.82, 1.01]];
-export const CALL_ZONES = [['heel', 'Heel', 0, 0.2, 0], ['latArch', 'Lateral Arch', 0.3, 0.6, -1], ['met', 'Metatarsal', 0.62, 0.8, 0], ['toes', 'Toes', 0.84, 1.01, 0]];
+export const CALL_ZONES = [['heel', 'Heel', 0, 0.2, 0], ['latArch', 'Lateral Arch', 0.3, 0.6, -1], ['medArch', 'Medial Arch', 0.3, 0.6, 1], ['met', 'Metatarsal', 0.62, 0.8, 0], ['toes', 'Toes', 0.84, 1.01, 0]];
 // area-weighted metrics + callouts + recommendations from a computeGap result
 export function fitMetrics(foot, G, classes = null) {
   const nC = foot.length / 3, L = Math.max(1, G.zmax - G.zmin), bandA = [0, 0, 0, 0], med = medialSign(foot, G);
   const mk = () => ({ a: 0, ok1: 0, red: 0, gs: 0, gn: 0, sx: 0, sy: 0, sz: 0 });
   const zone = Object.fromEntries(SUPPORT_ZONES.map(z => [z[0], mk()])), call = Object.fromEntries(CALL_ZONES.map(z => [z[0], mk()]));
-  let tot = 0, planned = 0, press = 0, touchPts = 0;
+  let tot = 0, planned = 0, press = 0, touchPts = 0; const gl = [];
   for (let i = 0; i < nC; i++) if (G.inside[i] && G.band[i] === 0) touchPts++;
   const add = (zz, a, b, g, ax, ay, az) => { zz.a += a; if (b <= 1) zz.ok1 += a; if (b === 3) zz.red += a; zz.gs += g * a; zz.gn += a; zz.sx += ax * a; zz.sy += ay * a; zz.sz += az * a; };
   for (let t = 0; t < nC; t += 3) {
@@ -125,7 +132,7 @@ export function fitMetrics(foot, G, classes = null) {
     if (classes) { if (classes[t] === 2) planned += a; if (classes[t] === 5) press += a; }
     const xc = (ax + bx + cx) / 3, yc = (foot[o + 1] + foot[o + 4] + foot[o + 7]) / 3, zc = (az + bz + cz) / 3, f = (G.zmax - zc) / L;
     const g = classes && classes[t] === 2 ? 0 : Math.max(0, (G.gap[t] + G.gap[t + 1] + G.gap[t + 2]) / 3); // pressed in (planned squeeze) counts as 0 mm
-    const Z = SUPPORT_ZONES.find(z => f >= z[2] && f < z[3]); if (Z) add(zone[Z[0]], a, b, g, xc, yc, zc);
+    const Z = SUPPORT_ZONES.find(z => f >= z[2] && f < z[3]); if (Z) add(zone[Z[0]], a, b, g, xc, yc, zc); if (f < 0.82) gl.push(g);
     const side = Math.sign((xc - med.cx) * med.sign) || 1; // +1 medial, -1 lateral
     for (const C of CALL_ZONES) if (f >= C[2] && f < C[3] && (!C[4] || C[4] === side)) add(call[C[0]], a, b, g, xc, yc, zc);
   }
@@ -134,7 +141,9 @@ export function fitMetrics(foot, G, classes = null) {
   const rows = (defs, src) => defs.map(([k, name]) => { const z = src[k]; if (!z.gn) return null; const mm = z.gs / z.gn; return { key: k, name, mm: r1(mm), band: bandOfGap(mm), okPct: Math.round(z.ok1 / z.a * 100), redPct: Math.round(z.red / z.a * 100), pos: [z.sx / z.gn, z.sy / z.gn, z.sz / z.gn] }; }).filter(Boolean);
   const zones = rows(SUPPORT_ZONES, zone), callouts = rows(CALL_ZONES, call);
   const sup = ['heel', 'arch', 'midfoot', 'forefoot'].reduce((s, k) => [s[0] + zone[k].ok1, s[1] + zone[k].a], [0, 0]);
-  return { fitMatch, contact: bands[0], bands, support: sup[1] ? r1(sup[0] / sup[1] * 100) : 0, planned: pct(planned), pressing: pct(press), areaCm2: Math.round(tot / 100), contactCm2: Math.round(bandA[0] / 100), touchPts: G.touchU ?? touchPts, medial: med.sign, zones, callouts, recs: recommendations(fitMatch, bands, zones, pct(press)) };
+  gl.sort((p, q) => p - q); const q = p => gl.length ? r1(gl[Math.min(gl.length - 1, Math.floor(p * gl.length))]) : null;
+  const gapAvg = gl.length ? r1(gl.reduce((s, v) => s + v, 0) / gl.length) : null;
+  return { gapAvg, gapMax: q(0.99), gapLo: q(0.1), gapHi: q(0.95), intersectCm2: Math.round(press / 10) / 10, size: measure(foot, G, med), fitMatch, contact: bands[0], bands, support: sup[1] ? r1(sup[0] / sup[1] * 100) : 0, planned: pct(planned), pressing: pct(press), areaCm2: Math.round(tot / 100), contactCm2: Math.round(bandA[0] / 100), touchPts: G.touchU ?? touchPts, medial: med.sign, zones, callouts, recs: recommendations(fitMatch, bands, zones, pct(press)) };
 }
 export function verdictOf(fm) { return fm >= 90 ? { cls: 'good', text: 'Optimal fit' } : fm >= 75 ? { cls: 'good', text: 'Good fit' } : fm >= 55 ? { cls: 'check', text: 'Fair fit – quick check' } : { cls: 'bad', text: 'Needs a check' }; }
 export function recommendations(fm, bands, zones, press) {

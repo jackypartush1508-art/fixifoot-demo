@@ -6,6 +6,7 @@ import { suggestRx, rxSummary } from './rx.js';
 import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
 import { mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
 import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
+import { openReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let A = null, P = null; // app internals, production module
@@ -34,6 +35,15 @@ function intakeHtml() {
     '<div class="wz-size"><label class="field">Shoe size (optional)<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
     '<p class="wz-level">Support level: <b id="wzLevel" class="lvl-' + lvl + '">' + supportLabel(lvl) + '</b>' + (it.support_level ? ' <small>(set by staff)</small>' : it.weight_kg ? ' <small>(from weight)</small>' : ' <small>(no weight yet)</small>') + '</p>' +
     '<div class="adv-only wz-advbox wz-staff"><b>Advanced: support & build</b>' + staffHtml() + '</div></div>';
+}
+// v16.0 intake (ref4, in English): Name · Weight (kg) · Shoe type · Size → Continue
+function intakeForm() {
+  const it = intake(), sand = W.cat === 'sandal';
+  return '<div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3>' +
+    '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" value="' + esc(W.draftName || '') + '"></label>' +
+    '<label class="field">Weight (kg)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 70" value="' + (it.weight_kg ?? '') + '"></label>' +
+    (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
+    '<div class="wz-size"><label class="field">Size<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div></div>';
 }
 function staffHtml() {
   const it = intake();
@@ -78,13 +88,13 @@ function bindNav() {
 const PILLS = ['Scan', 'Analyze', 'Fit & Validate', 'Optimize', 'Export STL'];
 function pillNow() { return W.step <= 3 ? 0 : W.step === 4 ? 2 : 4; }
 function head() {
-  const act = W.done ? 5 : pillNow(), sub = ['Type', 'Customer', 'Scan'];
+  const act = W.done ? 5 : pillNow(), sub = ['Customer details', '3D Scan', 'Fit Analysis', 'Insole Production'], subAt = W.step <= 2 ? 0 : 1;
   const pills = PILLS.map((n, k) => { const done = k < act || (k === 1 && act >= 2), on = k === act, busy = k === 1 && W.step === 4 && !Object.keys(W.fit).length;
     return '<button class="st-pill ' + (on ? 'on' : done ? 'ok' : '') + (busy ? ' busy' : '') + '" data-pill="' + k + '"><span>' + (done ? '✓' : k + 1) + '</span><b>' + n + '</b></button>'; }).join('<i class="st-link"></i>');
   const nm = W.cust?.name || '', id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : (nm ? 'NEW' : '');
   return '<div class="st-top"><div class="st-brand"><b>FIXIFOOT</b><small>AI ORTHOTIC DESIGN STUDIO</small></div><div class="st-steps">' + pills + '</div>' +
     '<div class="st-patient">' + (nm ? '<span class="st-av">' + esc(nm.trim()[0] || '?').toUpperCase() + '</span><div><small>Patient</small><b>' + esc(nm) + '</b>' + (id ? '<small>ID: ' + esc(id) + '</small>' : '') + '</div>' : '<div><small>Patient</small><b>Not chosen</b></div>') + '<button class="st-gear" id="wzGear" aria-label="Settings">⚙</button></div></div>' +
-    (W.step <= 3 && !W.done ? '<div class="st-sub">' + sub.map((n, k) => '<span class="' + (k + 1 === W.step ? 'on' : k + 1 < W.step ? 'ok' : '') + '">' + (k + 1 < W.step ? '✓ ' : '') + n + '</span>').join('<i>›</i>') + '</div>' : '');
+    (W.step <= 3 && !W.done ? '<div class="st-sub">' + sub.map((n, k) => '<span class="' + (k === subAt ? 'on' : k < subAt ? 'ok' : '') + '"><em>' + (k < subAt ? '✓' : k + 1) + '</em>' + n + '</span>').join('<i>›</i>') + '</div>' : '');
 }
 function render() {
   const root = $('#wizRoot'); if (!root) return;
@@ -110,7 +120,7 @@ function step1() {
   const all = A.crmAll(), q = W.q.trim().toLowerCase();
   const list = (q ? all.filter(c => (c.name || '').toLowerCase().includes(q) || (c.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§')) : all.slice().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))).slice(0, 8);
   return '<h2 class="wz-h">Who is the customer?</h2>' +
-    (W.newMode ? '<div class="card wz-card"><label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off"></label><label class="field">Mobile (optional)<input id="wzPhone" class="wz-in" inputmode="tel" placeholder="09xx xxx xxxx"></label></div>' + bottom(true, true, 'Next →') +
+    (W.newMode ? intakeForm() + bottom(true, true, 'Continue →') +
       '<button class="btn ghost wz-link" id="wzOld">Find an existing customer instead</button>'
     : '<button class="btn ghost wz-link" id="wzType">← ' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + ' · change</button><button class="btn primary big wz-wide" id="wzNew">＋ New customer</button><input id="wzQ" class="wz-in wz-search" placeholder="🔍 Search name or mobile" value="' + esc(W.q) + '">' +
       '<button class="wz-row wz-ben" id="wzBen"><b>👤 Benjamin</b><small>EZSTEP scan ready · tap to continue</small><span>›</span></button>' +
@@ -132,12 +142,12 @@ async function loadBenjaminScans() {
 function bind1() {
   $('#wzBack') && ($('#wzBack').onclick = () => go(1)); $('#wzType') && ($('#wzType').onclick = () => go(1));
   if (W.newMode) {
-    $('#wzName').focus(); $('#wzOld').onclick = () => { W.newMode = false; render(); };
+    bindIntake(); const nm = $('#wzName'); nm.oninput = () => W.draftName = nm.value; if (!W.draftName) nm.focus(); $('#wzOld').onclick = () => { W.newMode = false; render(); };
     $('#wzNext').onclick = () => { const n = $('#wzName').value.trim(); if (!n) { A.toast('Type the customer name'); $('#wzName').focus(); return; }
-      freshState(); W.cust = { name: n, phone: $('#wzPhone').value.trim(), isNew: true }; intakeFromCustomer(null); W.showName = false; go(3); };
+      const keep = { ...intake() }; freshState(); W.cust = { name: n, phone: '', isNew: true }; W.intake = keep; W.draftName = W.draftPhone = ''; W.showName = false; go(3); };
     return;
   }
-  $('#wzNew').onclick = () => { W.newMode = true; render(); };
+  $('#wzNew').onclick = () => { W.newMode = true; W.intake = null; W.draftName = W.draftPhone = ''; render(); };
   $('#wzBen') && ($('#wzBen').onclick = async () => {
     const c = A.crmAll().find(x => isBen(x.name)); freshState();
     if (c) { A.loadCustomer(c); A.state.rx = null; A.state.edit = null; W.cust = { id: c.id, name: c.name, phone: c.phone }; intakeFromCustomer(c); } else { W.cust = { name: 'Benjamin', phone: '', isNew: true }; intakeFromCustomer(null); }
@@ -204,7 +214,7 @@ function step3() {
   const it = intake(), kg = weightKg();
   return '<div class="dash" id="wzF3d">' +
     '<nav class="dn glow">' + NAV.map(([k, t, i], n) => '<button class="' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
-    '<section class="glow fs-hero dh" id="dHero"><div class="dh-top"><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '</section>' +
+    '<section class="glow fs-hero dh" id="dHero"><div class="dh-top"><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
     '<aside class="dr">' +
       '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
       card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
@@ -219,8 +229,14 @@ function step3() {
       card('dLoad', 'Load Simulation', '<div id="dLoadBody"></div>') +
     '</div>' +
     '<footer class="glow df"><div class="df-recs"><h4>Smart Recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(curSide()) + '</div></div>' +
-      '<div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
+      '<div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
   '</div>';
+}
+function reportCtx() {
+  const id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : '';
+  return { side: curSide, sides: () => SIDES.filter(x => A.state.feet[x]), fit: sd => W.fit[sd], sim: simOf, recs: recsList, meta: sd => W.engineMeta[sd], cust: () => ({ name: W.cust?.name, idShort: id }),
+    drawPlantar: (cv, sd) => drawGrid(cv, W.fit[sd]?.grid, W.fit[sd]?.grid ? plantarCol(W.fit[sd].grid) : () => null),
+    showSide: sd => $('[data-f3s="' + sd + '"]')?.click(), ready: sd => W.side === sd && !!W.fit[sd]?.shown };
 }
 function layersHtml() {
   const L = layersOf(), row = (k, t, c) => '<label class="d-layer"><input type="checkbox" data-layer="' + k + '" ' + (L[k] ? 'checked' : '') + '><i style="background:' + c + '"></i>' + t + '</label>';
@@ -233,6 +249,7 @@ function matchHtml(sd) {
   const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + (val ?? '') + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (val == null ? 'na' : ok ? 'ok' : 'warn') + '">' + (val == null ? '–' : ok ? '✓' : '!') + '</i></div>';
   return '<h4>Fit Match <span class="fs-big fs-' + v.cls + '"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b> ' + (v.cls === 'good' ? '✓' : '!') + '</span></h4>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
     '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + esc(v.text.split(' ')[0]) + '</b><small>' + esc(v.text.split(' ').slice(1).join(' ') || 'fit') + '</small></div></div>' +
+    (m.gapAvg != null ? '<div class="fs-gstat"><span><small>Avg gap</small><b>' + m.gapAvg.toFixed(1) + ' mm</b></span><span><small>Max gap</small><b>' + m.gapMax.toFixed(1) + ' mm</b></span><span><small>Intersection</small><b>' + m.intersectCm2.toFixed(1) + ' cm²</b></span></div>' : '') +
     '<div class="fs-rows">' + row('Total Contact Area', m.contact, m.contact >= 70, 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
 }
 function recsList(sd) {
@@ -253,7 +270,7 @@ function countUp(root) {
 // colour maps
 const lerpC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [t0, c0] = stops[i - 1], [t1, c1] = stops[i]; return lerpC(c0, c1, (t - t0) / (t1 - t0 || 1)); } return stops[stops.length - 1][1]; };
-const HEAT = [[0, [20, 60, 200]], [0.3, [0, 190, 255]], [0.55, [40, 220, 120]], [0.78, [255, 210, 60]], [1, [255, 60, 80]]];
+const HEAT = [[0, [45, 72, 140]], [0.3, [58, 140, 190]], [0.55, [72, 178, 130]], [0.78, [218, 186, 84]], [1, [208, 88, 98]]];
 function drawGrid(cv, grid, valOf) {
   const x = cv.getContext('2d'), w = cv.width, h = cv.height; x.clearRect(0, 0, w, h); if (!grid) return;
   const s = Math.min(w / grid.nx, h / grid.nz), ox = (w - grid.nx * s) / 2, oy = (h - grid.nz * s) / 2;
@@ -286,6 +303,7 @@ function fillDash(animate) {
   const lb = $('#dLoadBody'), sim = simOf(sd); if (lb) lb.innerHTML = !kg ? '<p class="muted small">Add the customer’s weight to simulate.</p>' : !sim ? '<p class="muted">Measuring…</p>' :
     '<div class="d-load"><canvas id="dLoadCv" width="90" height="200"></canvas><div><div class="d-kv"><span>Heel</span><b>' + sim.heelPct + '%</b></div><div class="d-kv"><span>Forefoot</span><b>' + sim.forePct + '%</b></div><div class="d-kv"><span>Average</span><b>' + sim.mean + ' kPa</b></div><div class="d-kv"><span>Peak</span><b>' + sim.peak + ' kPa</b></div></div></div><div class="d-scale"><span>Low</span><i class="d-grad heat"></i><span>High stress</span></div><p class="d-note">Simulated · ' + sideName(sd) + ' foot · ' + kg + ' kg</p>';
   const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
+  const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = verdictOf(m.fitMatch); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
 }
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
@@ -305,7 +323,10 @@ function bind3() {
   const eb = $('[data-explode-btn]'); if (eb) eb.onclick = () => { setExplode(!isExploded()); eb.textContent = isExploded() ? 'Collapse layers' : 'Explode layers'; };
   $$('[data-nav]').forEach(b => b.onclick = () => { const k = b.dataset.nav; $$('[data-nav]').forEach(x => x.classList.toggle('on', x === b));
     if (NAV_TARGET[k]) { const t = $('#' + NAV_TARGET[k]); t?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' }); t?.classList.remove('d-flash'); void t?.offsetWidth; t?.classList.add('d-flash'); }
-    else panelSheet(k); });
+    else if (k === 'report') openReport(reportCtx()); else panelSheet(k); });
+  $$('[data-auto]').forEach(b => b.onclick = () => { intake().staff = {}; intake().support_level = null; W.engineMeta = {}; W.fit = {}; A.toast('Auto-optimize ✓ – back to the automatic design'); render(); });
+  $$('[data-export]').forEach(b => b.onclick = () => go(5));
+  $$('[data-report]').forEach(b => b.onclick = () => openReport(reportCtx()));
   $('#wzBack').onclick = () => go(3);
   $('#wzNext').onclick = () => go(5);
   $('#wzSenior').onclick = () => create(false);

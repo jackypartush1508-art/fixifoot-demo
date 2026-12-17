@@ -153,6 +153,7 @@ function fillGaps(g, G, passes) {
     cur = nx; if (!changed) break; }
   return cur;
 }
+const MISSING = '#7d8794'; // grey: insole area with no foot scan data above it
 function colourInsole(ins, G, grid) {
   const g = ins.clone(); const P = g.attributes.position, N = g.attributes.normal, col = new Float32Array(P.count * 3), base = new THREE.Color('#14171c'), cc = new THREE.Color();
   const top = rasterTop(g, G);
@@ -160,7 +161,7 @@ function colourInsole(ins, G, grid) {
     let c = base; const ny = (N.getY(t) + N.getY(t + 1) + N.getY(t + 2)) / 3;
     if (grid && ny > 0.35) { const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
       const ii = Math.floor((cx - G.x0) / G.res), jj = Math.floor((cz - G.z0) / G.res);
-      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5 && grid[k] >= 0) c = cc.set(bandHex(grid[k])).multiplyScalar(0.78); } }
+      if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.nz) { const k = jj * G.nx + ii; if (isFinite(top[k]) && Math.abs(cy - top[k]) < 1.5) c = grid[k] >= 0 ? cc.set(bandHex(grid[k])).multiplyScalar(0.78) : cc.set(MISSING).multiplyScalar(0.55); } }
     for (let q = 0; q < 3; q++) { col[3 * (t + q)] = c.r; col[3 * (t + q) + 1] = c.g; col[3 * (t + q) + 2] = c.b; }
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
@@ -170,14 +171,14 @@ function contactLayer(foot, band) {
   const g = foot.clone(), n = g.attributes.position.count, col = new Float32Array(n * 3), cc = new THREE.Color();
   for (let i = 0; i < n; i++) { const b = band[i]; if (b < 0) continue; cc.set(bandHex(b)); const k = b === 0 ? 0.55 : 0.85; col[3 * i] = cc.r * k; col[3 * i + 1] = cc.g * k; col[3 * i + 2] = cc.b * k; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   m.name = 'f3dContact'; m.renderOrder = 3; return m;
 }
 // X-ray foot: fresnel rim glow, additive, opacity uniform (0..1)
 function xrayMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1d64d6') }, c2: { value: new THREE.Color('#7fe7ff') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1d64d6') }, c2: { value: new THREE.Color('#a9cbe8') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); vec3 col = mix(c1, c2, f); gl_FragColor = vec4(col * (0.22 + 1.5 * f), (0.25 + 0.75 * f) * op); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); vec3 col = mix(c1, c2, f); gl_FragColor = vec4(col * (0.2 + 0.95 * f), (0.25 + 0.6 * f) * op); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 }
 let logoTex = null;
@@ -195,13 +196,13 @@ function glowTex(stops) { const c = document.createElement('canvas'); c.width = 
 // glowing ring platform under the insole
 function platform(grp, box) {
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), R = Math.max(size.x, size.z) * 0.56, y = box.min.y - 0.6;
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(R * 1.15, 96), new THREE.MeshBasicMaterial({ map: glowTex([[0, 'rgba(40,140,255,.30)'], [0.55, 'rgba(20,90,200,.12)'], [1, 'rgba(0,30,80,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(R * 1.15, 96), new THREE.MeshBasicMaterial({ map: glowTex([[0, 'rgba(60,120,190,.14)'], [0.6, 'rgba(30,70,130,.05)'], [1, 'rgba(0,30,80,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   disc.rotation.x = -Math.PI / 2; disc.position.set(c.x, y - 0.2, c.z); disc.renderOrder = -2; grp.add(disc);
-  for (const [r0, r1, op] of [[R * 0.98, R, 0.95], [R * 1.07, R * 1.075, 0.45], [R * 0.6, R * 0.605, 0.18]]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 160), new THREE.MeshBasicMaterial({ color: 0x38d6ff, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  for (const [r0, r1, op] of [[R * 0.985, R, 0.42], [R * 1.07, R * 1.073, 0.16], [R * 0.6, R * 0.603, 0.07]]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 160), new THREE.MeshBasicMaterial({ color: 0x6fb6e0, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(c.x, y, c.z); ring.renderOrder = -1; ring.name = 'f3dRing'; grp.add(ring);
   }
-  const ticks = new THREE.Group(); for (let a = 0; a < 72; a++) { const t = new THREE.Mesh(new THREE.PlaneGeometry(a % 6 ? 0.5 : 0.9, a % 6 ? 3 : 6), new THREE.MeshBasicMaterial({ color: 0x38d6ff, transparent: true, opacity: a % 6 ? 0.35 : 0.8, depthWrite: false, side: THREE.DoubleSide })); t.rotation.x = -Math.PI / 2; const ang = a / 72 * Math.PI * 2; t.position.set(c.x + Math.cos(ang) * R * 1.035, y, c.z + Math.sin(ang) * R * 1.035); t.rotation.z = -ang + Math.PI / 2; ticks.add(t); }
+  const ticks = new THREE.Group(); for (let a = 0; a < 72; a++) { const t = new THREE.Mesh(new THREE.PlaneGeometry(a % 6 ? 0.5 : 0.9, a % 6 ? 3 : 6), new THREE.MeshBasicMaterial({ color: 0x6fb6e0, transparent: true, opacity: a % 6 ? 0.12 : 0.3, depthWrite: false, side: THREE.DoubleSide })); t.rotation.x = -Math.PI / 2; const ang = a / 72 * Math.PI * 2; t.position.set(c.x + Math.cos(ang) * R * 1.035, y, c.z + Math.sin(ang) * R * 1.035); t.rotation.z = -ang + Math.PI / 2; ticks.add(t); }
   grp.add(ticks);
 }
 function studio(vw) {
@@ -239,13 +240,13 @@ function draw(A, vw, side, src, prep, gap, opts) {
   // callouts at heel / arch / ball / toes from the real gap
   const labels = gap ? gap.m.callouts.map(c => ({ text: c.name.replace('Ball of foot', 'Ball') + ' ' + c.mm.toFixed(1) + ' mm', pos: new THREE.Vector3(c.pos[0], c.pos[1] - 1, c.pos[2]).sub(ctr), band: c.band })) : [];
   vw.setLabels(labels.map(({ text, pos }) => ({ text, pos })));
-  vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); });
+  vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); L.el.dataset.raw = labels[i].text; });
   return { grid: !!grid };
 }
 // camera presets; animate = ease in from further away, then a gentle auto-rotate (unless reduced motion)
 function angleView(vw, name, medialX = -1, intro = false) {
   if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0;
-  const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], top: [0.001, 1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
+  const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
   const fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * 1.0 * S.zoom;
   vw.controls.target.copy(vw.home); vw.camera.up.set(0, 1, 0);
@@ -267,7 +268,7 @@ function drawSection(cv, sec) {
   for (const [x, y, b] of sec.pts) { if (y > y1) continue; ctx.fillStyle = b >= 0 ? bandHex(b) : 'rgba(127,231,255,.55)'; ctx.globalAlpha = b >= 0 ? 0.95 : 0.5; ctx.fillRect(X(x) - 1.2, Y(y) - 1.2, 2.4, 2.4); }
   ctx.globalAlpha = 1;
 }
-export function legendHtml() { return BANDS.map(b => '<span class="lg-row"><i style="background:' + b.color + ';box-shadow:0 0 8px ' + b.color + '"></i><b>' + b.label + '</b><small>' + b.range + '</small></span>').join(''); }
+export function legendHtml(missing = true) { return BANDS.map(b => '<span class="lg-row"><i style="background:' + b.color + '"></i><b>' + b.label + '</b><small>' + b.range + '</small></span>').join('') + (missing ? '<span class="lg-row lg-miss"><i style="background:' + MISSING + '"></i><b>Missing scan data</b><small></small></span>' : ''); }
 // generic panel (used by Orders → Validation); the wizard builds its own studio layout with the same data- hooks
 export function panelHtml(sides, id = 'f3d') {
   return '<div class="card f3d fx-dark" id="' + id + '"><div class="f3d-head"><b>3D fit view</b><span class="f3d-src" data-src>Loading…</span></div>' +
@@ -324,6 +325,15 @@ export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.va
 export const isExploded = () => S.explode;
 export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
 export const layersOf = () => ({ ...S.layers });
+// still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
+export function snapViews(names = ['iso', 'side', 'rear', 'front', 'sole']) {
+  const vw = [...S.viewers.entries()].find(([el, v]) => el.isConnected && v.obj)?.[1]; if (!vw) return null;
+  const keep = { p: vw.camera.position.clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ry: vw.obj.rotation.y, up: vw.camera.up.clone() }, out = {}, v = new THREE.Vector3();
+  try { for (const n of names) { angleView(vw, n, vw.medialX ?? -1, false); vw.camera.updateMatrixWorld(); vw.obj.updateMatrixWorld(true); vw.renderer.render(vw.scene, vw.camera); out[n] = vw.renderer.domElement.toDataURL('image/jpeg', 0.86);
+      if (n === 'iso') out.labels = vw.labels.map(L => { v.copy(L.pos).applyMatrix4(vw.obj.matrixWorld).project(vw.camera); return { text: L.el.dataset.raw || L.el.textContent, x: (v.x * 0.5 + 0.5) * 100, y: (-v.y * 0.5 + 0.5) * 100, band: +((L.el.className.match(/\bb(\d)\b/) || [])[1] ?? 0) }; }); } }
+  finally { vw.obj.rotation.y = keep.ry; vw.camera.up.copy(keep.up); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; }
+  return out;
+}
 export function setView(name) { for (const [el, vw] of S.viewers) if (el.isConnected) angleView(vw, name, vw.medialX ?? -1, false); }
 function metaLine(m) {
   const bits = []; if (m.shoe_type) bits.push('Shoe: ' + m.shoe_type); if (m.support_level) bits.push('Support: ' + m.support_level);
