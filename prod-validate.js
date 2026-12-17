@@ -4,7 +4,8 @@ import { contactCheck, colorFootMesh, plantarSheet, drawContactMap, drawSection,
 import { emptyRx, normRx, suggestRx, diffRx, rxSummary, DENSITY, WIDTHS, PADS, BUILTIN_TEMPLATES } from './rx.js';
 import { insertOrderCloud } from './cloud.js';
 import { labelOf, labelPlan, drawLabelPreview, label3D, cleanName, LABEL_RULES, buildEngineRequest, callEngine, checkEngineResult, decodeInsole, engineSummary, engineUrl, setEngineUrl, engineMeta, engineMetaRows, engineDistances, engineFootGeometry } from './engine.js';
-import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view
+import { panelHtml, mountFit3D } from './fit3d.js'; // v15.7 3D fit view (v16.0 studio look)
+import { BANDS } from './gapfit.js';
 import { $, $$, esc, dTime, dShort, wfOf, saveWf, moveStage, find, stores, who, loadOrderSession, render, stageName, branchName, FixiHooks, catOf } from './production.js';
 
 const sideName = s => (s === 'L' ? 'Left' : 'Right');
@@ -203,6 +204,12 @@ function snapshot3D(obj, view = 'inside', medialX = -1, w = 640, h = 400) {
   cam.position.copy(c).add(dir.normalize().multiplyScalar(R0 * 2.1)); if (view === 'bottom' || view === 'top') cam.up.set(0, 0, -1); cam.lookAt(c);
   r.render(sc, cam); const url = r.domElement.toDataURL('image/png'); r.dispose(); r.forceContextLoss?.(); return url;
 }
+// v16.0: plan-view map of the real foot-to-insole gap bands saved on the order (wf.fitMap), light background for printing
+function drawBandMap(cv, g) {
+  const x = cv.getContext('2d'), w = cv.width, h = cv.height; x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h);
+  const s = Math.min(w / g.nx, h / g.nz), ox = (w - g.nx * s) / 2, oy = (h - g.nz * s) / 2;
+  for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) { const c = g.codes[j * g.nx + i]; if (c === '.') continue; const b = BANDS[+c]; x.fillStyle = 'rgb(' + b.pdf.join(',') + ')'; x.fillRect(ox + i * s, oy + h - oy * 2 - (j + 1) * s, s + 0.5, s + 0.5); }
+}
 export async function buildCustomerReport(ctx, c, o) {
   const A = ctx.A; loadOrderSession(c, o);
   const w = wfOf(o), sides = (o.sides?.length ? o.sides : Object.keys(A.state.feet)).filter(s => A.state.feet[s]);
@@ -210,11 +217,12 @@ export async function buildCustomerReport(ctx, c, o) {
   for (const s of sides) {
     const f = A.state.feet[s], fit = A.fittingFor(s), spec = A.currentSpec(s);
     let ct = null; try { ct = computeContact(ctx, c, o, s, { scanMethod: w.rx?.[s]?.scanMethod })?.res; } catch (e) { console.warn(e); }
-    const map = document.createElement('canvas'); map.width = 300; map.height = 540; if (ct) drawContactMap(map, ct, { hatch: false });
+    const map = document.createElement('canvas'); map.width = 300; map.height = 540; const fitR = w.fit?.[s] || null, fitMap = w.fitMap?.[s] || null; // v16.0 real foot-to-insole gap
+    if (fitMap?.codes) drawBandMap(map, fitMap); else if (ct) drawContactMap(map, ct, { hatch: false });
     let img = null; try { const md = ct?.md || A.footModel(s); const g = A.state.uploaded?.[s]?.geometry; const obj = g ? A.heightColored(g) : A.buildFoot({ L: f.length, W: f.width, archType: A.archOf(s), side: s, peak: f.peakForefootPressure }); img = snapshot3D(obj, 'inside', md?.medialX ?? (s === 'L' ? 1 : -1)); } catch (e) { console.warn('snapshot', e); }
     let sole = null; try { if (ct) sole = snapshot3D(new THREE.Mesh(plantarSheet(ct), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })), 'bottom', ct.md.medialX, 360, 560); } catch (e) { console.warn(e); }
     const corr = (fit?.corrections || []).filter(x => x.kind === 'bool' ? (fit.over?.[x.id] ?? x.value) : +(spec.fitting?.over?.[x.id] ?? x.value) > 0 && x.id !== 'archFill').map(x => ({ label: x.label, value: x.kind === 'bool' ? '' : (spec.fitting?.over?.[x.id] ?? x.value) + (x.unit === '°' ? '°' : x.unit ? ' ' + x.unit : ''), reason: x.reason }));
-    feet.push({ side: s, f, m: fit?.measurements, ct, map: ct ? map.toDataURL('image/png') : null, img, sole, corr, rxApplied: spec.rxApplied || [], rx: rxSummary(w.rx?.[s]) });
+    feet.push({ side: s, f, m: fit?.measurements, ct, fitR, map: (ct || fitMap?.codes) ? map.toDataURL('image/png') : null, img, sole, corr, rxApplied: spec.rxApplied || [], rx: rxSummary(w.rx?.[s]) });
   }
   const jsPDF = await loadPdf(), F = (await import('./vendor/fonts/receipt-fonts.js')).default;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }); doc.addFileToVFS('fx-r.ttf', F.regular); doc.addFont('fx-r.ttf', 'FX', 'normal'); doc.addFileToVFS('fx-b.ttf', F.bold); doc.addFont('fx-b.ttf', 'FX', 'bold');
@@ -229,15 +237,16 @@ export async function buildCustomerReport(ctx, c, o) {
   meta.forEach(([k, v], i) => { const col = i % 2, X = M + col * 92; if (col === 0 && i) y += 6; font('normal', 8.5, grey); doc.text(k, X, y); font('bold', 9.5); doc.text(String(v), X + 20, y); }); y += 10;
   for (const ft of feet) {
     need(110); doc.setFillColor(236, 245, 255); doc.roundedRect(M, y - 5, Rr - M, 9, 2, 2, 'F'); font('bold', 12, navy); doc.text(sideName(ft.side) + ' foot', M + 3, y + 1.2);
-    if (ft.ct) { font('bold', 10, ft.ct.verdict === 'PASS' ? [39, 174, 96] : ft.ct.verdict === 'REVIEW' ? [196, 106, 18] : [192, 57, 43]); doc.text('Total contact ' + ft.ct.score + '%', Rr - 3, y + 1.2, { align: 'right' }); }
+    if (ft.fitR) { const fm = ft.fitR.fitMatch; font('bold', 10, fm >= 75 ? [31, 160, 100] : fm >= 55 ? [196, 140, 18] : [205, 50, 65]); doc.text('Fit match ' + fm + '%', Rr - 3, y + 1.2, { align: 'right' }); }
+    else if (ft.ct) { font('bold', 10, ft.ct.verdict === 'PASS' ? [39, 174, 96] : ft.ct.verdict === 'REVIEW' ? [196, 106, 18] : [192, 57, 43]); doc.text('Total contact ' + ft.ct.score + '%', Rr - 3, y + 1.2, { align: 'right' }); }
     y += 9; const top = y;
     if (ft.img) try { doc.addImage(ft.img, 'PNG', M, y, 80, 50); } catch { }
     if (ft.sole) try { doc.addImage(ft.sole, 'PNG', M + 82, y, 32, 50); } catch { }
     if (ft.map) try { doc.addImage(ft.map, 'PNG', M + 116, y, 28, 50); } catch { }
-    font('normal', 7, grey); doc.text('Your 3D foot scan', M, y + 53); doc.text('Sole on the insole', M + 82, y + 53); doc.text('Contact map', M + 116, y + 53);
+    font('normal', 7, grey); doc.text('Your 3D foot scan', M, y + 53); doc.text('Sole on the insole', M + 82, y + 53); doc.text(ft.fitR ? 'Fit map (real gap)' : 'Contact map', M + 116, y + 53);
     // legend
-    let ly = y + 2; for (const [k, t] of [['contact', 'Touching (0–1 mm)'], ['gap', 'Small gap (1–3 mm)'], ['far', 'Gap over 3 mm'], ['press', 'Firm pressure'], ['relief', 'Planned relief']]) { const col = CONTACT_COLORS[k]; doc.setFillColor(parseInt(col.slice(1, 3), 16), parseInt(col.slice(3, 5), 16), parseInt(col.slice(5, 7), 16)); doc.rect(M + 147, ly - 2.4, 3, 3, 'F'); font('normal', 7.4); doc.text(t, M + 151.5, ly); ly += 4.6; }
-    if (ft.ct) { ly += 2; for (const r of ['heel', 'arch', 'met']) { const g = ft.ct.regions[r]; if (!g?.cells) continue; font('normal', 7.6, grey); doc.text(g.name, M + 147, ly); font('bold', 7.8); doc.text(g.contact + '%', Rr, ly, { align: 'right' }); ly += 4.4; } }
+    let ly = y + 2; if (ft.fitR) { for (const b of BANDS) { doc.setFillColor(...b.pdf); doc.rect(M + 147, ly - 2.4, 3, 3, 'F'); font('normal', 7.4); doc.text(b.label + ' (' + b.range + ')', M + 151.5, ly); ly += 4.6; } ly += 2; for (const z of ft.fitR.zones || []) { font('normal', 7.6, grey); doc.text(z.name, M + 147, ly); font('bold', 7.8); doc.text(z.mm.toFixed(1) + ' mm', Rr, ly, { align: 'right' }); ly += 4.4; } } else for (const [k, t] of [['contact', 'Touching (0–1 mm)'], ['gap', 'Small gap (1–3 mm)'], ['far', 'Gap over 3 mm'], ['press', 'Firm pressure'], ['relief', 'Planned relief']]) { const col = CONTACT_COLORS[k]; doc.setFillColor(parseInt(col.slice(1, 3), 16), parseInt(col.slice(3, 5), 16), parseInt(col.slice(5, 7), 16)); doc.rect(M + 147, ly - 2.4, 3, 3, 'F'); font('normal', 7.4); doc.text(t, M + 151.5, ly); ly += 4.6; }
+    if (ft.ct && !ft.fitR) { ly += 2; for (const r of ['heel', 'arch', 'met']) { const g = ft.ct.regions[r]; if (!g?.cells) continue; font('normal', 7.6, grey); doc.text(g.name, M + 147, ly); font('bold', 7.8); doc.text(g.contact + '%', Rr, ly, { align: 'right' }); ly += 4.4; } }
     y = top + 58;
     const m = ft.m || {}; font('bold', 10, navy); doc.text('What we measured', M, y); y += 5;
     const rows = [['Foot length', (m.lengthMm || ft.f.length) + ' mm (EU ' + Math.round(((m.lengthMm || ft.f.length) / 10 + 1.5) * 1.5) + ')'], ['Ball width', (m.ballWidthMm || ft.f.width) + ' mm'], ['Arch type', (m.archType || ft.f.archType || '–') + (m.archHeightMm != null ? ' · arch ' + m.archHeightMm + ' mm' : '')], ['Heel alignment', m.rearfootDeg != null ? m.rearfootDeg + '° ' + (m.rearfootDeg > 4 ? '(rolls inward)' : m.rearfootDeg < -2 ? '(rolls outward)' : '(normal range)') : '–']];
