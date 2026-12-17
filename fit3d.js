@@ -377,7 +377,7 @@ function frameInsole(vw, dir, zoom) {
   for (let it = 0; it < 3; it++) { vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld(); vw.camera.updateProjectionMatrix?.();
     let ex = 0, ey = 0, cy = 0, y0 = Infinity, y1 = -Infinity; const v = new THREE.Vector3();
     for (const p of corners) { v.copy(p).project(vw.camera); ex = Math.max(ex, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
-    ey = (y1 - y0) / 2; vw._dbg = { asp: vw.camera.aspect, d, ex, ey, it, bs: box.getSize(new THREE.Vector3()).toArray().map(Math.round), bmin: box.min.toArray().map(Math.round) }; d *= Math.max(ex / fx, ey / fy); }
+    ey = (y1 - y0) / 2;  d *= Math.max(ex / fx, ey / fy); }
   vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld();
   { // keep the insole above the toolbar: lowest projected corner at NDC y = -0.5
     let y0 = Infinity; const v = new THREE.Vector3(); for (const p of corners) { v.copy(p).project(vw.camera); y0 = Math.min(y0, v.y); }

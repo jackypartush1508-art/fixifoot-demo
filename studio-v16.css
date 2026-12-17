@@ -274,3 +274,11 @@ body:not(.staff) #wzBack, body:not(.staff) #appVer, body:not(.staff) .dn [data-n
 body:not(.staff).fx-dash #topbar, body:not(.staff).fx-dash #modeBanner { display: none !important; }
 body:not(.staff) .st-brand { cursor: default; user-select: none; -webkit-user-select: none; }
 
+
+/* v16.1 phone: drop the staff banner + tabs above the 3D fit view (QA item 11); keep the Advanced toggle reachable as a small dark checkbox */
+@media (max-width: 600px) {
+  body.fx-dash #modeBanner, body.fx-dash #topbar, body.fx-dash #s-wiz .wz-nav { display: none !important; }
+  #s-wiz .wz-adv input { width: 16px; height: 16px; accent-color: var(--st-cyan, #5cc4e8); }
+  /* QA item 13: the sticky Approve bar covered the summary rows; let it sit in the flow on phone */
+  #s-wiz .fs-cta { position: static; }
+}
