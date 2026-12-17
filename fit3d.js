@@ -178,6 +178,81 @@ function contactLayer(foot, band) {
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   m.name = 'f3dContact'; m.renderOrder = 3; return m;
 }
+// v16.1 decorative upper foot: Benjamin's scan is sole-only, so the upper foot is a generic, decorative translucent shell
+// lofted from the scanned sole outline (illustration only – no measurements come from it). Subtle bone lines inside.
+function decorativeFoot(foot, medialX = -1) {
+  const P = foot.attributes.position, n = P.count;
+  let z0 = Infinity, z1 = -Infinity; for (let i = 0; i < n; i++) { const z = P.getZ(i); if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const NS = 72, NA = 28, L = z1 - z0, dz = L / NS;
+  const xm = new Float32Array(NS).fill(NaN), xx = new Float32Array(NS).fill(NaN), yt = new Float32Array(NS).fill(-Infinity), yb = new Float32Array(NS).fill(Infinity);
+  for (let i = 0; i < n; i++) { const k = Math.min(NS - 1, Math.floor((P.getZ(i) - z0) / dz)); const x = P.getX(i), y = P.getY(i);
+    if (!(x < xx[k])) xx[k] = x; if (!(x > xm[k])) xm[k] = x; if (y > yt[k]) yt[k] = y; if (y < yb[k]) yb[k] = y; }
+  // fill empty slices
+  const fill = a => { for (let k = 0; k < NS; k++) if (!isFinite(a[k])) { let p = k - 1, q = k + 1; while (p >= 0 && !isFinite(a[p])) p--; while (q < NS && !isFinite(a[q])) q++; a[k] = p >= 0 && q < NS ? (a[p] + a[q]) / 2 : p >= 0 ? a[p] : a[q]; } };
+  [xm, xx, yt, yb].forEach(fill);
+  const sm = a => { const b = Float32Array.from(a); for (let k = 1; k < NS - 1; k++) b[k] = (a[k - 1] + 2 * a[k] + a[k + 1]) / 4; return b; };
+  const A1 = sm(sm(xm)), A2 = sm(sm(xx)), YT = sm(yt), YB = sm(yb);
+  // which end is the heel? compare widths of the end quarters
+  const wAt = (a, b) => { let s = 0; for (let k = a; k < b; k++) s += A2[k] - A1[k]; return s / (b - a); };
+  const heelAtZ0 = wAt(Math.floor(NS * 0.08), Math.floor(NS * 0.22)) < wAt(Math.floor(NS * 0.66), Math.floor(NS * 0.78));
+  const tOf = k => { const t = (k + 0.5) / NS; return heelAtZ0 ? t : 1 - t; }; // 0 heel .. 1 toes
+  const prof = t => { // height of the upper foot above the sole, as a fraction of foot length
+    const pts = [[0, 0.2], [0.06, 0.27], [0.14, 0.3], [0.25, 0.29], [0.38, 0.25], [0.5, 0.2], [0.62, 0.16], [0.74, 0.125], [0.86, 0.095], [0.95, 0.07], [1, 0.03]];
+    for (let i = 0; i < pts.length - 1; i++) if (t <= pts[i + 1][0]) { const u = (t - pts[i][0]) / (pts[i + 1][0] - pts[i][0]); const s = u * u * (3 - 2 * u); return (pts[i][1] + (pts[i + 1][1] - pts[i][1]) * s) * L; }
+    return 0.03 * L; };
+  const pos = [], idx = [];
+  for (let k = 0; k < NS; k++) {
+    const t = tOf(k), cx = (A1[k] + A2[k]) / 2, hw = Math.max(2, (A2[k] - A1[k]) / 2) * 0.97, base = YT[k], H = prof(t), z = z0 + (k + 0.5) * dz;
+    // toe tips taper
+    const taper = t > 0.94 ? Math.sqrt(Math.max(0.05, 1 - ((t - 0.94) / 0.06) ** 2)) : t < 0.03 ? Math.sqrt(Math.max(0.2, 1 - ((0.03 - t) / 0.03) ** 2)) : 1;
+    for (let a = 0; a <= NA; a++) { const th = Math.PI * a / NA; pos.push(cx + Math.cos(th) * hw * taper, base - 1 + Math.sin(th) * H * taper, z); }
+  }
+  for (let k = 0; k < NS - 1; k++) for (let a = 0; a < NA; a++) { const p = k * (NA + 1) + a, q = p + NA + 1; idx.push(p, q, p + 1, p + 1, q, q + 1); }
+  // close the toe and heel ends with a fan
+  for (const k of [0, NS - 1]) { const c0 = pos.length / 3; let cx = 0, cy = 0, cz = 0; for (let a = 0; a <= NA; a++) { cx += pos[3 * (k * (NA + 1) + a)]; cy += pos[3 * (k * (NA + 1) + a) + 1]; cz += pos[3 * (k * (NA + 1) + a) + 2]; } pos.push(cx / (NA + 1), cy / (NA + 1), cz / (NA + 1));
+    for (let a = 0; a < NA; a++) { const p = k * (NA + 1) + a; if (k === 0) idx.push(c0, p + 1, p); else idx.push(c0, p, p + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const grp = new THREE.Group(); grp.name = 'f3dDeco';
+  const shell = new THREE.Mesh(g, decoMaterial(0.9)); shell.renderOrder = 2; shell.name = 'f3dDecoShell'; grp.add(shell);
+  // ankle + lower leg: vertical rounded column above the heel
+  const kh = heelAtZ0 ? 5 : NS - 6, cxh = (A1[kh] + A2[kh]) / 2, wh = (A2[kh] - A1[kh]) / 2, zh = z0 + (kh + 0.5) * dz, top = YT[kh] + prof(tOf(kh));
+  const dir = heelAtZ0 ? 1 : -1; // towards the heel end
+  const legH = L * 0.34, r = wh * 0.78;
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r * 1.02, legH, 40, 1, true), decoMaterial(0.85));
+  leg.position.set(cxh, top + legH / 2 - L * 0.06, zh + dir * wh * 0.15); leg.renderOrder = 2; grp.add(leg);
+  const ankleM = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), decoMaterial(0.8)); ankleM.scale.set(r * 1.05, L * 0.11, r * 1.25); ankleM.position.set(cxh, top - L * 0.03, zh + dir * wh * 0.1); grp.add(ankleM);
+  // subtle bones: tibia/fibula, and metatarsals + toe bones following the shell
+  const boneMat = new THREE.MeshBasicMaterial({ color: 0xbcd8f5, transparent: true, opacity: 0.16, depthWrite: false });
+  const bones = new THREE.Group(); bones.name = 'f3dBones';
+  for (const s of [-0.35, 0.35]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.16, r * 0.2, legH * 0.92, 10), boneMat); b.position.set(cxh + s * r, leg.position.y, leg.position.z); bones.add(b); }
+  const zHeel = zh, zToeEnd = heelAtZ0 ? z1 : z0;
+  for (let m = 0; m < 5; m++) {
+    const u = (m - 2) / 2; // -1..1 across
+    const kA = Math.round(NS * (heelAtZ0 ? 0.5 : 0.5)), zA = z0 + NS * 0.5 * dz;
+    const tEnd = 0.9 - Math.abs(u) * 0.06; const zB = heelAtZ0 ? z0 + tEnd * L : z1 - tEnd * L;
+    const kB = Math.min(NS - 1, Math.max(0, Math.floor((zB - z0) / dz))), kM = Math.min(NS - 1, Math.max(0, Math.floor((zA - z0) / dz)));
+    const xA = (A1[kM] + A2[kM]) / 2 + u * (A2[kM] - A1[kM]) * 0.32, xB = (A1[kB] + A2[kB]) / 2 + u * (A2[kB] - A1[kB]) * 0.36;
+    const yA = YT[kM] + prof(tOf(kM)) * 0.42, yB = YT[kB] + prof(tOf(kB)) * 0.45;
+    const a = new THREE.Vector3(xA, yA, zA), b = new THREE.Vector3(xB, yB, yB && zB);
+    const len = a.distanceTo(b); const bone = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.011, L * 0.013, len, 8), boneMat);
+    bone.position.copy(a).add(b).multiplyScalar(0.5); bone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); bones.add(bone);
+    // toe bone
+    const tT = Math.min(0.985, tEnd + 0.07), zC = heelAtZ0 ? z0 + tT * L : z1 - tT * L; const c = new THREE.Vector3(xB + u * 1.5, yB - L * 0.005, zC);
+    const l2 = b.distanceTo(c); if (l2 > 2) { const tb = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.009, L * 0.011, l2, 8), boneMat); tb.position.copy(b).add(c).multiplyScalar(0.5); tb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.clone().sub(b).normalize()); bones.add(tb); }
+  }
+  // heel bone hint
+  const hb = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), boneMat); hb.scale.set(wh * 0.55, L * 0.07, wh * 0.7); hb.position.set(cxh, YT[kh] + L * 0.08, zh); bones.add(hb);
+  grp.add(bones);
+  grp.userData.heelAtZ0 = heelAtZ0;
+  return grp;
+}
+// decorative foot material: translucent blue with a soft rim, normal blending so the shape reads on the dark background
+function decoMaterial(op) {
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#2f7fe0') }, c2: { value: new THREE.Color('#bfe3ff') } },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float d = abs(dot(normalize(vN), normalize(vV))); float f = pow(1.0 - d, 1.6); vec3 col = mix(c1 * (0.55 + 0.45 * d), c2, f); gl_FragColor = vec4(col, (0.26 + 0.6 * f) * op); }',
+    transparent: true, depthWrite: false, side: THREE.DoubleSide });
+}
 // X-ray foot: fresnel rim glow, additive, opacity uniform (0..1)
 function xrayMaterial(op) {
   return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1d64d6') }, c2: { value: new THREE.Color('#a9cbe8') } },
@@ -221,6 +296,12 @@ function sectionPlane(box) {
   const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x7fe7ff, transparent: true, opacity: 0.8 })); m.add(e);
   m.name = 'f3dSection'; m.visible = false; return m;
 }
+// v16.1 exploded view (ref3): the foot (scan + decorative shell) lifted well above a glowing contact-interface layer, insole below
+function applyExplode(g) {
+  if (!g) return; const on = !!S.explode;
+  g.position.y = on ? 78 : 0;
+  const c = g.getObjectByName('f3dContact'); if (c) { c.visible = on && S.layers.contact; c.position.y = on ? -40 : 0; }
+}
 function draw(A, vw, side, src, prep, gap, opts) {
   const { foot, ins } = prep, grp = new THREE.Group(), root = new THREE.Group(); // grp = content in geometry coords, centred inside root so the auto-rotate spins in place
   const G = gridSpec(ins); let grid = null;
@@ -231,15 +312,17 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const footGrp = new THREE.Group(); footGrp.name = 'f3dFootGrp';
   const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01 && S.layers.foot; footGrp.add(footMesh);
   if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = !!S.explode && S.layers.contact; footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
+  let deco = null; try { deco = decorativeFoot(foot, prep.md.medialX); deco.visible = S.layers.foot; footGrp.add(deco); } catch (e) { console.warn('deco foot', e); }
   grp.add(footGrp);
   const fb = new THREE.Box3(); for (const m of [insMesh, footMesh]) { m.geometry.computeBoundingBox(); fb.union(m.geometry.boundingBox); }
+  const fbAll = fb.clone(); if (deco) { footGrp.updateMatrixWorld(true); fbAll.union(new THREE.Box3().setFromObject(deco)); }
   platform(grp, fb); const sp = sectionPlane(fb); grp.add(sp);
   studio(vw);
   const ctr = fb.getCenter(new THREE.Vector3()); grp.position.copy(ctr).multiplyScalar(-1); root.add(grp); vw._f3c = ctr;
   const keep = !!vw.obj && vw._f3side === side && vw._f3kind === src.kind; vw.set(root, keep);
   if (vw.shadow) vw.shadow.visible = false;
   vw.home.set(0, 0, 0); vw.radius = fb.getBoundingSphere(new THREE.Sphere()).radius * 1.02; vw._f3side = side; vw._f3kind = src.kind; vw.medialX = prep.md.medialX; vw._f3box = fb;
-  footGrp.position.y = S.explode ? 30 : 0;
+  applyExplode(footGrp);
   vw._f3frame = () => { if (vw.obj && !vw.el.classList.contains('interacted')) angleView(vw, vw._f3view || 'iso', vw.medialX ?? -1, false); };
   if (!keep) { vw.autoSpin = false; vw._f3view = 'iso'; angleView(vw, 'iso', prep.md.medialX, true); } else vw._f3frame();
   // callouts at heel / arch / ball / toes from the real gap
@@ -259,7 +342,7 @@ function spreadLabels(vw) {
     requestAnimationFrame(tick);
     if (!vw.el.isConnected || vw.el.offsetParent === null || !vw.labels.length) return;
     const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call'));
-    const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0; return { l, w, h, x, y, ox: l.dx || 0, oy: l.dy || 0 }; });
+    const box = L.map(l => { const w = l.el.offsetWidth, h = l.el.offsetHeight; const m = /translate\(\s*([-\d.]+)px,\s*([-\d.]+)px\s*\)\s*$/.exec(l.el.style.transform); const x = m ? +m[1] : 0, y = m ? +m[2] : 0; return { l, w, h, x, y, ox: l.dx || 0, oy: l.dy || 0 }; });
     for (const b of box) { b.cx = b.x - b.ox; b.cy = b.y - b.oy; b.dx = 0; b.dy = 0; }
     for (let it = 0; it < 12; it++) for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
       const a = box[i], b = box[j], ax = a.cx + a.dx, ay = a.cy + a.dy, bx = b.cx + b.dx, by = b.cy + b.dy;
@@ -280,51 +363,34 @@ function spreadLabels(vw) {
   };
   requestAnimationFrame(tick);
 }
-// v16.1 framing: fit the insole + ring to the view by projecting their box corners (works for any canvas size / aspect), centred,
-// leaving room at the bottom for the toolbar. Re-run on resize while the user has not moved the view.
-const _fv = new THREE.Vector3();
-function projectedBox(vw) {
-  const box = vw._f3box; if (!box) return null; vw.obj.updateMatrixWorld(true); vw.camera.updateMatrixWorld(true);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), R = Math.max(size.x, size.z) * 0.62;
-  const pts = [];
-  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push([x, y, z]);
-  for (let a = 0; a < 16; a++) pts.push([c.x + Math.cos(a / 16 * Math.PI * 2) * R, box.min.y - 0.6, c.z + Math.sin(a / 16 * Math.PI * 2) * R]);
-  for (const p of pts) { _fv.set(p[0], p[1], p[2]).applyMatrix4(vw.obj.children[0]?.matrixWorld || vw.obj.matrixWorld).project(vw.camera); const sx = _fv.x * 0.5 + 0.5, sy = -_fv.y * 0.5 + 0.5; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
-  return { x0, x1, y0, y1 };
-}
-function frameToView(vw, aim, dir, dist) {
-  const W = vw.el.clientWidth || 600, Hh = vw.el.clientHeight || 400, phone = W < 520;
-  const top = phone ? 0.1 : 0.06, bottom = 1 - (phone ? 0.16 : 0.17), availH = bottom - top, availW = 0.9, cy = (top + bottom) / 2;
-  const right = new THREE.Vector3(), up = new THREE.Vector3();
-  for (let it = 0; it < 6; it++) {
-    vw.controls.target.copy(aim); vw.camera.position.copy(aim).addScaledVector(dir, dist); vw.camera.lookAt(aim); vw.camera.updateMatrixWorld(true);
-    const b = projectedBox(vw); if (!b) break;
-    const k = Math.max((b.x1 - b.x0) / availW, (b.y1 - b.y0) / availH); if (!isFinite(k) || k <= 0) break;
-    const dx = (b.x0 + b.x1) / 2 - 0.5, dy = (b.y0 + b.y1) / 2 - cy;
-    // world size of one screen fraction at the aim depth
-    const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(vw.camera.fov / 2)), visW = visH * vw.camera.aspect;
-    right.setFromMatrixColumn(vw.camera.matrixWorld, 0); up.setFromMatrixColumn(vw.camera.matrixWorld, 1);
-    aim.addScaledVector(right, dx * visW).addScaledVector(up, -dy * visH);
-    dist *= k;
-    if (Math.abs(k - 1) < 0.01 && Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) break;
-  }
-  vw.controls.target.copy(aim); vw.camera.position.copy(aim).addScaledVector(dir, dist); vw.camera.lookAt(aim);
+// v16.1 framing (standard): world-space Box3 of the insole mesh after all transforms, distance from its bounding sphere, target = box centre.
+function frameInsole(vw, dir, zoom) {
+  const ins = vw.obj.getObjectByName('f3dInsole'); if (!ins) return null;
+  vw.obj.rotation.y = 0; vw.obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(ins); const deco = vw.obj.getObjectByName('f3dDecoShell'); if (deco && deco.visible) box.union(new THREE.Box3().setFromObject(deco));
+  const fg = vw.obj.getObjectByName('f3dFootGrp'); if (S.explode && fg) box.union(new THREE.Box3().setFromObject(fg));
+  const sph = box.getBoundingSphere(new THREE.Sphere()), c = box.getCenter(new THREE.Vector3());
+  const aspect = vw.camera.aspect || 1;
+  const dist = sph.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * 0.8 * Math.max(1, 1 / aspect) * (zoom || 1);
+  vw.controls.target.copy(c);
+  vw.camera.up.set(0, 1, 0);
+  vw.camera.position.copy(c).addScaledVector(dir, dist);
+  vw.camera.lookAt(c); vw.controls.update?.();
+  return { c, dist };
 }
 function angleView(vw, name, medialX = -1, intro = false) {
   if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0; if (name) vw._f3view = name;
-  const out = -medialX, D = { iso: [out * 0.75, 0.62, 0.85], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
+  const out = -medialX, D = { iso: [out * 0.95, 0.3, 0.62], explode: [out * 0.9, 0.34, 0.7], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
-  let fit = vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * S.zoom;
-  const aim = vw.home.clone();
-  vw.camera.up.set(0, 1, 0); vw.el.style.position ||= 'relative';
-  if (vw._f3box && name !== 'top' && name !== 'sole') { frameToView(vw, aim, dir, fit); fit = vw.camera.position.distanceTo(aim); } else { vw.controls.target.copy(aim); }
+  const fr = frameInsole(vw, dir, S.zoom);
+  const aim = fr ? fr.c : vw.home.clone();
+  const fit = fr ? fr.dist : vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * S.zoom;
   const p1 = aim.clone().addScaledVector(dir, fit);
   if (intro && !RM) { const p0 = aim.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(aim);
     vw.tween = { t0: performance.now(), p0, p1, u0: new THREE.Vector3(0, 1, 0), u1: new THREE.Vector3(0, 1, 0), r0: 0 };
     setTimeout(() => { if (vw.obj && !vw.el.classList.contains('interacted')) vw.autoSpin = S.spin; }, 700); }
-  else { vw.camera.position.copy(p1); vw.camera.lookAt(aim); vw.controls.update?.(); }
 }
-function setOpacity(vw) { const f = vw?.obj?.getObjectByName('f3dFoot'); if (f) { f.material.uniforms.op.value = S.opacity; f.visible = S.opacity > 0.01; } }
+function setOpacity(vw) { const d = vw?.obj?.getObjectByName('f3dDeco'); if (d) d.traverse(o => { if (o.material?.uniforms?.op) o.material.uniforms.op.value = Math.max(0.15, S.opacity); }); const f = vw?.obj?.getObjectByName('f3dFoot'); if (f) { f.material.uniforms.op.value = S.opacity; f.visible = S.opacity > 0.01; } }
 // cross-section canvas: foot points over the insole top profile, gap colour
 function drawSection(cv, sec) {
   const ctx = cv.getContext('2d'), w = cv.width, h = cv.height; ctx.clearRect(0, 0, w, h);
@@ -366,7 +432,7 @@ export function mountFit3D(host, opts) {
     else if (a === 'explode') { setExplode(!S.explode); b.classList.toggle('on', S.explode); opts.onExplode?.(S.explode); }
     else { const f = a === 'in' ? 0.82 : 1.22; S.zoom = Math.min(2.2, Math.max(0.45, S.zoom * f)); const d = vw.camera.position.clone().sub(vw.controls.target); vw.camera.position.copy(vw.controls.target).addScaledVector(d, f); } });
   qa('[data-f3v]').forEach(b => { b.onclick = () => angleView(vw, b.dataset.f3v, vw.medialX ?? -1, false); });
-  const ex = q('[data-explode]'); if (ex) { ex.checked = !!S.explode; ex.onchange = () => { S.explode = ex.checked; const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) g.position.y = S.explode ? 30 : 0; }; }
+  const ex = q('[data-explode]'); if (ex) { ex.checked = !!S.explode; ex.onchange = () => { S.explode = ex.checked; const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); }; }
   const srcEl = q('[data-src]'), busy = q('[data-busy]'); if (srcEl) srcEl.textContent = 'Loading the insole…'; busy?.classList.add('on'); viewEl.classList.remove('f3d-in');
   const my = ++S.token;
   engineFor(A, side, opts.customer, opts.order, opts).then(async src => {
@@ -390,9 +456,9 @@ export function mountFit3D(host, opts) {
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
-export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) g.position.y = S.explode ? 30 : 0; const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); }
+export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); }
 export const isExploded = () => S.explode;
-export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
+export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
 export const layersOf = () => ({ ...S.layers });
 // still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
 export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
