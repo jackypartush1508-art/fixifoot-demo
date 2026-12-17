@@ -346,11 +346,44 @@ function spreadLabels(vw) {
       for (let i = 1; i < list.length; i++) { const p = list[i - 1], c = list[i]; const need = (p.h + c.h) / 2 + gapY; if (c.cy < p.cy + need) c.cy = p.cy + need; }
       const last = list[list.length - 1]; if (last && last.cy + last.h / 2 > bot) { last.cy = bot - last.h / 2; for (let i = list.length - 2; i >= 0; i--) { const n = list[i + 1], c = list[i]; const need = (n.h + c.h) / 2 + gapY; if (c.cy > n.cy - need) c.cy = n.cy - need; } }
     };
-    if (narrow) { place(box, box.filter(b => b.vx < W / 2).length >= box.length / 2 ? 1 : -1); }
-    else {
-      const left = box.filter(b => b.vx < W * 0.42), right = box.filter(b => !left.includes(b));
-      if (!left.length && right.length > 3) { right.sort((a, b) => a.vx - b.vx); left.push(...right.splice(0, Math.floor(right.length / 2))); }
-      place(left, -1); place(right, 1);
+    // projected screen box of the insole (+ foot in the normal view), so label columns never sit on the insole
+    const pbox = (() => { try { const names = S.explode ? ['f3dInsole', 'f3dFootGrp'] : ['f3dInsole', 'f3dFoot']; const bb = new THREE.Box3(); vw.obj.updateMatrixWorld(true);
+      for (const n of names) { const o = vw.obj.getObjectByName(n); if (o && o.visible !== false) bb.union(new THREE.Box3().setFromObject(o)); } if (bb.isEmpty()) return null;
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; const v = new THREE.Vector3();
+      for (let i = 0; i < 8; i++) { v.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).project(vw.camera); const sx = (v.x * .5 + .5) * W, sy = (-v.y * .5 + .5) * Hh; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+      return { x0, x1, y0, y1 }; } catch (e) { return null; } })();
+    if (S.explode) {
+      // exploded view: side columns (v16.3 item 3), pushed outward past the insole if the column would cover it
+      let Lx = null, Rx = null;
+      if (narrow && box.length > 2) { /* v16.3: phone exploded view - split labels into left/right columns instead of bunching on one side */ const left = box.filter(b => b.vx < W * 0.42), right = box.filter(b => !left.includes(b)); if (!left.length && right.length > 3) { right.sort((a, b) => a.vx - b.vx); left.push(...right.splice(0, Math.floor(right.length / 2))); } if (right.length > left.length + 1) { right.sort((a, b) => a.vx - b.vx); left.push(...right.splice(0, Math.floor((right.length - left.length) / 2))); } place(left, -1); place(right, 1); if (pbox) { for (const b of left) if (b.cx + b.w / 2 > pbox.x0 - 4 && pbox.x0 - 4 - b.w >= 2) b.cx = pbox.x0 - 4 - b.w / 2; for (const b of right) if (b.cx - b.w / 2 < pbox.x1 + 4 && pbox.x1 + 4 + b.w <= W - 2) b.cx = pbox.x1 + 4 + b.w / 2; } }
+      else if (narrow) { const side = box.filter(b => b.vx < W / 2).length >= box.length / 2 ? 1 : -1; place(box, side); if (pbox) for (const b of box) { if (side < 0 && b.cx + b.w / 2 > pbox.x0 - 6 && pbox.x0 - 6 - b.w >= 4) b.cx = pbox.x0 - 6 - b.w / 2; if (side > 0 && b.cx - b.w / 2 < pbox.x1 + 6 && pbox.x1 + 6 + b.w <= W - 4) b.cx = pbox.x1 + 6 + b.w / 2; } }
+      else {
+        const left = box.filter(b => b.vx < W * 0.42), right = box.filter(b => !left.includes(b));
+        if (!left.length && right.length > 3) { right.sort((a, b) => a.vx - b.vx); left.push(...right.splice(0, Math.floor(right.length / 2))); }
+        place(left, -1); place(right, 1);
+        if (pbox) { for (const b of left) if (b.cx + b.w / 2 > pbox.x0 - 6 && pbox.x0 - 6 - b.w >= 4) b.cx = pbox.x0 - 6 - b.w / 2;
+          for (const b of right) if (b.cx - b.w / 2 < pbox.x1 + 6 && pbox.x1 + 6 + b.w <= W - 4) b.cx = pbox.x1 + 6 + b.w / 2; }
+      }
+    } else {
+      // normal view: labels stay near their anchor points (ref5), pushed a little away from the centre of the anchors, with collision avoidance
+      const mx = box.reduce((s, b) => s + b.vx, 0) / box.length, my = box.reduce((s, b) => s + b.vy, 0) / box.length;
+      for (const b of box) {
+        const dxa = b.vx - mx, dya = b.vy - my, len = Math.hypot(dxa, dya) || 1;
+        const ux = Math.abs(dxa) < 6 ? 0 : dxa / len, uy = dya / len;
+        b.cx = b.vx + ux * (b.w / 2 + 18); b.cy = b.vy + (uy >= 0 ? 1 : -1) * (b.h / 2 + 16) * (Math.abs(uy) < 0.25 ? 0.6 : 1) + uy * 10;
+      }
+      const hit = (a, b, pad = 5) => Math.abs(a.cx - b.cx) < (a.w + b.w) / 2 + pad && Math.abs(a.cy - b.cy) < (a.h + b.h) / 2 + pad;
+      for (let it = 0; it < 60; it++) {
+        let moved = false;
+        for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
+          const a = box[i], b = box[j]; if (!hit(a, b)) continue; moved = true;
+          const oy = (a.h + b.h) / 2 + 7 - Math.abs(a.cy - b.cy), ox = (a.w + b.w) / 2 + 7 - Math.abs(a.cx - b.cx);
+          if (oy <= ox) { const s = a.cy <= b.cy ? -1 : 1; a.cy += s * oy / 2; b.cy -= s * oy / 2; }
+          else { const s = a.cx <= b.cx ? -1 : 1; a.cx += s * ox / 2; b.cx -= s * ox / 2; }
+        }
+        for (const b of box) { b.cx = Math.max(6 + b.w / 2, Math.min(W - 6 - b.w / 2, b.cx)); b.cy = Math.max(top + b.h / 2, Math.min(bot - b.h / 2, b.cy)); }
+        if (!moved) break;
+      }
     }
     let lines = '';
     for (const b of box) {
@@ -381,7 +414,7 @@ function frameInsole(vw, dir, zoom) {
   vw.camera.up.set(0, 1, 0);
   // v16.1: fit by projection so the foot + insole fill ~72% of the view width (and stay clear of the toolbar)
   let d = dist; const corners = []; for (let i = 0; i < 8; i++) corners.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
-  const fx = 0.74 * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.62 : 0.9) * (zoom ? 1 / zoom : 1);
+  const fx = (S.explode ? Math.max(0.4, Math.min(0.66, 1 - 2 * 160 / Math.max(1, vw.el.clientWidth))) : 0.74) * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.76 : 0.9) * (zoom ? 1 / zoom : 1);
   for (let it = 0; it < 3; it++) { vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld(); vw.camera.updateProjectionMatrix?.();
     let ex = 0, ey = 0, cy = 0, y0 = Infinity, y1 = -Infinity; const v = new THREE.Vector3();
     for (const p of corners) { v.copy(p).project(vw.camera); ex = Math.max(ex, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -471,7 +504,7 @@ export function mountFit3D(host, opts) {
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
-export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); }
+export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.explode && S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); } } // v16.3: re-frame so the exploded stack leaves room for the side label columns
 export const isExploded = () => S.explode;
 export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on && S.explode; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
 export const layersOf = () => ({ ...S.layers });
@@ -488,10 +521,10 @@ export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
 export function snapExploded() {
   const vw = [...S.viewers.entries()].find(([el, v]) => el.isConnected && v.obj)?.[1]; if (!vw) return null;
   const g = vw.obj.getObjectByName('f3dFootGrp'); if (!g) return null;
-  const keep = { p: (vw.tween?.p1 || vw.camera.position).clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ex: S.explode, labels: vw.labels.map(l => l.el.style.visibility) };
+  const keep = { p: (vw.tween?.p1 || vw.camera.position).clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ex: S.explode, view: vw._f3view, labels: vw.labels.map(l => l.el.style.visibility) };
   let url = null;
   try { S.explode = true; applyExplode(g); angleView(vw, 'explode', vw.medialX ?? -1, false); vw.labels.forEach(l => l.el.style.visibility = 'hidden'); vw.renderer.render(vw.scene, vw.camera); url = vw.renderer.domElement.toDataURL('image/jpeg', 0.85); }
-  finally { S.explode = keep.ex; applyExplode(g); vw.labels.forEach((l, i) => l.el.style.visibility = keep.labels[i] || ''); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; vw.renderer.render(vw.scene, vw.camera); }
+  finally { S.explode = keep.ex; applyExplode(g); vw.labels.forEach((l, i) => l.el.style.visibility = keep.labels[i] || ''); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; vw._f3view = keep.view; vw.renderer.render(vw.scene, vw.camera); }
   return url;
 }
 export function setView(name) { for (const [el, vw] of S.viewers) if (el.isConnected) angleView(vw, name, vw.medialX ?? -1, false); }
