@@ -417,6 +417,44 @@
 <script src="rules.js"></script>
 <script src="assets/foot-scan.js"></script>
 <script type="module" src="app.js"></script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+<div id="appVer" style="position:fixed;right:6px;bottom:4px;z-index:40;font:600 11px/1 system-ui,sans-serif;color:#6b7c8a;background:rgba(255,255,255,.75);padding:3px 6px;border-radius:8px;pointer-events:none">v15.5</div>
+<noscript><div style="padding:20px;font-family:sans-serif">Fixifoot needs JavaScript. Please turn on JavaScript in Chrome and reload.</div></noscript>
+<script>
+/* v15.5 boot guard + service worker updates */
+(function () {
+  var VER = '15.5';
+  function banner(msg, withReload) {
+    if (document.getElementById('bootFail')) return;
+    var d = document.createElement('div'); d.id = 'bootFail';
+    d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:24px;z-index:999;background:#fff;border:2px solid #c62828;border-radius:14px;padding:14px;font:15px/1.4 system-ui,sans-serif;color:#222;box-shadow:0 6px 24px rgba(0,0,0,.2)';
+    d.innerHTML = '<b>Fixifoot could not load (v' + VER + ').</b><br>' + msg + (withReload ? '<br><button id="bootReload" style="margin-top:10px;padding:12px 18px;font-size:16px;border-radius:10px;border:0;background:#0077cc;color:#fff">Reload</button> <button id="bootReset" style="margin-top:10px;padding:12px 18px;font-size:16px;border-radius:10px;border:1px solid #999;background:#fff">Clear old version & reload</button>' : '');
+    document.body.appendChild(d);
+    var sp = document.getElementById('splash'); if (sp) sp.remove();
+    var rb = document.getElementById('bootReload'); if (rb) rb.onclick = function () { location.reload(); };
+    var rs = document.getElementById('bootReset'); if (rs) rs.onclick = function () {
+      var jobs = [];
+      try { if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+      try { if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+      Promise.all(jobs).catch(function () {}).then(function () { location.replace(location.pathname + '?fresh=' + Date.now()); });
+    };
+  }
+  window.addEventListener('error', function (e) { if (e && e.target && (e.target.tagName === 'SCRIPT')) banner('A program file did not load. Check the internet connection and tap Reload.', true); }, true);
+  setTimeout(function () { if (!window.__fixiApp) banner('The app did not start. Tap Reload; if it still shows an old version, tap “Clear old version & reload”.', true); }, 15000);
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  var hadController = !!navigator.serviceWorker.controller, reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!hadController || reloaded) return; // first install: nothing to refresh
+    reloaded = true;
+    try { if (sessionStorage.getItem('fxSwReloaded') === VER) return; sessionStorage.setItem('fxSwReloaded', VER); } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+    var check = function () { try { reg.update().catch(function () {}); } catch (e) {} };
+    check();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+    setInterval(check, 5 * 60 * 1000);
+  }).catch(function () {});
+})();
+</script>
 </body>
 </html>

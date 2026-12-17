@@ -489,3 +489,8 @@ Staff → **Production** (button next to Customers). Modules: production.js (boa
 ## v15.4 – engine URL
 - Default engine: `window.FIXI_ENGINE_URL` in config.js (Cloudflare tunnel from the box).
 - Staff → Full staff dashboard → ⚙️ Settings → “3D print engine”: Engine URL + Save, **Test connection** (GET /health → ✅ OK / ❌ Failed), Use default. A URL saved on a device (localStorage `fxEngineUrl`) overrides the default; empty = default.
+
+## v15.5 – updates reach phones
+- Service worker: HTML, JS, CSS and manifest are fetched with `cache: no-store` (GitHub Pages sends max-age=600), old caches deleted on activate, skipWaiting + clients.claim.
+- Page: registers `sw.js` with `updateViaCache: none`, checks for updates on load, when the tab becomes visible and every 5 min; reloads once when a new service worker takes over an existing install.
+- Visible version badge “v15.5” bottom-right. If the app does not start within 15 s, a message offers Reload / “Clear old version & reload”.
