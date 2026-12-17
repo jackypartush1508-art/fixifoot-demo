@@ -175,3 +175,5 @@ body.fx-adv .adv-hide{display:none!important}
 .pd-flag.pd-cat{background:#eef6ff;color:#1d5fa8}
 @media (max-width:640px){.wz-cats,.wz-sandal{grid-template-columns:1fr}.wz-cat{min-height:200px}.wz-cat img{height:120px}}
 .wz-note{display:block;color:#8a5d00;font-size:13px;margin-top:6px}
+
+.wz-ben{border:2px solid #0a7d3b;background:#f1fbf4}

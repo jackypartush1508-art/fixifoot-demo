@@ -61,9 +61,22 @@ function step1() {
     (W.newMode ? '<div class="card wz-card"><label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off"></label><label class="field">Mobile (optional)<input id="wzPhone" class="wz-in" inputmode="tel" placeholder="09xx xxx xxxx"></label></div>' + bottom(true, true, 'Next →') +
       '<button class="btn ghost wz-link" id="wzOld">Find an existing customer instead</button>'
     : '<button class="btn ghost wz-link" id="wzType">← ' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + ' · change</button><button class="btn primary big wz-wide" id="wzNew">＋ New customer</button><input id="wzQ" class="wz-in wz-search" placeholder="🔍 Search name or mobile" value="' + esc(W.q) + '">' +
+      '<button class="wz-row wz-ben" id="wzBen"><b>👤 Benjamin</b><small>EZSTEP scan ready · tap to continue</small><span>›</span></button>' +
       '<div class="wz-list">' + (list.length ? list.map(c => '<button class="wz-row" data-cid="' + esc(c.id) + '"><b>' + esc(c.name || 'No name') + '</b><small>' + esc(c.phone || '') + (Object.keys(c.feet || {}).length ? ' · scan saved' : '') + (c.orders?.length ? ' · ' + c.orders.length + ' order' + (c.orders.length > 1 ? 's' : '') : '') + '</small><span>›</span></button>').join('') : '<p class="muted">No customers found.</p>') + '</div>');
 }
 function freshState() { const s = A.state; s.rx = null; s.edit = null; s.feet = {}; s.uploaded = {}; s.qa = {}; s.staffAdds = new Set(); s.staffRemoves = new Set(); s.archOverride = {}; s.fitOver = {}; s.customerId = null; W.res = {}; W.sug = {}; }
+/* v15.6: Benjamin's EZSTEP scans ship with the site (assets/scans), so a phone needs no file upload */
+const BEN_FILES = { R: 'assets/scans/benjamin-right.stl', L: 'assets/scans/benjamin-left.stl' };
+const isBen = n => /benj|binyamin|בנימין/i.test(String(n || ''));
+async function loadBenjaminScans() {
+  A.toast("Loading Benjamin's scan…");
+  for (const [sd, url] of Object.entries(BEN_FILES)) {
+    const res = await fetch(url, { cache: 'no-cache' }); if (!res.ok) throw new Error('scan file not available (' + res.status + ')');
+    const buf = await res.arrayBuffer(); const name = 'Benjamin-' + (sd === 'R' ? 'right' : 'left') + '.stl';
+    const r = await A.ingestScan(new File([buf], name)); window.__fixiFit.applyAligned(r.res, name, r.raw);
+  }
+  A.recompute(); W.res = {}; W.sug = {};
+}
 function bind1() {
   $('#wzBack') && ($('#wzBack').onclick = () => go(1)); $('#wzType') && ($('#wzType').onclick = () => go(1));
   if (W.newMode) {
@@ -73,6 +86,12 @@ function bind1() {
     return;
   }
   $('#wzNew').onclick = () => { W.newMode = true; render(); };
+  $('#wzBen') && ($('#wzBen').onclick = async () => {
+    const c = A.crmAll().find(x => isBen(x.name)); freshState();
+    if (c) { A.loadCustomer(c); A.state.rx = null; A.state.edit = null; W.cust = { id: c.id, name: c.name, phone: c.phone }; } else W.cust = { name: 'Benjamin', phone: '', isNew: true };
+    W.showName = false; setDefaultProduct(true); A.state.feet = {}; A.state.uploaded = {};
+    go(3); try { await loadBenjaminScans(); } catch (e) { A.toast("Could not load Benjamin's scan: " + e.message, 5000); }
+    render(); });
   const q = $('#wzQ'); q.oninput = () => { W.q = q.value; const pos = q.selectionStart; render(); const q2 = $('#wzQ'); q2.focus(); q2.setSelectionRange(pos, pos); };
   $$('[data-cid]').forEach(b => b.onclick = () => { const c = A.crmAll().find(x => x.id === b.dataset.cid); if (!c) return; freshState(); A.loadCustomer(c); A.state.rx = null; A.state.edit = null; setDefaultProduct(true); W.cust = { id: c.id, name: c.name, phone: c.phone }; go(3); });
 }
@@ -87,11 +106,13 @@ function step2() {
     '<div class="wz-feet">' + SIDES.map(footLine).join('') + '</div>' +
     '<label class="btn primary big wz-wide wz-file">⬆ Upload scan files<input type="file" id="wzFile" accept=".stl,.obj,.ply,.zip,model/stl,*/*" multiple hidden></label>' +
     '<p class="wz-hint">Choose the left and right files together (STL / OBJ / PLY / ZIP). The app finds which foot is which.</p>' +
+    '<button class="btn ghost big wz-wide" id="wzBenScan">🦶 ' + (SIDES.some(s => A.state.feet[s]) ? 'Use saved scan: ' : 'Load ') + 'Benjamin (EZSTEP left + right)</button>' +
     '<button class="btn ghost big wz-wide" id="wzPhoto">📷 Take photos with this phone</button>' +
     bottom(true, true, 'Next →', !have.length);
 }
 function bind2() {
   $('#wzBack').onclick = () => go(2);
+  $('#wzBenScan').onclick = async () => { try { A.state.feet = {}; A.state.uploaded = {}; await loadBenjaminScans(); if (!W.cust) W.cust = { name: 'Benjamin', phone: '', isNew: true }; A.toast(`✓ Benjamin's scan loaded (left + right)`); } catch (e) { A.toast(`Could not load Benjamin's scan: ` + e.message, 5000); } render(); };
   $('#wzPhoto').onclick = () => { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=capture]')?.click(), 50); };
   $('#wzFile').onchange = async e => { const files = [...(e.target.files || [])]; if (!files.length) return;
     for (const f of files) { try { const r = await A.ingestScan(f); const side = window.__fixiFit.applyAligned(r.res, r.name || f.name, r.raw); A.toast('✓ ' + sideName(side) + ' foot loaded'); } catch (er) { console.warn(er); A.toast('Could not read ' + f.name + ': ' + er.message, 4500); } }

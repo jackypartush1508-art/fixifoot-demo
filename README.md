@@ -494,3 +494,6 @@ Staff → **Production** (button next to Customers). Modules: production.js (boa
 - Service worker: HTML, JS, CSS and manifest are fetched with `cache: no-store` (GitHub Pages sends max-age=600), old caches deleted on activate, skipWaiting + clients.claim.
 - Page: registers `sw.js` with `updateViaCache: none`, checks for updates on load, when the tab becomes visible and every 5 min; reloads once when a new service worker takes over an existing install.
 - Visible version badge “v15.5” bottom-right. If the app does not start within 15 s, a message offers Reload / “Clear old version & reload”.
+
+## v15.6 – Benjamin scan
+- Wizard customer step: “👤 Benjamin · EZSTEP scan ready” row. Scan step: “Load / Use saved scan: Benjamin (EZSTEP left + right)”. Both load `assets/scans/benjamin-right.stl` and `benjamin-left.stl` (copies of /workspace/fixifoot-scans), no upload needed, works offline.
