@@ -402,3 +402,15 @@ body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { co
 @media (max-width: 600px) { body.fx-dash .dash > * { min-width: 0; max-width: 100%; } body.fx-dash .dash .dn { overflow-x: auto; } body.fx-dash .dash .d-acc { min-width: 0; } }
 @media (max-width: 600px) { body.fx-dash .dash { gap: 6px; } body.fx-dash .df { gap: 6px; } .d-accbtn { min-height: 44px; padding: 8px 14px; } }
 @media (max-width: 600px) { .d-acc .d-accin > h4 { display: none; } }
+/* v16.3 item 6: intake hero glow (ref4) - cyan glow behind the foot, brighter insole accent, subtle glowing ellipse floor rings */
+.wz-intake-hero::before { width: 96%; background: radial-gradient(ellipse at 50% 52%, rgba(40,190,255,.34), rgba(25,120,220,.14) 42%, transparent 70%); filter: blur(2px); }
+.wz-intake-hero img { position: relative; z-index: 1; filter: brightness(1.18) saturate(1.12) drop-shadow(0 0 26px rgba(60,200,255,.42)) drop-shadow(0 0 60px rgba(30,140,240,.25)); }
+.wz-intake-hero::after { content: ''; position: absolute; z-index: 0; left: 50%; bottom: 3%; width: 92%; height: 24%; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
+  background:
+    radial-gradient(ellipse closest-side at 50% 50%, rgba(50,190,255,.26) 0%, rgba(40,160,240,.10) 55%, transparent 78%),
+    radial-gradient(ellipse closest-side at 50% 50%, transparent 0 61%, rgba(120,230,255,.85) 62.5% 64.5%, rgba(80,210,255,.25) 66%, transparent 70%),
+    radial-gradient(ellipse closest-side at 50% 50%, transparent 0 80%, rgba(90,215,255,.55) 81.5% 83.5%, transparent 87%),
+    radial-gradient(ellipse closest-side at 50% 50%, transparent 0 95%, rgba(70,190,255,.28) 96.5% 98%, transparent 100%);
+}
+.wz-intake-hero .wz-hero-floor, .wz-intake-hero::after { box-shadow: 0 0 34px rgba(50,190,255,.18); }
+@media (max-width: 800px) { .wz-intake-hero::after { bottom: 0; width: 96%; height: 26%; } .wz-intake-hero::before { width: 100%; } }
