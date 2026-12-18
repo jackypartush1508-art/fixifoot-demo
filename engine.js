@@ -70,6 +70,52 @@ export function label3D(md, plan, geo) {
   m.position.set(plan.centerX, y, md.zOfU(plan.centerU)); m.renderOrder = 5; return m;
 }
 
+/* ================= v17.0 engine API key (kept only on this device, never in the public code) ================= */
+const KEY_STORE = 'fxEngineKey';
+export const engineKey = () => { try { return (localStorage.getItem(KEY_STORE) || '').trim(); } catch { return ''; } };
+export const hasEngineKey = () => !!engineKey();
+export function setEngineKey(k) { k = String(k || '').trim(); try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {} try { window.dispatchEvent(new CustomEvent('fx-engine-key')); } catch {} return !!k; }
+export const engineKeyHeaders = () => { const k = engineKey(); return k ? { 'X-API-Key': k } : {}; };
+// #engineKey=<key> on load: save it on this device, then strip the hash from the address bar at once
+(function readKeyFromHash() {
+  try { const h = location.hash || ''; const m = /(?:^#|[#&])engineKey=([^&]+)/.exec(h);
+    if (!m) return; let k = m[1]; try { k = decodeURIComponent(k); } catch {}
+    setEngineKey(k);
+    const rest = h.replace(/(^#|[#&])engineKey=[^&]+/, '$1').replace(/[#&]+$/, '');
+    history.replaceState(null, '', location.pathname + location.search + (rest && rest !== '#' ? rest : ''));
+  } catch {}
+})();
+// protected engine files (/files/{job}/{filename}): fetch with the key and download as a blob
+export async function fetchEngineFile(u, name) {
+  const base = engineUrl(), url = /^https?:/i.test(u) ? u : base + (u.startsWith('/') ? '' : '/') + u;
+  if (new URL(url).origin !== new URL(base).origin) throw new Error('not an engine file URL');
+  const r = await fetch(url, { headers: engineKeyHeaders(), cache: 'no-store' });
+  if (!r.ok) { const e = new Error('engine file HTTP ' + r.status); e.status = r.status; throw e; }
+  const blob = await r.blob();
+  if (name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+  return blob;
+}
+let clearFitCacheHook = () => {};
+export function onEngineKeySaved(fn) { clearFitCacheHook = fn; }
+// staff modal: masked input, Save / Clear, status
+export function openEngineKeyModal() {
+  document.getElementById('fxKeyModal')?.remove();
+  const d = document.createElement('div'); d.id = 'fxKeyModal'; d.className = 'fx-key-modal'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'fxKeyTitle');
+  const saved = hasEngineKey();
+  d.innerHTML = '<div class="fx-key-box"><h3 id="fxKeyTitle">Engine API Key</h3>' +
+    '<p class="fx-key-status ' + (saved ? 'ok' : 'no') + '" id="fxKeyStatus">' + (saved ? '✓ An API key is saved on this device' : '✕ No API key saved on this device') + '</p>' +
+    '<p class="fx-key-note">The key lets this device use the Fixifoot print engine. It is stored only in this browser and sent as a request header.</p>' +
+    '<label class="fx-key-lbl">API key<input id="fxKeyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (saved ? '••••••••  (type to replace)' : 'Paste the engine API key') + '"></label>' +
+    '<div class="fx-key-actions"><button type="button" class="btn primary" id="fxKeySave">Save</button><button type="button" class="btn ghost" id="fxKeyClear">Clear</button><button type="button" class="btn ghost" id="fxKeyClose">Close</button></div></div>';
+  document.body.appendChild(d);
+  const close = () => d.remove();
+  d.addEventListener('click', e => { if (e.target === d) close(); });
+  d.querySelector('#fxKeyClose').onclick = close;
+  d.querySelector('#fxKeySave').onclick = () => { const v = d.querySelector('#fxKeyIn').value.trim(); const st = d.querySelector('#fxKeyStatus'); if (!v) { st.textContent = 'Type or paste a key first'; return; } setEngineKey(v); try { clearFitCacheHook(); } catch {} close(); window.dispatchEvent(new CustomEvent('fx-engine-retry')); };
+  d.querySelector('#fxKeyClear').onclick = () => { setEngineKey(''); d.querySelector('#fxKeyIn').value = ''; const st = d.querySelector('#fxKeyStatus'); st.textContent = '✕ No API key saved on this device'; st.className = 'fx-key-status no'; };
+  setTimeout(() => d.querySelector('#fxKeyIn').focus(), 50);
+}
+
 /* ========================= engine adapter ========================= */
 export const ENGINE_VERSION = 'fixifoot-engine/1';
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '');
@@ -82,7 +128,7 @@ export async function testEngine(url = engineUrl(), timeoutMs = 15000) {
   url = normUrl(url); if (!url) return { ok: false, error: 'no engine URL' };
   const t0 = performance.now(), ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const r = await fetch(url + '/health', { method: 'GET', cache: 'no-store', signal: ac.signal, ...(localStorage.getItem('fxEngineKey') ? { headers: { 'X-API-Key': localStorage.getItem('fxEngineKey') } } : {}) });
+    const r = await fetch(url + '/health', { method: 'GET', cache: 'no-store', signal: ac.signal, ...(hasEngineKey() ? { headers: engineKeyHeaders() } : {}) });
     const ms = Math.round(performance.now() - t0); let j = null; try { j = await r.json(); } catch {}
     if (!r.ok) return { ok: false, status: r.status, ms, error: 'HTTP ' + r.status };
     if (!j || (j.status && j.status !== 'ok')) return { ok: false, status: r.status, ms, error: 'unexpected answer' + (j?.status ? ' (' + j.status + ')' : ' (not the Fixifoot engine)') };
@@ -120,19 +166,33 @@ export function checkEngineResult(r) {
   if (r.version && !String(r.version).startsWith('fixifoot-engine/')) e.push('unknown version ' + r.version);
   if (r.status && r.status !== 'ok') e.push('engine status: ' + r.status + (r.error ? ' – ' + r.error : ''));
   if (r.contact && typeof r.contact.percent !== 'number') e.push('contact.percent must be a number');
-  if (r.insole && !(r.insole.data || r.insole.url)) e.push('insole needs data (base64) or url');
+  if (r.insole && !(r.insole.data || r.insole.url || r.aligned?.insole_stl_b64)) e.push('insole needs data (base64) or url');
   if (r.contact?.heatmap && !['per-vertex', 'grid'].includes(r.contact.heatmap.kind)) e.push('heatmap.kind must be per-vertex or grid');
   return e;
 }
 export async function callEngine(req, { timeoutMs = 120000 } = {}) {
   const url = engineUrl(); if (!url) throw new Error('No engine URL set');
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
-  try { const r = await fetch(url + '/v1/insole', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(localStorage.getItem('fxEngineKey') ? { 'X-API-Key': localStorage.getItem('fxEngineKey') } : {}) }, body: JSON.stringify(req), signal: ac.signal }); if (!r.ok) throw new Error('engine HTTP ' + r.status); return await r.json(); }
+  // v17.0: compact=1 (aligned pair once, heatmap only as *_b64) + X-API-Key header (never in the query string)
+  const body = { ...req, compact: true };
+  try {
+    const r = await fetch(url + '/v1/insole?compact=1', { method: 'POST', headers: { 'Content-Type': 'application/json', ...engineKeyHeaders() }, body: JSON.stringify(body), signal: ac.signal });
+    if (!r.ok) { const e = new Error('engine HTTP ' + r.status); e.status = r.status; try { const j = await r.json(); e.detail = typeof j?.detail === 'string' ? j.detail : (j?.error || null); } catch {} throw e; }
+    const j = await r.json();
+    if (j && typeof j === 'object' && j.status === 'error') { const e = new Error('engine status error'); e.status = 422; e.detail = j.error ? String(j.error).replace(/\S*\/\S*/g, '') : null; throw e; }
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') { const x = new Error('engine timeout'); x.status = 0; x.timeout = true; throw x; }
+    if (e.status == null) { const x = new Error('engine not reachable'); x.status = 0; x.network = true; throw x; }
+    throw e;
+  }
   finally { clearTimeout(t); }
 }
 export function decodeInsole(A, r) { // -> three geometry in the app frame (Y-up), or null
-  const ins = r?.insole; if (!ins?.data || (ins.format || 'stl') !== 'stl') return null;
-  const s = atob(ins.data), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  const ins = r?.insole; let data = ins?.data || null;
+  if (!data && typeof r?.aligned?.insole_stl_b64 === 'string') data = r.aligned.insole_stl_b64; // v17.0 compact=1: STL only in aligned
+  if (!data || (ins?.format || 'stl') !== 'stl') return null;
+  const s = atob(data.replace(/^data:[^,]*,/, '')), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
   const g = new A.STLLoader().parse(u.buffer); g.userData.buf = u.buffer; return g;
 }
 // compact record stored on the order (no mesh payloads)

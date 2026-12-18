@@ -3,7 +3,7 @@
 // Everything else (full Rx form, edits, sections, numbers) lives behind the Advanced switch and in Orders → Validation.
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
-import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS } from './engine.js';
+import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS, openEngineKeyModal } from './engine.js';
 import { snapExploded, drawSection, mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
 import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
 import { openReport, refreshReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
@@ -70,9 +70,9 @@ function nav() {
     '<label class="wz-adv"><input type="checkbox" id="wzAdv" ' + (isAdvanced() ? 'checked' : '') + '> Advanced</label></div>';
 }
 function moreSheet() {
-  A.sheet('<h3>Menu</h3><div class="wz-more">' + [['wiz', '+ New fitting'], ['board', 'Orders'], ['crm', 'Customers'], ['adv', (isAdvanced() ? '☑' : '☐') + ' Advanced details']].map(([t, n]) => '<button class="btn ghost big" data-mn="' + t + '">' + n + '</button>').join('') + [['printers', 'Printers'], ['reports', 'Dashboard'], ['capture', 'Phone photo scan'], ['integrations', 'POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="cust">Customer view</button><button class="btn ghost big" data-mt="staff">Full staff dashboard</button></div>');
+  A.sheet('<h3>Menu</h3><div class="wz-more">' + [['wiz', '+ New fitting'], ['board', 'Orders'], ['crm', 'Customers'], ['adv', (isAdvanced() ? '☑' : '☐') + ' Advanced details']].map(([t, n]) => '<button class="btn ghost big" data-mn="' + t + '">' + n + '</button>').join('') + [['printers', 'Printers'], ['reports', 'Dashboard'], ['capture', 'Phone photo scan'], ['integrations', 'POS / inventory']].map(([t, n]) => '<button class="btn ghost big" data-mt="' + t + '">' + n + '</button>').join('') + '<button class="btn ghost big" data-mt="engkey">🔑 Engine API Key</button>' + '<button class="btn ghost big" data-mt="cust">Customer view</button><button class="btn ghost big" data-mt="staff">Full staff dashboard</button></div>');
   $$('[data-mn]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); const t = x.dataset.mn; if (t === 'wiz') { reset(); freshState(); render(); } else if (t === 'board') { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=board]')?.click(), 50); } else if (t === 'crm') A.show('s-crm'); else if (t === 'adv') { setAdvanced(!isAdvanced()); render(); } });
-  $$('[data-mt]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); if (x.dataset.mt === 'cust') return $('#mbCust')?.click(); if (x.dataset.mt === 'staff') return A.show('s-staff'); A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=' + x.dataset.mt + ']')?.click(), 50); });
+  $$('[data-mt]').forEach(x => x.onclick = () => { $('#sheet').classList.add('hidden'); if (x.dataset.mt === 'engkey') return openEngineKeyModal(); if (x.dataset.mt === 'cust') return $('#mbCust')?.click(); if (x.dataset.mt === 'staff') return A.show('s-staff'); A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=' + x.dataset.mt + ']')?.click(), 50); });
 }
 function bindNav() {
   $$('[data-wn]').forEach(b => b.onclick = () => { const k = b.dataset.wn;
@@ -377,32 +377,13 @@ function phoneFit(reset) {
 }
 
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
-// v16.4: the engine computes one foot at a time and the tunnel holds the first response until the second request finishes,
-// so the other foot is requested only after the displayed foot's engine result has arrived (right foot visible ~13 s sooner).
-let othersWait = null; const othersDone = new Set();
-// v16.4: render the exploded-view thumbnail when the browser is idle, after the main 3D fit is on screen
-let expThumbPending = false;
-function scheduleExplodedThumb(sd) {
-  if (expThumbPending) return; expThumbPending = true;
-  const run = () => { expThumbPending = false; const ex = $('#dExpImg'); if (!ex || !ex.isConnected || sd !== curSide() || !W.fit[sd]?.m) return;
-    try { const u = snapExploded(); if (u) ex.innerHTML = '<img alt="Exploded view: foot scan, contact layer, custom insole" src="' + u + '"><span class="xl l1">Foot Scan</span><span class="xl l2">Contact Layer</span><span class="xl l3">Custom Insole</span>'; } catch (e) { console.warn(e); } };
-  const later = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 1200 }) : setTimeout(run, 60));
-  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
-}
+// v17.0: the engine now runs both feet in parallel (thread pool) and compact=1 cuts the payload ~83%, so the other foot is
+// requested together with the displayed foot (both finish in ~15-17 s).
 function prefetchOthers(sd) {
-  // v16.4 fix: wait for the displayed foot's engine result only ONCE (engineFor resolves before the fit metrics are stored,
-  // so re-waiting on W.fit[sd].m looped forever and froze the page)
-  if (othersWait === sd) return;
-  if (!othersDone.has(sd) && !W.fit[sd]?.m) {
-    othersWait = sd;
-    engineFor(A, sd, studioCust(), studioOrder(), {}).catch(() => null).then(() => { othersWait = null; othersDone.add(sd); if (W.step === 4) prefetchOthers(sd); });
-    return;
-  }
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
 function bind3() {
   const host = $('#wzF3d');
-  if (!SIDES.some(x => W.fit[x]?.m)) { othersDone.clear(); othersWait = null; } // v16.4 fix: fresh fitting waits again
   prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; engRaw(sd, r); },

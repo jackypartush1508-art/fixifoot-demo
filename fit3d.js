@@ -17,7 +17,7 @@ function parseStlB64(A, b64) {
 // optional aligned pair from a future engine version (top level, or nested under aligned / alignedPair / meshes)
 export function alignedPair(r) {
   if (!r || typeof r !== 'object') return null;
-  for (const box of [r, r.aligned, r.alignedPair, r.aligned_pair, r.meshes]) {
+  for (const box of [r.aligned, r.alignedPair, r.aligned_pair, r, r.meshes]) { // v17.0: canonical aligned.* first (compact=1)
     if (!box || typeof box !== 'object') continue;
     const f = box.foot_stl_b64 || box.footStlB64, i = box.insole_stl_b64 || box.insoleStlB64;
     if (typeof f === 'string' && typeof i === 'string') return { foot: f, insole: i, frame: box.frame || box.aligned_frame || r.aligned_frame || 'shared' };
