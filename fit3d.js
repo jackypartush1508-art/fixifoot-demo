@@ -24,8 +24,13 @@ export function alignedPair(r) {
   }
   return null;
 }
+// v17.0 H1: last engine failure per side (in memory only)
+S.fail = new Map();
+function emitEngineState() { try { window.dispatchEvent(new CustomEvent('fx-engine-state', { detail: engineFailures() })); } catch {} }
+export function engineFailures() { return Object.fromEntries([...S.fail.entries()]); }
+export function engineFailure(side) { return S.fail.get(side) || null; }
 const srcKey = (A, side, o, c) => side + '|' + (A.state.rawScans?.[side]?.name || '') + '|' + (A.state.feet[side]?.mapId || '') + '|' + JSON.stringify(intakeFields(o?.wf, c)) + '|' + (A.state.product?.id || '');
-export function clearFit3DCache() { S.src.clear(); }
+export function clearFit3DCache() { S.src.clear(); S.fail.clear(); emitEngineState(); }
 // Z-up engine frame (+Y heel->toe) -> app Y-up (heel at +z): (x, y, z) -> (x, z, -y). A pure view rotation, applied to both meshes.
 const ZUP_TO_YUP = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
 // mock hook for tests: window.__fixi3dMock = response object
@@ -60,8 +65,12 @@ export async function engineFor(A, side, c, o, opts = {}) {
         const reg = placeImported(g, md, { buf: g.userData?.buf, side, frame: r.insole?.frame?.split(/[ ,]/)[0], toApp });
         out = { kind: 'engine', insole: reg.geometry, res: r, dist: engineDistances(r), classes: engineClasses(r), place: reg.info?.method };
       }
-    } catch (e) { out = { kind: 'app', error: e.message }; }
-    S.src.set(key, out); S.pending.delete(key); return out;
+    } catch (e) { out = { kind: 'app', error: e.message, status: e.status ?? (e.name === 'AbortError' ? 0 : undefined), timeout: !!e.timeout, detail: e.detail || null }; }
+    // v17.0 H1: never cache a failed engine call, so Retry (or a saved API key) really asks the engine again
+    if (out.kind === 'app') { S.fail.set(side, { status: out.status ?? 0, error: out.error, timeout: out.timeout, detail: out.detail, at: Date.now() }); }
+    else { S.src.set(key, out); S.fail.delete(side); }
+    S.pending.delete(key); emitEngineState();
+    return out;
   })();
   S.pending.set(key, p); return p;
 }

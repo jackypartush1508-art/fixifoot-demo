@@ -20,6 +20,13 @@ async function switchSide(sd) {
   if (sd === side) return; side = sd; draw();
   if (!snaps[sd]) { ctx.showSide(sd); const t0 = Date.now(); while (Date.now() - t0 < 12000) { await new Promise(r => setTimeout(r, 400)); if (ctx.side() === sd && ctx.fit(sd)?.m && ctx.ready(sd)) break; } await new Promise(r => setTimeout(r, 300)); snaps[sd] = snapViews(); if (side === sd) draw(); }
 }
+// v17.0 H1: the official PDF needs a verified engine result; a preview (engine failed / offline) cannot be exported as the official report
+const engineBacked = sd => { const k = ctx?.fit?.(sd)?.kind; return k === 'pair' || k === 'engine'; };
+function pdfBtnHtml() {
+  if (engineBacked(side)) return '<button class="btn ghost" data-rp="pdf">⇩ ' + T('Save as PDF') + '</button>';
+  const why = ctx?.fit?.(side)?.m ? T('Engine result required for PDF') : T('Waiting for the engine result…');
+  return '<button class="btn ghost rp-pdf-blocked" data-rp="pdf" disabled aria-disabled="true" title="' + why + '">⇩ ' + T('Save as PDF') + '</button><span class="rp-pdf-note" role="status">' + why + '</span>';
+}
 function draw() {
   const el = document.getElementById('fxReport'); if (!el) return;
   const sd = side, f = ctx.fit(sd), m = f?.m, sim = ctx.sim(sd), sn = snaps[sd] || {}, cust = ctx.cust() || {}, em = ctx.meta(sd) || {}, sides = ctx.sides();
@@ -27,7 +34,7 @@ function draw() {
   const sname = s => T(s === 'L' ? 'Left foot' : 'Right foot');
   const head = '<header class="rp-head"><div class="rp-brand"><b>FIXIFOOT</b><small>SMART FIT 3D VIEWER</small></div><div class="rp-title"><h1>' + T('Personal insole fit report') + '</h1><p>' + T('3D analysis, contact map, support and recommendations') + '</p></div>' +
     '<div class="rp-chips"><div class="rp-chip"><small>' + T('Patient') + '</small><b>' + esc(cust.name || '–') + '</b>' + (cust.idShort ? '<small>ID ' + esc(cust.idShort) + '</small>' : '') + '</div><div class="rp-chip"><small>' + T('Date') + '</small><b>' + date + '</b></div></div>' +
-    '<div class="rp-acts no-print"><button class="btn ghost" data-rp="pdf">⇩ ' + T('Save as PDF') + '</button><button class="btn ghost" data-rp="close" aria-label="' + T('Close') + '">✕</button></div></header>';
+    '<div class="rp-acts no-print">' + pdfBtnHtml() + '<button class="btn ghost" data-rp="close" aria-label="' + T('Close') + '">✕</button></div></header>';
   if (!m) { el.innerHTML = '<div class="rp">' + head + '<p class="muted rp-wait">' + T('Measuring the fit…') + '</p></div>'; bind(el); return; }
   const v = verdictOf(m.fitMatch), Z = k => m.callouts.find(c => c.key === k);
   const ePct = ctx.eng?.(sd)?.pct; const rows4 = [['Total Contact Area', typeof ePct === 'number' ? ePct : m.contact], ['Support Coverage', m.support], ['Pressure Balance', sim ? sim.balance : null, sim ? T('Simulated') : ''], ['Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10]];
@@ -85,6 +92,7 @@ function lighten(img) {
   });
 }
 async function savePdf(btn) {
+  if (!engineBacked(side)) { btn.disabled = true; return; } // v17.0 H1
   const src = document.querySelector('#fxReport .rp'); if (!src) return window.print();
   const old = btn.innerHTML; btn.disabled = true; btn.textContent = T('Preparing PDF…');
   let host = null;

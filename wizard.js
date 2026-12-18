@@ -3,8 +3,8 @@
 // Everything else (full Rx form, edits, sections, numbers) lives behind the Advanced switch and in Orders → Validation.
 import { contactCheck, drawContactMap, plainVerdict, plainWarnings } from './contact.js';
 import { suggestRx, rxSummary } from './rx.js';
-import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS, openEngineKeyModal } from './engine.js';
-import { snapExploded, drawSection, mountFit3D, engineFor, viewerHtml, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
+import { cleanName, SHOE_TYPES, SUPPORT_LEVELS, supportFromWeight, supportLabel, STAFF_PARAMS, clampStaff, engineMeta, SIZE_SYSTEMS, openEngineKeyModal, onEngineKeySaved } from './engine.js';
+import { snapExploded, drawSection, mountFit3D, engineFor, viewerHtml, clearFit3DCache, engineFailures, legendHtml, fitSummary, sourceLabel, reducedMotion, setExplode, setView, setLayer, layersOf, isExploded } from './fit3d.js'; // v16.0 fit studio
 import { BANDS, verdictOf, ZONES, loadSim } from './gapfit.js';
 import { openReport, refreshReport } from './report.js'; // v16.0 customer fit report (screen + Save as PDF)
 
@@ -219,7 +219,7 @@ function step3() {
   if (!Object.keys(W.res).length) analyse();
   ensureProductDefault();
   const it = intake(), kg = weightKg();
-  return '<div class="dash" id="wzF3d">' +
+  return '<div class="fx-engerr" id="fxEngErr" role="alert" aria-live="assertive" hidden></div><div class="dash" id="wzF3d">' +
     '<nav class="dn glow">' + NAV.map(([k, t, i], n) => '<button class="' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
     '<section class="glow fs-hero dh" id="dHero"><div class="dh-top"><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
     '<aside class="dr">' +
@@ -382,6 +382,39 @@ function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.s
 function prefetchOthers(sd) {
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }
+
+// v17.0 H1: clear engine error banner (Retry + Set API Key on 401). The in-app preview stays labelled as a preview and the official PDF is blocked.
+function engineErrText(f) {
+  const st = f.status;
+  if (st === 401 || st === 403) return ['Engine access denied', 'The print engine did not accept this device\'s API key' + (st === 401 ? ' (no key or a wrong key)' : '') + '. Set the Engine API Key, then press Retry.'];
+  if (st === 422 || st === 400) return ['The engine could not process this scan', 'The print engine rejected the request' + (f.detail ? ': ' + esc(String(f.detail).slice(0, 140)) : '') + '. Check the scan, then press Retry.'];
+  if (st >= 500) return ['The print engine had a problem', 'The print engine returned an error (HTTP ' + st + '). Please press Retry in a moment.'];
+  if (f.timeout) return ['The print engine took too long', 'The print engine did not answer in time. Check the connection and press Retry.'];
+  return ['Cannot reach the print engine', 'The connection to the print engine failed. Check the internet connection and press Retry.'];
+}
+function renderEngineBanner() {
+  const el = $('#fxEngErr'); if (!el) return;
+  const fails = engineFailures(), sides = SIDES.filter(x => fails[x] && A.state.feet[x]);
+  if (!sides.length || W.step !== 4) { el.hidden = true; el.innerHTML = ''; return; }
+  const f = fails[sides[0]], [title, msg] = engineErrText(f), auth = sides.some(x => fails[x].status === 401 || fails[x].status === 403);
+  const which = sides.length > 1 ? 'both feet' : (sides[0] === 'R' ? 'the right foot' : 'the left foot');
+  el.hidden = false; el.dataset.status = String(f.status ?? 0);
+  el.innerHTML = '<span class="fx-engerr-ic" aria-hidden="true">!</span><div class="fx-engerr-tx"><b>' + title + '</b><span>' + msg + ' Showing a <b>Preview</b> for ' + which + ' – not an engine result, so the official PDF is turned off.</span></div>' +
+    '<div class="fx-engerr-btns"><button type="button" class="btn primary" data-eng-retry>↻ Retry</button>' + (auth || !A.state.staff ? '' : '') + (auth ? '<button type="button" class="btn ghost" data-eng-key>🔑 Set API Key</button>' : '') + '</div>';
+  el.querySelector('[data-eng-retry]').onclick = () => retryEngine();
+  const kb = el.querySelector('[data-eng-key]'); if (kb) kb.onclick = () => openEngineKeyModal();
+}
+let retrying = false;
+async function retryEngine() {
+  if (retrying) return; retrying = true;
+  const btn = $('#fxEngErr [data-eng-retry]'); if (btn) { btn.disabled = true; btn.textContent = 'Retrying…'; }
+  try { clearFit3DCache(); for (const sd of SIDES) { if (W.fit[sd]?.kind === 'app') delete W.fit[sd]; } W.engRaw = {}; render(); }
+  finally { retrying = false; }
+}
+window.addEventListener('fx-engine-state', () => { renderEngineBanner(); refreshReport(); });
+// v17.0 H1: after a key is saved, always ask the engine again while the fit is a preview (the key hook clears the failure list first, so don't rely on it)
+window.addEventListener('fx-engine-retry', () => { if (Object.keys(engineFailures()).length || SIDES.some(sd => W.fit[sd]?.kind === 'app')) retryEngine(); });
+onEngineKeySaved(() => { clearFit3DCache(); });
 function bind3() {
   const host = $('#wzF3d');
   prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
@@ -390,12 +423,13 @@ function bind3() {
     onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
     onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
     customer: studioCust(), order: studioOrder() });
-  W.side = curSide(); phoneFit(true); fillDash(true);
+  W.side = curSide(); phoneFit(true); fillDash(true); renderEngineBanner();
   $$('[data-car]').forEach(b => b.onclick = () => { const n = W.fit[curSide()]?.sections?.length || 5; W.car = ((W.car ?? 1) + +b.dataset.car + n) % n; carouselHtml(curSide()); });
   const sl = $('[data-section]'); if (sl) sl.addEventListener('input', () => { $('#dSecPct').textContent = sl.value + '%'; });
   $$('[data-layer]').forEach(c => c.onchange = () => setLayer(c.dataset.layer, c.checked));
   const eb = $('[data-explode-btn]'); if (eb) eb.onclick = () => { setExplode(!isExploded()); eb.textContent = isExploded() ? 'Collapse layers' : 'Explode layers'; };
   $$('[data-nav]').forEach(b => b.onclick = () => { const k = b.dataset.nav; $$('[data-nav]').forEach(x => x.classList.toggle('on', x === b));
+    closeStudioSheet(); // v17.0 H6: any tab/step change closes an open Comparison / Adjust sheet
     if (NAV_TARGET[k]) { const t = $('#' + NAV_TARGET[k]); t?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' }); t?.classList.remove('d-flash'); void t?.offsetWidth; t?.classList.add('d-flash'); }
     else if (k === 'report') openReport(reportCtx()); else panelSheet(k); });
   $$('[data-auto]').forEach(b => b.onclick = () => { intake().staff = {}; intake().support_level = null; W.engineMeta = {}; W.fit = {}; A.toast('Auto-optimize ✓ – back to the automatic design'); render(); });
@@ -407,10 +441,16 @@ function bind3() {
   if (W.openAdjust) { W.openAdjust = false; panelSheet('adjust'); }
 }
 // Adjust & Optimize, Comparison, Report open in a sheet over the studio
+// v17.0 H6: studio sheets (Comparison / Adjust & Optimize) close when navigating to another tab, step or screen
+function studioSheet(kind) { const sh = $('#sheet'); if (sh) sh.dataset.studio = kind; }
+function closeStudioSheet() { const sh = $('#sheet'); if (sh?.dataset.studio) { sh.classList.add('hidden'); delete sh.dataset.studio; } }
+document.addEventListener('click', e => { const t = e.target.closest?.('[data-wn],[data-mn],[data-mt],[data-pill],[data-f3s],[data-export],[data-report],#wzBack,#wzNext,#wzGear,#sheetClose'); if (t) closeStudioSheet(); }, true);
+const _wizRootObs = new MutationObserver(() => { if (!$('#wzF3d')) closeStudioSheet(); });
+queueMicrotask(() => { const r = $('#wizRoot'); if (r) _wizRootObs.observe(r, { childList: true }); });
 function panelSheet(k) {
   const sides = SIDES.filter(x => A.state.feet[x]), sd = curSide();
   if (k === 'adjust') {
-    A.sheet('<div class="fx-sheet"><h3>Adjust &amp; Optimize</h3><p class="muted small">Change only if needed. The engine rebuilds the insole and the fit is measured again.</p><div class="wz-staff fs-staff">' + staffHtml() + '</div><button class="btn primary big" id="dApply">Apply &amp; re-check</button></div>');
+    studioSheet('adjust'); A.sheet('<div class="fx-sheet"><h3>Adjust &amp; Optimize</h3><p class="muted small">Change only if needed. The engine rebuilds the insole and the fit is measured again.</p><div class="wz-staff fs-staff">' + staffHtml() + '</div><button class="btn primary big" id="dApply">Apply &amp; re-check</button></div>');
     bindIntake(); $$('[data-staff]').forEach(sl => sl.onchange = null); const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; };
     const rs = $('#wzStaffReset'); if (rs) rs.onclick = () => { intake().staff = {}; intake().support_level = null; panelSheet('adjust'); };
     $('#dApply').onclick = () => { $('#sheet').classList.add('hidden'); W.engineMeta = {}; W.fit = {}; render(); };
@@ -418,11 +458,11 @@ function panelSheet(k) {
   }
   if (k === 'compare') {
     const rows = [['Fit match', x => pct1(W.fit[x]?.m?.fitMatch)], ['Total contact area', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...ZONES.map(([z, n]) => [n + ' gap', x => { const c = W.fit[x]?.m?.zones.find(y => y.key === z); return c ? c.mm.toFixed(1) + ' mm' : '–'; }]), ['Peak load (simulated)', x => { const s = simOf(x); return s ? s.peak + ' kPa' : '–'; }], ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']];
-    A.sheet('<div class="fx-sheet"><h3>Comparison · right vs left</h3><table class="fs-tab"><tr><th></th>' + sides.map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + sides.map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
+    studioSheet('compare'); A.sheet('<div class="fx-sheet"><h3>Comparison · right vs left</h3><table class="fs-tab"><tr><th></th>' + sides.map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + sides.map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
     return;
   }
   if (k === 'report') { const em = W.engineMeta[sd] || {}, r = W.res[sd], rs = em.recommended_size;
-    A.sheet('<div class="fx-sheet"><h3>Report · ' + sideName(sd) + ' foot</h3><table class="fs-tab">' + [['Data source', sourceLabel(W.fit[sd]?.kind || 'app')], ['Shoe type', em.shoe_type || intake().shoe_type], ['Support level', em.support_level || levelNow()], ['Weight', weightKg() ? weightKg() + ' kg' : '–'], ['Heel cup used', em.heel_cup_depth_mm != null ? (+em.heel_cup_depth_mm).toFixed(1) + ' mm' : '–'], ['Recommended size', rs ? 'EU ' + rs.eu + ' · US M ' + rs.us_men + ' · US W ' + rs.us_women + ' · UK ' + rs.uk : '–'], ['Print', em.print ? [em.print.infill_pct != null ? 'infill ' + em.print.infill_pct + '%' : '', em.print.walls != null ? em.print.walls + ' walls' : '', em.print.pattern || ''].filter(Boolean).join(' · ') : '–'], ['In-app preview check', r ? Math.round(r.score) + '% (estimate before the engine)' : '–']].map(([a, b]) => '<tr><td>' + a + '</td><td>' + esc(b) + '</td></tr>').join('') + '</table>' +
+    studioSheet('report'); A.sheet('<div class="fx-sheet"><h3>Report · ' + sideName(sd) + ' foot</h3><table class="fs-tab">' + [['Data source', sourceLabel(W.fit[sd]?.kind || 'app')], ['Shoe type', em.shoe_type || intake().shoe_type], ['Support level', em.support_level || levelNow()], ['Weight', weightKg() ? weightKg() + ' kg' : '–'], ['Heel cup used', em.heel_cup_depth_mm != null ? (+em.heel_cup_depth_mm).toFixed(1) + ' mm' : '–'], ['Recommended size', rs ? 'EU ' + rs.eu + ' · US M ' + rs.us_men + ' · US W ' + rs.us_women + ' · UK ' + rs.uk : '–'], ['Print', em.print ? [em.print.infill_pct != null ? 'infill ' + em.print.infill_pct + '%' : '', em.print.walls != null ? em.print.walls + ' walls' : '', em.print.pattern || ''].filter(Boolean).join(' · ') : '–'], ['In-app preview check', r ? Math.round(r.score) + '% (estimate before the engine)' : '–']].map(([a, b]) => '<tr><td>' + a + '</td><td>' + esc(b) + '</td></tr>').join('') + '</table>' +
       '<p class="muted small">Prescription: ' + rxSummary(A.state.rx?.[sd] || {}).map(x => esc(x[0]) + ' ' + esc(x[1])).join(' · ') + '</p><p class="muted small">The full customer PDF is made from the order (Orders → order → Report).</p></div>'); }
 }
 function sandalDefaults() { const s = A.state, p = s.product, Lmax = Math.max(0, ...SIDES.map(x => s.feet[x]?.length || 0));

@@ -435,3 +435,56 @@ body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { co
 .fx-key-lbl{display:block;font-size:13px;color:#cfdbe8;margin-bottom:14px}
 .fx-key-lbl input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:11px 12px;border-radius:10px;border:1px solid rgba(140,200,230,.3);background:#0a1422;color:#f2f7fc;font-size:15px}
 .fx-key-actions{display:flex;gap:8px;flex-wrap:wrap}.fx-key-actions .btn{flex:1;min-width:90px}
+
+/* v17.0 H1: engine error banner + blocked PDF */
+.fx-engerr{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:11px 14px;border-radius:12px;background:#3a1420;border:1px solid #ff6b7f;color:#fff3f5;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+.fx-engerr[hidden]{display:none}
+.fx-engerr-ic{flex:none;width:26px;height:26px;border-radius:50%;background:#ff5a72;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fx-engerr-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.4}
+.fx-engerr-tx>b{font-size:15px;color:#fff}
+.fx-engerr-tx span{color:#ffe3e8}
+.fx-engerr-btns{display:flex;gap:8px;flex:none}
+.fx-engerr-btns .btn{min-height:38px;white-space:nowrap}
+.fx-engerr-btns .btn.ghost{color:#fff;border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.08)}
+@media (max-width:600px){.fx-engerr{flex-wrap:wrap;gap:8px}.fx-engerr-btns{width:100%}.fx-engerr-btns .btn{flex:1}}
+.rp-pdf-blocked[disabled]{opacity:.55;cursor:not-allowed}
+.rp-pdf-note{align-self:center;font-size:12px;font-weight:600;color:#ffd1d8;background:rgba(120,20,36,.55);border:1px solid rgba(255,120,140,.5);border-radius:8px;padding:4px 8px;white-space:nowrap}
+
+/* v17.0 H1: engine error banner + blocked PDF */
+.fx-engerr{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:11px 14px;border-radius:12px;background:#3a1420;border:1px solid #ff6b7f;color:#fff3f5;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+.fx-engerr[hidden]{display:none}
+.fx-engerr-ic{flex:none;width:26px;height:26px;border-radius:50%;background:#ff5a72;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fx-engerr-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.4}
+.fx-engerr-tx>b{font-size:15px;color:#fff}
+.fx-engerr-tx span{color:#ffe3e8}
+.fx-engerr-btns{display:flex;gap:8px;flex:none}
+.fx-engerr-btns .btn{min-height:38px;white-space:nowrap}
+.fx-engerr-btns .btn.ghost{color:#fff;border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.08)}
+@media (max-width:600px){.fx-engerr{flex-wrap:wrap;gap:8px}.fx-engerr-btns{width:100%}.fx-engerr-btns .btn{flex:1}}
+.rp-pdf-blocked[disabled]{opacity:.55;cursor:not-allowed}
+.rp-pdf-note{align-self:center;font-size:12px;font-weight:600;color:#ffd1d8;background:rgba(120,20,36,.55);border:1px solid rgba(255,120,140,.5);border-radius:8px;padding:4px 8px;white-space:nowrap}
+
+/* v17.0 H1: engine error banner + blocked PDF */
+.fx-engerr{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:11px 14px;border-radius:12px;background:#3a1420;border:1px solid #ff6b7f;color:#fff3f5;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+.fx-engerr[hidden]{display:none}
+.fx-engerr-ic{flex:none;width:26px;height:26px;border-radius:50%;background:#ff5a72;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fx-engerr-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.4}
+.fx-engerr-tx>b{font-size:15px;color:#fff}
+.fx-engerr-tx span{color:#ffe3e8}
+.fx-engerr-btns{display:flex;gap:8px;flex:none}
+.fx-engerr-btns .btn{min-height:38px;white-space:nowrap}
+.fx-engerr-btns .btn.ghost{color:#fff;border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.08)}
+@media (max-width:600px){.fx-engerr{flex-wrap:wrap;gap:8px}.fx-engerr-btns{width:100%}.fx-engerr-btns .btn{flex:1}}
+.rp-pdf-blocked[disabled]{opacity:.55;cursor:not-allowed}
+.rp-pdf-note{align-self:center;font-size:12px;font-weight:600;color:#ffd1d8;background:rgba(120,20,36,.55);border:1px solid rgba(255,120,140,.5);border-radius:8px;padding:4px 8px;white-space:nowrap}
+
+/* v17.0 H6 + L1: studio sheets (Comparison, Adjust & Optimize, Report) on a dark panel with high-contrast text */
+#sheet:has(.fx-sheet) .sheet-inner{background:#0d1a30;color:#e8f0fa;border:1px solid rgba(120,190,255,.22)}
+#sheet:has(.fx-sheet) .sheet-close{color:#e8f0fa;background:rgba(255,255,255,.08)}
+#sheet .fx-sheet h3{color:#f4f8fd}
+#sheet .fx-sheet p, #sheet .fx-sheet .muted{color:#c3d2e4}
+#sheet .fx-sheet .fs-tab td{color:#e8f0fa}
+#sheet .fx-sheet .fs-tab td:first-child{color:#c9d8ea}
+#sheet .fx-sheet .fs-tab th{color:#8fdcff}
+#sheet .fx-sheet label, #sheet .fx-sheet .wz-staff label, #sheet .fx-sheet .wz-staff b, #sheet .fx-sheet .wz-staff span, #sheet .fx-sheet .wz-staff small{color:#dbe6f3}
+#sheet .fx-sheet select, #sheet .fx-sheet input[type=number]{background:#0a1426;color:#f0f6fc;border:1px solid rgba(140,200,255,.3)}
