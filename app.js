@@ -83,7 +83,7 @@ class Viewer {
       pmrem.dispose();
     } catch {}
     const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(200, 400, 250); this.scene.add(d);
-    const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-300, 150, -200); this.scene.add(d2);
+    const d2 = new THREE.DirectionalLight(0x67e8f9, 0.72); d2.position.set(-300, 170, -220); this.scene.add(d2);
     const d3 = new THREE.DirectionalLight(0xffffff, this.free ? 0.7 : 0.25); d3.position.set(80, -400, -120); this.scene.add(d3); // light the sole from below
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
     const gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(10,40,80,.26)'); gr.addColorStop(1, 'rgba(10,40,80,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
@@ -235,7 +235,7 @@ function syncSideSeg() {
 function renderScanFeet() {
   const el = $('#scanFeet'); if (!el) return;
   el.innerHTML = ['L', 'R'].map(sd => { const f = state.feet[sd], cur = sd === state.side && !f;
-    return `<div class="sf ${f ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="sf-ic">${f ? '✓' : sd === 'R' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${f ? `${esc(SRC_LABEL[f.source] || f.source)}${f.file ? ' · ' + esc(f.file) : ''} · ${f.length} mm` : cur ? 'Upload this scan now' : 'Waiting'}</small></div></div>`; }).join('');
+    return `<div class="sf ${f ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="sf-ic">${f ? '✓' : sd === 'L' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${f ? `${esc(SRC_LABEL[f.source] || f.source)}${f.file ? ' · ' + esc(f.file) : ''} · ${f.length} mm` : cur ? 'Upload this scan now' : 'Waiting'}</small></div></div>`; }).join('');
 }
 // after a foot is captured: right -> "now your left foot" -> both feet preview
 function afterCapture(side) {
@@ -244,7 +244,7 @@ function afterCapture(side) {
     if (!$('#s-scan').classList.contains('active')) show('s-scan');
     state.side = other; syncSideSeg(); window.scrollTo({ top: 0, behavior: 'smooth' });
     toast(`${sideName(side)} foot ✓ – now upload your ${sideName(other).toLowerCase()} foot`, 3200);
-  } else { state.side = 'R'; toast('Both feet ready 🎉'); show('s-preview'); }
+  } else { state.side = 'L'; toast('Both feet ready 🎉'); show('s-preview'); }
 }
 // staff test tool only (Settings → Test tools): plausible sample feet, clearly marked "sample" everywhere
 function makeSampleFoot(side) {
@@ -325,7 +325,7 @@ $('#noScanBtn').onclick = () => {
       const bad = v => !(v >= u.min && v <= u.max);
       if (bad(vR) || bad(vL)) { $('#nsMsg').textContent = `Please enter a ${u.label} value between ${u.min} and ${u.max}.`; return; }
       [['R', vR], ['L', vL]].forEach(([sd, v]) => selfFoot(sd, u.toL(v), ns.width, ns.arch, { unit: ns.unit, unitLabel: u.label, value: v, width: ns.width }));
-      $('#sheet').classList.add('hidden'); state.side = 'R';
+      $('#sheet').classList.add('hidden'); state.side = 'L';
       toast(`Size saved – ${state.feet.R.length} mm foot length · scan pending`, 3200); show('s-preview');
     };
   };
@@ -445,7 +445,7 @@ $$('#pvLook button').forEach(b => b.onclick = () => {
 function feetStatus() {
   $('#feetStatus').innerHTML = ['L', 'R'].map(s => { const f = state.feet[s]; return `<span class="tag ${f ? '' : 'warn'}">${sideName(s)}: ${f ? (state.staff ? R.ARCH_TYPES[archOf(s)].short : R.ARCH_FRIENDLY[archOf(s)]) + ' · EU ' + sizeFromLength(f.length).eu : 'not scanned'}</span>`; }).join('');
 }
-$('#rescanBtn').onclick = () => { state.feet = {}; state.uploaded = {}; state.side = 'R'; show('s-scan'); };
+$('#rescanBtn').onclick = () => { state.feet = {}; state.uploaded = {}; state.side = 'L'; show('s-scan'); };
 
 /* ---------------- analysis ---------------- */
 function renderAnalysis() {
@@ -1715,7 +1715,7 @@ function openScanVisit(cid, edit = null) {
   const draw = () => {
     sheet(`<div class="row-between"><h3 style="margin:0">${isNew ? '＋ New scan visit' : '✏ Scan visit'} – ${esc(c.name)}</h3><button class="btn ghost small-btn" id="svBack">← Back</button></div>
       ${isNew ? `<p class="small muted">Upload the 3D scan of one or both feet (STL, OBJ, PLY, or a ZIP of an OBJ – from the Files app, including 3d Scanner App, Polycam and Heges). Left/right is detected automatically. You can also save the visit without a file.</p>
-      <div class="scan-feet">${['L', 'R'].map(sd => `<div class="sf ${got[sd] ? 'done' : ''}"><div class="sf-ic">${got[sd] ? '✓' : sd === 'R' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${got[sd] ? esc(got[sd]) + ' · ' + state.feet[sd].length + ' mm' : 'no file yet'}</small></div></div>`).join('')}</div>
+      <div class="scan-feet">${['L', 'R'].map(sd => `<div class="sf ${got[sd] ? 'done' : ''}"><div class="sf-ic">${got[sd] ? '✓' : sd === 'L' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${got[sd] ? esc(got[sd]) + ' · ' + state.feet[sd].length + ' mm' : 'no file yet'}</small></div></div>`).join('')}</div>
       <label class="btn ghost big file-btn"><span>📂 ${Object.keys(got).length ? 'Upload the other foot' : 'Upload scan file(s)'}</span><input type="file" id="svFile" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*" multiple></label><p class="tiny" id="svMsg"></p>`
       : `<p class="small muted">${FEET_LABEL[edit.feet]} · ${['R', 'L'].filter(s => edit.files?.[s]).map(s => esc(edit.files[s])).join(', ') || 'no file'}</p>`}
       <label class="field">Date &amp; time (Philippine time)<input type="datetime-local" id="svDate" value="${toLocalInput(form.date)}"></label>

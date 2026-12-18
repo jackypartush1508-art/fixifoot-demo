@@ -1,0 +1,533 @@
+/* =====================================================================
+   Fixifoot v19.5 — Unified Dark Clinical-Tech X-Ray Theme
+   Brings EVERY screen, modal, form, table, card, and 3D viewer into the
+   exact Dark Clinical-Tech X-Ray palette (#040D12 / #071822 / #22D3EE).
+   Print & PDF export (#fxReportPdfHost, @media print) remain crisp white.
+   ===================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Unified Dark Clinical-Tech X-Ray tokens */
+  --fx-brand: #22D3EE;
+  --fx-brand-hover: #67E8F9;
+  --fx-brand-ink: #04141A;
+  --fx-on-brand: #04141A;
+  --fx-accent: #22D3EE;
+  --fx-accent-tint: rgba(34, 211, 238, 0.14);
+  --fx-brass: #D4B475;
+  --fx-logo-blue: #38BDF8;
+
+  /* Dark clinical surfaces */
+  --fx-bg: #040D12;
+  --fx-surface: #071822;
+  --fx-surface-2: #0B2230;
+  --fx-studio: #0A1E2B;
+  --fx-sunken: #051118;
+  --fx-line: rgba(34, 211, 238, 0.18);
+  --fx-line-strong: rgba(34, 211, 238, 0.38);
+  --fx-ink: #EAF6FA;
+  --fx-muted: #8CB4C4;
+  --fx-subtle: #7EA6B8;
+
+  /* 3D Stage */
+  --fx-stage-1: #0D2535;
+  --fx-stage-2: #040D12;
+
+  /* Status */
+  --fx-success: #34D399;
+  --fx-success-bg: rgba(34, 197, 94, 0.14);
+  --fx-warning: #FBBF24;
+  --fx-warning-bg: rgba(250, 204, 21, 0.14);
+  --fx-danger: #F87171;
+  --fx-danger-bg: rgba(239, 68, 68, 0.15);
+  --fx-focus: #22D3EE;
+
+  /* Elevation */
+  --fx-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(34, 211, 238, 0.06);
+
+  /* Legacy styles.css variable remaps */
+  --teal: #22D3EE;
+  --teal-d: #0EA5E9;
+  --teal-l: rgba(34, 211, 238, 0.14);
+  --navy: #EAF6FA;
+  --ink: #EAF6FA;
+  --bg: #040D12;
+  --card: #071822;
+  --line: rgba(34, 211, 238, 0.18);
+  --muted: #8CB4C4;
+  --accent: #22D3EE;
+  --warn: #FBBF24;
+  --danger: #F87171;
+  --ok: #34D399;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(34, 211, 238, 0.12);
+}
+
+/* ---------- Global shell & canvas ---------- */
+html, body {
+  background: #040D12 !important;
+  color: #EAF6FA !important;
+}
+
+#app {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(14, 116, 144, 0.18) 0%, rgba(4, 13, 18, 0) 60%),
+    #040D12 !important;
+  color: #EAF6FA !important;
+  box-shadow: none !important;
+}
+
+.screen {
+  background: transparent;
+  color: #EAF6FA;
+}
+
+h1, h2, h3, h4, b, strong {
+  color: #EAF6FA;
+}
+
+p, li, small, label, td, th, dd, dt {
+  color: #D5E8F0;
+}
+
+.muted, .tiny.muted, .small.muted, .lead {
+  color: #8CB4C4 !important;
+}
+
+a {
+  color: #67E8F9;
+}
+
+/* ---------- Topbar & Progress ---------- */
+.topbar, header.topbar {
+  background: rgba(4, 13, 18, 0.88) !important;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.16) !important;
+  backdrop-filter: blur(16px) saturate(1.2);
+  color: #EAF6FA !important;
+}
+
+.brand-mini, .brand-mini span {
+  color: #EAF6FA !important;
+}
+
+.icon-btn {
+  background: rgba(10, 34, 46, 0.88) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+  box-shadow: none !important;
+}
+.icon-btn:hover {
+  background: rgba(34, 211, 238, 0.16) !important;
+  border-color: rgba(34, 211, 238, 0.45) !important;
+}
+
+.demo-pill, .stage-pill, .step-pill {
+  background: rgba(34, 211, 238, 0.14) !important;
+  color: #67E8F9 !important;
+  border: 1px solid rgba(34, 211, 238, 0.28) !important;
+}
+
+.steps {
+  background: rgba(34, 211, 238, 0.12) !important;
+}
+.steps-fill {
+  background: linear-gradient(90deg, #0EA5E9, #22D3EE) !important;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.5);
+}
+
+#appVer {
+  background: rgba(7, 24, 34, 0.86) !important;
+  color: #8CB4C4 !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+}
+
+/* ---------- Cards, Surfaces & Lists ---------- */
+.card,
+.how li,
+.pd-kpi,
+.wz-row,
+.wz-cat,
+.wz-shoe,
+.noscan-card,
+.order-card,
+.p-card,
+.crm-item,
+.design-card,
+.summary-card,
+.ds-card,
+.fit-card,
+.box,
+.panel,
+.info-card {
+  background: rgba(7, 24, 34, 0.88) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42) !important;
+}
+
+.how span {
+  background: rgba(34, 211, 238, 0.16) !important;
+  color: #67E8F9 !important;
+  border: 1px solid rgba(34, 211, 238, 0.28);
+}
+
+/* ---------- Welcome Hero & Studio Image Framing ---------- */
+.hero-media,
+.welcome-hero-img,
+.wl-hero-media,
+.hero img,
+#s-welcome .hero-card img,
+#s-welcome .hero-photo,
+#s-welcome img[src*="hero-flagship"] {
+  background: linear-gradient(180deg, #F3F7FA 0%, #E5EEF5 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.62),
+    0 0 0 6px rgba(7, 24, 34, 0.85),
+    0 0 32px rgba(34, 211, 238, 0.12);
+}
+
+/* ---------- Catalog Grid & 3-Model Showcase ---------- */
+.cat-card {
+  background: rgba(7, 24, 34, 0.92) !important;
+  border: 1px solid rgba(34, 211, 238, 0.2) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45) !important;
+  color: #EAF6FA !important;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cat-card:hover {
+  border-color: rgba(34, 211, 238, 0.5) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(34, 211, 238, 0.14) !important;
+}
+.cat-card.on {
+  border-color: #22D3EE !important;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35), 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Clean inset studio tray so matte-black TPU studio renders pop on dark glass */
+.cat-card img,
+.p-card img,
+.ds-img {
+  background: linear-gradient(180deg, #F4F7FA 0%, #E7EFF6 100%) !important;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+.cat-card img {
+  width: calc(100% - 16px) !important;
+  margin: 8px 8px 0 8px !important;
+}
+
+.cat-body b,
+.cat-price {
+  color: #EAF6FA !important;
+}
+.cat-body small {
+  color: #8CB4C4 !important;
+}
+.cat-price {
+  color: #67E8F9 !important;
+}
+
+.cat-soon-card {
+  opacity: 0.78;
+}
+.cat-soon-badge {
+  background: rgba(4, 13, 18, 0.88) !important;
+  color: #67E8F9 !important;
+  border: 1px solid rgba(34, 211, 238, 0.42) !important;
+}
+
+/* ---------- Buttons ---------- */
+.btn.primary {
+  background: linear-gradient(135deg, #22D3EE, #0284C7) !important;
+  color: #04141A !important;
+  font-weight: 800;
+  border: 1px solid rgba(103, 232, 249, 0.45) !important;
+  box-shadow: 0 8px 24px rgba(34, 211, 238, 0.25) !important;
+}
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #67E8F9, #0EA5E9) !important;
+  box-shadow: 0 10px 28px rgba(34, 211, 238, 0.36) !important;
+}
+
+.btn.ghost {
+  background: rgba(10, 34, 46, 0.78) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.28) !important;
+}
+.btn.ghost:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.14) !important;
+  border-color: rgba(34, 211, 238, 0.55) !important;
+  color: #FFFFFF !important;
+}
+
+.btn.link {
+  color: #67E8F9 !important;
+}
+
+/* ---------- Segmented Controls, Chips, Tags, Swatches ---------- */
+.seg {
+  background: rgba(7, 24, 34, 0.9) !important;
+  border: 1px solid rgba(34, 211, 238, 0.2) !important;
+  box-shadow: none !important;
+}
+.seg-btn {
+  color: #8CB4C4 !important;
+}
+.seg-btn.active {
+  background: #22D3EE !important;
+  color: #04141A !important;
+  font-weight: 800;
+}
+
+.tag {
+  background: rgba(34, 211, 238, 0.14) !important;
+  color: #67E8F9 !important;
+  border: 1px solid rgba(34, 211, 238, 0.26);
+}
+.tag.warn {
+  background: rgba(250, 204, 21, 0.15) !important;
+  color: #FCD34D !important;
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.zchip, .wz-chip, .q-opt, .fs-pill, .pill, .view-btn, .pv-views button {
+  background: rgba(10, 34, 46, 0.85) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+}
+.zchip.on, .wz-chip.on, .q-opt.on, .view-btn.on, .pv-views button.on {
+  background: rgba(34, 211, 238, 0.2) !important;
+  color: #FFFFFF !important;
+  border-color: #22D3EE !important;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.2);
+}
+
+/* ---------- Scan Screen (s-scan) ---------- */
+.scan-steps {
+  background: rgba(7, 24, 34, 0.88) !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+}
+.scan-steps span {
+  color: #8CB4C4 !important;
+}
+.scan-steps span.on {
+  background: #22D3EE !important;
+  color: #04141A !important;
+  font-weight: 800;
+}
+.scan-steps span.done {
+  background: rgba(34, 197, 94, 0.18) !important;
+  color: #6EE7B7 !important;
+}
+
+.sf {
+  background: rgba(7, 24, 34, 0.9) !important;
+  border: 1px solid rgba(34, 211, 238, 0.2) !important;
+  color: #EAF6FA !important;
+}
+.sf.cur {
+  border-color: #22D3EE !important;
+  background: rgba(14, 52, 72, 0.88) !important;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.14);
+}
+.sf.done {
+  border-color: rgba(52, 211, 153, 0.45) !important;
+  background: rgba(16, 62, 48, 0.45) !important;
+}
+.sf-ic {
+  background: rgba(34, 211, 238, 0.16) !important;
+  color: #67E8F9 !important;
+}
+.sf.done .sf-ic {
+  background: rgba(52, 211, 153, 0.22) !important;
+  color: #6EE7B7 !important;
+}
+
+.dropzone, .upload-zone, .file-drop {
+  background: rgba(7, 24, 34, 0.85) !important;
+  border: 1.5px dashed rgba(34, 211, 238, 0.35) !important;
+  color: #EAF6FA !important;
+}
+
+/* ---------- 3D Viewers across ALL screens (Design, Preview, Result, Staff, Fit) ---------- */
+.viewer,
+.viewer-wrap,
+.ds-stage,
+.stage-wrap,
+#designViewer,
+#resultViewer,
+#footViewer,
+#staffViewer,
+#fitViewer,
+.f3d-view {
+  background:
+    radial-gradient(ellipse 72% 60% at 50% 58%, rgba(14, 116, 144, 0.3) 0%, rgba(8, 47, 73, 0.14) 48%, rgba(4, 13, 18, 0) 78%),
+    #040D12 !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55) !important;
+}
+
+.viewer-bar,
+.viewer-controls,
+.v-overlay,
+.v-bar,
+.ds-bar,
+.result-bar {
+  background: rgba(7, 24, 34, 0.86) !important;
+  border: 1px solid rgba(34, 211, 238, 0.2) !important;
+  color: #EAF6FA !important;
+  backdrop-filter: blur(12px);
+}
+
+/* Sticky bottom bars & footers */
+.design-bar,
+.sticky-bar,
+.wz-bottom,
+.bottom-bar,
+.df {
+  background: rgba(4, 13, 18, 0.94) !important;
+  border-top: 1px solid rgba(34, 211, 238, 0.18) !important;
+  backdrop-filter: blur(14px);
+}
+
+/* ---------- Clinical Relief & Offloading Controls ---------- */
+.cp-card, .clin-pad, .cp-row {
+  background: rgba(10, 34, 46, 0.68) !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+  color: #EAF6FA !important;
+}
+.cp-lv button, .cp-tog {
+  background: rgba(7, 24, 34, 0.9) !important;
+  color: #8CB4C4 !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+}
+.cp-lv button.on, .cp-tog.on {
+  background: #22D3EE !important;
+  color: #04141A !important;
+  border-color: #22D3EE !important;
+  font-weight: 800;
+}
+
+/* ---------- Modals & Bottom Sheets (Continue without scan, Staff PIN, etc.) ---------- */
+.sheet, .modal, .overlay {
+  background: rgba(2, 8, 12, 0.76) !important;
+  backdrop-filter: blur(8px);
+}
+.sheet-inner, .modal-card, .modal-inner, .dialog {
+  background: #071822 !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.28) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 32px rgba(34, 211, 238, 0.1) !important;
+}
+.sheet-close {
+  background: rgba(10, 34, 46, 0.9) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.25) !important;
+}
+
+/* ---------- Inputs, Selects, Textareas ---------- */
+input, select, textarea,
+#s-prod select, #sheet select, #sheet textarea, #s-prod textarea,
+#s-prod input, #sheet input, .field input, .field select, .field textarea {
+  background: #051118 !important;
+  color: #EAF6FA !important;
+  border: 1.5px solid rgba(34, 211, 238, 0.24) !important;
+}
+input::placeholder, textarea::placeholder {
+  color: #6B90A3 !important;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: #22D3EE !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18) !important;
+}
+
+/* ---------- Tables, Params, CRM, Production ---------- */
+table, .params, .crm-tbl {
+  color: #EAF6FA !important;
+  border-color: rgba(34, 211, 238, 0.16) !important;
+}
+th, td, .params td, .params th {
+  border-bottom: 1px solid rgba(34, 211, 238, 0.12) !important;
+  color: #D5E8F0 !important;
+}
+th {
+  color: #8CB4C4 !important;
+}
+
+.crm-tabs button {
+  background: rgba(10, 34, 46, 0.75) !important;
+  color: #8CB4C4 !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+}
+.crm-tabs button.active, .crm-tabs button.on {
+  background: #22D3EE !important;
+  color: #04141A !important;
+  border-color: #22D3EE !important;
+  font-weight: 800;
+}
+
+/* ---------- Alerts, Disclaimers & Toasts ---------- */
+.disclaimer, .alert.warn {
+  background: rgba(250, 204, 21, 0.1) !important;
+  border: 1px solid rgba(250, 204, 21, 0.28) !important;
+  color: #FDE68A !important;
+}
+.alert.info, .alert.suggest {
+  background: rgba(34, 211, 238, 0.1) !important;
+  border: 1px solid rgba(34, 211, 238, 0.28) !important;
+  color: #E0F7FA !important;
+}
+.alert.err {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border: 1px solid rgba(239, 68, 68, 0.35) !important;
+  color: #FCA5A5 !important;
+}
+.toast {
+  background: rgba(7, 24, 34, 0.96) !important;
+  color: #EAF6FA !important;
+  border: 1px solid rgba(34, 211, 238, 0.4) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6) !important;
+}
+
+/* Status badges in Production / QA */
+.pd-ct-pass, .pd-big.pd-pass, .wz-foot.ok, .wz-ben {
+  background: rgba(34, 197, 94, 0.14) !important;
+  color: #6EE7B7 !important;
+  border-color: rgba(34, 197, 94, 0.38) !important;
+}
+.pd-ct-review, .pd-big.pd-review, .wz-warn.wz-warn, .pd-why {
+  background: rgba(250, 204, 21, 0.14) !important;
+  color: #FDE68A !important;
+  border-color: rgba(250, 204, 21, 0.36) !important;
+}
+.pd-ct-fail, .pd-big.pd-fail, .wz-warn.wz-bad {
+  background: rgba(239, 68, 68, 0.16) !important;
+  color: #FCA5A5 !important;
+  border-color: rgba(239, 68, 68, 0.38) !important;
+}
+.wz-foot.miss {
+  background: rgba(7, 24, 34, 0.75) !important;
+  border-color: rgba(34, 211, 238, 0.25) !important;
+  color: #8CB4C4 !important;
+}
+
+/* Canvas backgrounds (plantar map, cross-sections, labels) */
+.pd-secs canvas, .pd-lblrow canvas, .wz-map, #footprintCanvas, #fitCanvas {
+  background: #051118 !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+}
+
+/* Keep exported / printed PDF reports crisp white */
+@media print {
+  html, body, #app, #fxReport {
+    background: #ffffff !important;
+    color: #10213a !important;
+  }
+}
+#fxReportPdfHost, #fxReportPdfHost * {
+  color-scheme: light;
+}

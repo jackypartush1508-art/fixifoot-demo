@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0B3A5B">
+<meta name="theme-color" content="#040D12">
 <meta name="description" content="Fixifoot Philippines – design your own custom 3D-printed insoles and flip-flops, made from a 3D scan of your feet.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="fixifoot-polish.css">
 <link rel="stylesheet" href="v18-flagship.css">
 <link rel="stylesheet" href="dark-xray.css">
+<link rel="stylesheet" href="dark-unified.css">
 <link rel="preload" href="vendor/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -136,7 +137,7 @@
       <h2>Scan your feet</h2>
       <p class="muted" style="margin:6px 0 0">Upload a 3D scan of each foot — Left foot on the left, Right foot on the right.</p>
     </div>
-    <div class="scan-steps" id="scanSteps"><span data-side="L">Left foot</span><span data-side="R" class="on">Right foot</span></div>
+    <div class="scan-steps" id="scanSteps"><span data-side="L" class="on">Left foot</span><span data-side="R">Right foot</span></div>
     <div class="scan-feet" id="scanFeet"></div>
     <div class="bottom-actions">
       <label class="btn primary big file-btn" id="uploadLbl"><span id="uploadTxt">Upload left foot scan</span><input type="file" id="fileInput" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*"></label>
