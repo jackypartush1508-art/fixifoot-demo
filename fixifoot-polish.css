@@ -934,3 +934,60 @@
 }
 /* Intake phone: the decorative perspective grid floor (130% wide) spilled past the viewport; clip it at the screen edge. */
 @media (max-width: 800px) { [data-ff-view="intake"] .wz-intake-hero { overflow: clip; } }
+
+/* ===== v17.1: 360px phone fixes (full-width accordion cards, round step circles, no mid-word breaks in staff nav) ===== */
+@media (max-width: 640px) {
+  /* Accordion cards span the full container width (the dash grid's align-items:start made flex children shrink to content) */
+  body.fx-dash .dash { align-items: stretch; }
+  body.fx-dash .dash > *,
+  body.fx-dash .dash > .dr > *,
+  body.fx-dash .dash > .db > *,
+  body.fx-dash .dash .d-acc,
+  body.fx-dash .dash .glow,
+  body.fx-dash #fsMatch, body.fx-dash #dPlantar, body.fx-dash #dPress, body.fx-dash #dLegend,
+  body.fx-dash #dLayers, body.fx-dash #dSec, body.fx-dash #dSurf, body.fx-dash #dSupport, body.fx-dash #dLoad,
+  body.fx-dash .dash > .df, body.fx-dash .df-recs {
+    width: 100%;
+    max-width: 100%;
+    align-self: stretch;
+    box-sizing: border-box;
+  }
+  /* Step number / check circles: .scan-steps span (styles.css) gave them flex:1 and 10px padding, turning them into vertical ovals */
+  [data-ff-view] .scan-steps .st-pill > span,
+  [data-ff-view] .scan-steps.st-sub span > em,
+  .scan-steps .st-pill > span {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    flex: 0 0 26px;
+    padding: 0;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+  /* Staff nav: never break a word in the middle */
+  body.fx-dash .dash .dn button,
+  body.fx-dash .dash .dn button > :is(span, b, i),
+  #s-wiz .dn button,
+  #s-wiz .dn button > :is(span, b, i),
+  [data-ff-view] .seg[data-ff-tools] .seg-btn,
+  [data-ff-view] .seg[data-ff-tools] .seg-btn > :is(span, b) {
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+  }
+  body.fx-dash .dash .dn button span, #s-wiz .dn button span { white-space: nowrap; }
+  body.fx-dash .dash .dn button, #s-wiz .dn button { white-space: nowrap; padding: 8px 8px; }
+}
+@media (max-width: 640px) {
+  /* 2 columns so "Adjust & Optimize", "Support Analysis", "Pressure (Load)" fit whole on one line */
+  body.fx-dash .dash > .dn.seg[data-ff-tools], #s-wiz .dn.seg[data-ff-tools] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.fx-dash .dash .dn button, #s-wiz .dn button { justify-content: flex-start; gap: 7px; padding: 8px 10px; overflow: visible; }
+  body.fx-dash .dash .dn button span, #s-wiz .dn button span { flex: 0 0 auto; width: auto; min-width: max-content; overflow: visible; }
+}

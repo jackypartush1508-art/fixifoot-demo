@@ -259,7 +259,7 @@ export async function buildCustomerReport(ctx, c, o) {
     for (const it of items) { const t = doc.splitTextToSize(it.reason || '', Rr - M - 66); need(t.length * 3.8 + 3); font('bold', 8.6); doc.text(doc.splitTextToSize(it.label + (it.value ? ' – ' + it.value : ''), 58), M + 2, y); font('normal', 8.2, grey); doc.text(t, M + 64, y); y += Math.max(t.length * 3.8, 4) + 2; }
     y += 4;
   }
-  { const em = w.engineMeta || {}, it = w.intake || null; const sides = ['R', 'L'].filter(sd => em[sd]); // v15.8 intake + engine settings
+  { const em = w.engineMeta || {}, it = w.intake || null; const sides = ['L', 'R'].filter(sd => em[sd]); // v15.8 intake + engine settings
     if (it || sides.length) { need(24); font('bold', 10, navy); doc.text('Shoe type, support and build', M, y); y += 5;
       const blocks = sides.length ? sides.map(sd => [sd, engineMetaRows(em[sd], it)]) : [[null, engineMetaRows(null, it)]];
       for (const [sd, rows] of blocks) { if (sd && blocks.length > 1) { font('bold', 8.6); doc.text(sd === 'L' ? 'Left' : 'Right', M + 2, y); y += 4.4; }

@@ -14,7 +14,8 @@ const W = { step: 1, cat: null, q: '', newMode: false, cust: null, res: {}, sug:
 export const isAdvanced = () => localStorage.getItem('fxAdvanced') === '1';
 export function setAdvanced(on) { localStorage.setItem('fxAdvanced', on ? '1' : '0'); document.body.classList.toggle('fx-adv', !!on); }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SIDES = ['R', 'L'], sideName = s => (s === 'L' ? 'Left' : 'Right');
+const showSides = arr => SHOW.filter(x => arr.includes(x)); // v17.1 display order: Left on the left, Right on the right
+const SIDES = ['R', 'L'], SHOW = ['L', 'R'], sideName = s => (s === 'L' ? 'Left' : 'Right');
 const STEPS = [['Type', ''], ['Customer', ''], ['Scan', ''], ['Check', '✔'], ['Print', '']];
 const catOfP = p => (p && p.kind !== 'insole' ? 'sandal' : 'insole'), DEFAULT_P = { insole: 'fullcontact', sandal: 'flipflop_scan' };
 
@@ -202,7 +203,7 @@ function footLine(sd) { const f = A.state.feet[sd]; if (!f) return '<div class="
 function step2() {
   const have = SIDES.filter(s => A.state.feet[s]);
   return '<h2 class="wz-h">Add the foot scan</h2><p class="wz-sub">' + esc(W.cust?.name || '') + (W.cust?.isNew ? ' · new customer' : '') + '</p>' +
-    '<div class="wz-feet">' + SIDES.map(footLine).join('') + '</div>' +
+    '<div class="wz-feet">' + SHOW.map(footLine).join('') + '</div>' +
     (W.cat !== 'sandal' ? intakeHtml() : '') +
     '<label class="btn primary big wz-wide wz-file">⬆ Upload scan files<input type="file" id="wzFile" accept=".stl,.obj,.ply,.zip,model/stl,*/*" multiple hidden></label>' +
     '<p class="wz-hint">Choose the left and right files together (STL / OBJ / PLY / ZIP). The app finds which foot is which.</p>' +
@@ -254,11 +255,11 @@ function step3() {
   const it = intake(), kg = weightKg();
   return '<div class="fx-engerr" id="fxEngErr" role="alert" aria-live="assertive" hidden></div><div class="dash" id="wzF3d">' +
     '<nav class="dn glow seg" data-ff-tools>' + NAV.map(([k, t, i], n) => '<button class="seg-btn ' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
-    '<section class="glow fs-hero dh" id="dHero" data-ff-card><div class="dh-top" data-ff-badges><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
+    '<section class="glow fs-hero dh" id="dHero" data-ff-card><div class="dh-top" data-ff-badges><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + showSides(sides).map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
     '<aside class="dr">' +
       '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
       card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
-      card('dPlantar', 'Plantar Contact Map', '<div class="d-soles">' + sides.map(sd => '<figure><canvas data-plantar="' + sd + '" width="104" height="240"></canvas><figcaption>' + (sd === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '<div class="d-scale"><span>Contact</span><i class="d-grad gap"></i><span>Gap</span></div></div>') +
+      card('dPlantar', 'Plantar Contact Map', '<div class="d-soles">' + showSides(sides).map(sd => '<figure><canvas data-plantar="' + sd + '" width="104" height="240"></canvas><figcaption>' + (sd === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '<div class="d-scale"><span>Contact</span><i class="d-grad gap"></i><span>Gap</span></div></div>') +
       card('dPress', 'Pressure Distribution <small>' + (kg ? 'Simulated · ' + kg + ' kg' : 'Simulated') + '</small>', '<div id="dPressBody"></div>') +
     '</aside>' +
     '<div class="db">' +
@@ -348,7 +349,7 @@ function fillDash(animate) {
   // pressure distribution (simulated) – both feet, shared kPa scale
   const pb = $('#dPressBody'); if (pb) {
     if (!kg) pb.innerHTML = '<p class="muted small">Enter the customer’s weight on the Scan step to simulate the load.</p><button class="btn ghost" id="dAddKg">Add weight</button>';
-    else { const sims = sides.map(x => [x, simOf(x)]), peak = Math.max(100, ...sims.map(([, s]) => s?.peak || 0)), top = Math.ceil(peak / 50) * 50;
+    else { const sims = showSides(sides).map(x => [x, simOf(x)]), peak = Math.max(100, ...sims.map(([, s]) => s?.peak || 0)), top = Math.ceil(peak / 50) * 50;
       pb.innerHTML = '<div class="d-soles">' + sims.map(([x, s]) => '<figure><canvas data-press="' + x + '" width="104" height="240"></canvas><figcaption>' + (x === 'L' ? 'Left' : 'Right') + (s ? '<small>peak ' + s.peak + ' kPa</small>' : '<small>…</small>') + '</figcaption></figure>').join('') + '<div class="d-scale v"><span>' + top + '</span><i class="d-grad heat"></i><span>0 kPa</span></div></div><p class="d-note">Simulated from ' + kg + ' kg standing and the measured contact – not a pressure measurement.</p>';
       for (const [x, s] of sims) { const cv = pb.querySelector('[data-press="' + x + '"]'); if (cv && s) drawGrid(cv, W.fit[x].grid, k => isFinite(s.kpa[k]) && s.kpa[k] > 0 ? ramp(HEAT, s.kpa[k] / top) : (isFinite(s.kpa[k]) ? [30, 50, 90] : null)); } }
     const ak = $('#dAddKg'); if (ak) ak.onclick = () => go(3);
@@ -502,7 +503,7 @@ function panelSheet(k) {
   }
   if (k === 'compare') {
     const rows = [['Fit match', x => pct1(W.fit[x]?.m?.fitMatch)], ['Total contact area', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...ZONES.map(([z, n]) => [n + ' gap', x => { const c = W.fit[x]?.m?.zones.find(y => y.key === z); return c ? c.mm.toFixed(1) + ' mm' : '–'; }]), ['Peak load (simulated)', x => { const s = simOf(x); return s ? s.peak + ' kPa' : '–'; }], ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']];
-    studioSheet('compare'); A.sheet('<div class="fx-sheet"><h3>Comparison · right vs left</h3><table class="fs-tab"><tr><th></th>' + sides.map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + sides.map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
+    studioSheet('compare'); A.sheet('<div class="fx-sheet"><h3>Comparison · left vs right</h3><table class="fs-tab"><tr><th></th>' + showSides(sides).map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + showSides(sides).map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
     return;
   }
   if (k === 'report') { const em = W.engineMeta[sd] || {}, r = W.res[sd], rs = em.recommended_size;
@@ -530,8 +531,8 @@ function step4() {
   const worstFit = fits.length ? Math.min(...fits) : null, v = worstFit != null ? verdictOf(worstFit) : plainVerdict(Math.min(...sides.map(sd => W.res[sd]?.score ?? 100)));
   const prods = A.R.PRODUCTS.filter(p => catOfP(p) === W.cat).slice(0, 6), name = cleanName(W.cust?.name);
   return '<h2 class="wz-h">Export STL</h2><p class="wz-sub">Check the summary, then send it to the printer.</p>' +
-    '<div class="card wz-card wz-sum glow"><div><small>Customer</small><b>' + esc(W.cust?.name) + '</b></div><div><small>Product</small><b>' + esc(s.product?.name) + '</b></div><div><small>Type</small><b>' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + '</b></div><div><small>Feet</small><b>' + sides.map(sideName).join(' + ') + '</b></div>' + (() => { const q = priceAndSku(); return '<div><small>Price</small><b>' + (q.total != null ? '₱' + q.total.toLocaleString('en-PH') : '–') + '</b></div><div><small>SKU</small><b class="wz-sku">' + esc(q.sku) + '</b></div>'; })() + (W.cat === 'sandal' ? '<div><small>Size · thickness</small><b>EU ' + esc(W.sandal.size) + ' · ' + esc(W.sandal.soleThickness) + '</b></div>' : '') +
-    '<div><small>Fit</small><b class="wz-' + v.cls + '-t">' + v.text + (worstFit != null ? ' · ' + sides.map(sd => sd + ' ' + pct1(W.fit[sd]?.m?.fitMatch)).join(' / ') : '') + '</b></div><div><small>' + (W.cat === 'sandal' ? 'Text on ' + (W.sandal.textPlace === 'side' ? 'side' : 'footbed') : 'Text under heel') + '</small><b>FIXIFOOT' + (W.showName ? ' · ' + esc(name) : '') + ' · L/R · order no.</b></div></div>' +
+    '<div class="card wz-card wz-sum glow"><div><small>Customer</small><b>' + esc(W.cust?.name) + '</b></div><div><small>Product</small><b>' + esc(s.product?.name) + '</b></div><div><small>Type</small><b>' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + '</b></div><div><small>Feet</small><b>' + showSides(sides).map(sideName).join(' + ') + '</b></div>' + (() => { const q = priceAndSku(); return '<div><small>Price</small><b>' + (q.total != null ? '₱' + q.total.toLocaleString('en-PH') : '–') + '</b></div><div><small>SKU</small><b class="wz-sku">' + esc(q.sku) + '</b></div>'; })() + (W.cat === 'sandal' ? '<div><small>Size · thickness</small><b>EU ' + esc(W.sandal.size) + ' · ' + esc(W.sandal.soleThickness) + '</b></div>' : '') +
+    '<div><small>Fit</small><b class="wz-' + v.cls + '-t">' + v.text + (worstFit != null ? ' · ' + showSides(sides).map(sd => sd + ' ' + pct1(W.fit[sd]?.m?.fitMatch)).join(' / ') : '') + '</b></div><div><small>' + (W.cat === 'sandal' ? 'Text on ' + (W.sandal.textPlace === 'side' ? 'side' : 'footbed') : 'Text under heel') + '</small><b>FIXIFOOT' + (W.showName ? ' · ' + esc(name) : '') + ' · L/R · order no.</b></div></div>' +
     '<div class="card wz-card glow"><b>Product</b><div class="wz-chips">' + prods.map(p => '<button class="wz-chip ' + (s.product?.id === p.id ? 'on' : '') + '" data-pid="' + p.id + '">' + esc(p.name.replace(/^Fixifoot /, '')) + '</button>').join('') + '</div>' +
       (W.cat === 'sandal' ? sandalOptions() : '') +
       '<div class="wz-text"><label class="switch"><input type="checkbox" id="wzNameOn" ' + (W.showName ? 'checked' : '') + '> Add name under the heel: <b>' + esc(name || '–') + '</b></label></div></div>' +

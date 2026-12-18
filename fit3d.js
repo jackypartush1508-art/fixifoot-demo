@@ -511,7 +511,7 @@ export function legendHtml(missing = true) { return BANDS.map(b => '<span class=
 // generic panel (used by Orders → Validation); the wizard builds its own studio layout with the same data- hooks
 export function panelHtml(sides, id = 'f3d') {
   return '<div class="card f3d fx-dark" id="' + id + '"><div class="f3d-head"><b>3D fit view</b><span class="f3d-src" data-src>Loading…</span></div>' +
-    (sides.length > 1 ? '<div class="seg small f3d-sides" data-sides>' + sides.map(s => '<button class="seg-btn" data-f3s="' + s + '">' + sideName(s) + ' foot</button>').join('') + '</div>' : '') +
+    (sides.length > 1 ? '<div class="seg small f3d-sides" data-sides>' + ['L', 'R'].filter(s => sides.includes(s)).map(s => '<button class="seg-btn" data-f3s="' + s + '">' + sideName(s) + ' foot</button>').join('') + '</div>' : '') +
     viewerHtml() + '<div class="f3d-legend" data-legend>' + legendHtml() + '</div><div class="f3d-meta" data-meta></div></div>';
 }
 export function viewerHtml() {

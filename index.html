@@ -89,7 +89,7 @@
   <section class="screen" id="s-scan" data-step="1">
     <h2>Scan your feet</h2>
     <p class="muted" style="margin-top:-6px">We make your pair from a 3D scan of each foot – <b>right foot first, then left</b>.</p>
-    <div class="scan-steps" id="scanSteps"><span data-side="R" class="on">① Right foot</span><span data-side="L">② Left foot</span></div>
+    <div class="scan-steps" id="scanSteps"><span data-side="L">② Left foot</span><span data-side="R" class="on">① Right foot</span></div>
     <div class="scan-feet" id="scanFeet"></div>
     <div class="bottom-actions">
       <label class="btn primary big file-btn" id="uploadLbl"><span id="uploadTxt">Upload right foot scan</span><input type="file" id="fileInput" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*"></label>
@@ -109,7 +109,7 @@
     <div class="row-between"><h2 id="previewTitle">Your 3D feet</h2><span class="tag" id="previewSource">–</span></div>
     <div class="viewer tall" id="footViewer"><div class="viewer-hint">Drag any direction to turn 360° · pinch / scroll to zoom</div></div>
     <div class="view-ctrl">
-      <div class="seg small" id="pvSide"><button class="seg-btn" data-v="R">Right</button><button class="seg-btn" data-v="L">Left</button><button class="seg-btn active" data-v="both">Both</button></div>
+      <div class="seg small" id="pvSide"><button class="seg-btn" data-v="L">Left</button><button class="seg-btn" data-v="R">Right</button><button class="seg-btn active" data-v="both">Both</button></div>
       <div class="view-presets" id="pvViews"><button data-view="top">Top</button><button data-view="bottom">Bottom</button><button data-view="inside">Inside</button><button data-view="outside">Outside</button><button data-view="back">Back</button><button data-view="front">Front</button><button data-view="spin" class="on">⟳ Spin</button></div>
       <div class="view-toggles" id="pvLook"><button data-k="heat" class="on">🔥 Pressure</button><button data-k="wire">🕸 Mesh</button><button data-k="scan">✨ Scan look</button></div>
     </div>
@@ -259,8 +259,8 @@
           <div class="zone-chips" id="staffZoneChips" style="margin-top:10px"></div>
           <div class="card">
             <div class="staff-dl">
-              <button class="btn primary big" id="dlStlR">⬇ Download STL – Right</button>
               <button class="btn primary big" id="dlStlL">⬇ Download STL – Left</button>
+              <button class="btn primary big" id="dlStlR">⬇ Download STL – Right</button>
               <button class="btn ghost big" id="dlSpec">⬇ Download spec (JSON)</button>
             </div>
             <p class="tiny muted" id="dlNote">STL: mm, watertight, Z-up. Parametric = flat bottom on Z=0.</p>
@@ -269,10 +269,10 @@
           <div class="card hidden" id="dualCard"><h3>🎨 2-material print (dual extrusion)</h3>
             <label class="switch"><input type="checkbox" id="twoMatChk" checked> 2-material view (both bodies in their colours)</label>
             <div class="staff-dl">
-              <button class="btn primary big" id="dl3mfR">⬇ Download 2-material 3MF – Right</button>
               <button class="btn primary big" id="dl3mfL">⬇ Download 2-material 3MF – Left</button>
-              <button class="btn ghost big" id="dlBodiesR">⬇ STL per body – Right</button>
+              <button class="btn primary big" id="dl3mfR">⬇ Download 2-material 3MF – Right</button>
               <button class="btn ghost big" id="dlBodiesL">⬇ STL per body – Left</button>
+              <button class="btn ghost big" id="dlBodiesR">⬇ STL per body – Right</button>
             </div>
             <div id="dualInfo" class="tiny"></div>
           </div>
@@ -421,7 +421,7 @@
 <script src="rules.js"></script>
 <script src="assets/foot-scan.js"></script>
 <script type="module" src="app.js"></script>
-<div id="appVer" style="position:fixed;right:6px;bottom:4px;z-index:40;font:600 11px/1 system-ui,sans-serif;color:#6b7c8a;background:rgba(255,255,255,.75);padding:3px 6px;border-radius:8px;pointer-events:none">v17.0</div>
+<div id="appVer" style="position:fixed;right:6px;bottom:4px;z-index:40;font:600 11px/1 system-ui,sans-serif;color:#6b7c8a;background:rgba(255,255,255,.75);padding:3px 6px;border-radius:8px;pointer-events:none">v17.1</div>
 <noscript><div style="padding:20px;font-family:sans-serif">Fixifoot needs JavaScript. Please turn on JavaScript in Chrome and reload.</div></noscript>
 <script>
 /* v15.5 boot guard + service worker updates */

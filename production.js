@@ -294,7 +294,7 @@ export function init(A) {
 
 /* v15.8: intake + engine metadata on the order detail */
 function intakeDetailHtml(w) {
-  const it = w.intake || null, em = w.engineMeta || {}; const sides = ['R', 'L'].filter(sd => em[sd]);
+  const it = w.intake || null, em = w.engineMeta || {}; const sides = ['L', 'R'].filter(sd => em[sd]);
   if (!it && !sides.length) return '';
   const tbl = rows => '<table class="params">' + rows.map(([k, v]) => '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table>';
   return '<details open><summary><b>Shoe, support & engine settings</b></summary>' + (sides.length ? sides.map(sd => '<h4>' + (sd === 'L' ? 'Left' : 'Right') + ' · engine</h4>' + tbl(engineMetaRows(em[sd], it))).join('') : tbl(engineMetaRows(null, it)) + '<p class="tiny muted">Engine values appear after the order is sent to the print engine.</p>') + '</details>';

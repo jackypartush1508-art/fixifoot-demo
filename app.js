@@ -189,7 +189,7 @@ function syncSideSeg() {
 }
 function renderScanFeet() {
   const el = $('#scanFeet'); if (!el) return;
-  el.innerHTML = ['R', 'L'].map(sd => { const f = state.feet[sd], cur = sd === state.side && !f;
+  el.innerHTML = ['L', 'R'].map(sd => { const f = state.feet[sd], cur = sd === state.side && !f;
     return `<div class="sf ${f ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="sf-ic">${f ? '✓' : sd === 'R' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${f ? `${esc(SRC_LABEL[f.source] || f.source)}${f.file ? ' · ' + esc(f.file) : ''} · ${f.length} mm` : cur ? 'Upload this scan now' : 'Waiting'}</small></div></div>`; }).join('');
 }
 // after a foot is captured: right -> "now your left foot" -> both feet preview
@@ -1556,7 +1556,7 @@ function saveVisit(cid, v) {
   return { c, v };
 }
 function visitHtml(c, v, i) {
-  const sides = v.feet === 'both' ? ['R', 'L'] : [v.feet], p = v.payment || {};
+  const sides = v.feet === 'both' ? ['L', 'R'] : [v.feet], p = v.payment || {};
   const fileLine = sides.map(s => `${s}: ${v.files?.[s] ? esc(v.files[s]) : esc(SRC_LABEL[v.sources?.[s]] || v.sources?.[s] || '–')}${v.lengths?.[s] ? ' · ' + v.lengths[s] + ' mm' : ''}`).join('<br>');
   return `<div class="visit ${p.status === 'paid' ? 'is-paid' : ''}" data-vi="${i}"><div class="v-top"><b>${phtDT(v.date)}</b><span class="feet-badge">${FEET_LABEL[v.feet] || v.feet}</span></div>
     <small class="v-files">${fileLine}</small>${v.notes ? `<small class="muted">📝 ${esc(v.notes)}</small>` : ''}
@@ -1577,7 +1577,7 @@ function bindVisits(c, vs) {
   });
 }
 async function visitReceipt(c, v) {
-  const sides = v.feet === 'both' ? ['R', 'L'] : [v.feet], p = v.payment || {};
+  const sides = v.feet === 'both' ? ['L', 'R'] : [v.feet], p = v.payment || {};
   const lines = [FEET_LABEL[v.feet] + ' · ' + phtDT(v.date), ...sides.map(s => `${sideName(s)}: ${v.files?.[s] || SRC_LABEL[v.sources?.[s]] || '–'}${v.lengths?.[s] ? ' · ' + v.lengths[s] + ' mm' : ''}`)];
   const d = { receiptNo: 'SV-' + dayKey(v.date).replace(/-/g, '') + '-' + String(v.id || 'X').slice(0, 4).toUpperCase(), date: v.date, customer: { name: c.name, phone: c.phone, email: c.email }, items: [{ title: 'Foot scan visit', lines, qty: '1', unit: +p.amount || 0, n: 1 }],
     discount: 0, payment: { method: p.method, paid: p.status === 'paid' }, staffName: staffName(), notes: v.notes || '', biz: bizSettings(), test: isTestCust(c), ...logoData() };
@@ -1592,7 +1592,7 @@ function openScanVisit(cid, edit = null) {
   const draw = () => {
     sheet(`<div class="row-between"><h3 style="margin:0">${isNew ? '＋ New scan visit' : '✏ Scan visit'} – ${esc(c.name)}</h3><button class="btn ghost small-btn" id="svBack">← Back</button></div>
       ${isNew ? `<p class="small muted">Upload the 3D scan of one or both feet (STL, OBJ, PLY, or a ZIP of an OBJ – from the Files app, including 3d Scanner App, Polycam and Heges). Left/right is detected automatically. You can also save the visit without a file.</p>
-      <div class="scan-feet">${['R', 'L'].map(sd => `<div class="sf ${got[sd] ? 'done' : ''}"><div class="sf-ic">${got[sd] ? '✓' : sd === 'R' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${got[sd] ? esc(got[sd]) + ' · ' + state.feet[sd].length + ' mm' : 'no file yet'}</small></div></div>`).join('')}</div>
+      <div class="scan-feet">${['L', 'R'].map(sd => `<div class="sf ${got[sd] ? 'done' : ''}"><div class="sf-ic">${got[sd] ? '✓' : sd === 'R' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${got[sd] ? esc(got[sd]) + ' · ' + state.feet[sd].length + ' mm' : 'no file yet'}</small></div></div>`).join('')}</div>
       <label class="btn ghost big file-btn"><span>📂 ${Object.keys(got).length ? 'Upload the other foot' : 'Upload scan file(s)'}</span><input type="file" id="svFile" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*" multiple></label><p class="tiny" id="svMsg"></p>`
       : `<p class="small muted">${FEET_LABEL[edit.feet]} · ${['R', 'L'].filter(s => edit.files?.[s]).map(s => esc(edit.files[s])).join(', ') || 'no file'}</p>`}
       <label class="field">Date &amp; time (Philippine time)<input type="datetime-local" id="svDate" value="${toLocalInput(form.date)}"></label>
