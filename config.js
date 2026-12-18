@@ -4,5 +4,5 @@
 // v18.0: unified default pricing across customer and staff screens (overridable per product).
 window.FIXI_PRICES = { default: 2790 };
 // v17.0: live engine tunnel (compact=1).
-window.FIXI_ENGINE_URL = 'https://cho-pray-americas-partially.trycloudflare.com';
+window.FIXI_ENGINE_URL = 'https://coaching-unavailable-rid-reid.trycloudflare.com';
 window.FIXI_CLOUD = { url: 'https://kbeplmkinzynpelatzqs.supabase.co', anonKey: 'sb_publishable_GWSLxUru_43lGSV8kICT_A_vvWt3ayJ' };
