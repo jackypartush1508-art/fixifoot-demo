@@ -271,15 +271,25 @@ function topHeight(u, sn, p, kind, hw, integrate) {
   z -= dep;
   z -= smooth(.84, 1, Math.abs(sn)) * (M ? M.rim * 1.3 : p.noHardEdges ? 1.6 : 0.7) * (kind === 'insole' ? 1 : 0.6);
   if (M?.length === '3/4') { const uf = p._uMax || .74; const sk = smooth(uf - .09, uf, u); z = z * (1 - sk) + (M.frontSkive || 0.6) * sk; }
-  else if (kind === 'insole') z -= 1.2 * smooth(.9, 1, u) + 0.8 * smooth(.1, 0, u);
+  else if (kind === 'insole') z -= 1.35 * smooth(.76, 1, u) + 0.6 * smooth(.08, 0, u);
   if (M) z = Math.max(z, M.minTotal || 1.2); // v8.1: 2-layer models keep >= 2.4 mm total (each layer >= 1.2 mm), raised locally at the toe tip / edge
   return z;
 }
 function bottomHeight(u, p, kind, sn = 0) {
   if (kind === 'insole') {
-    const prof = p._model?.profile;
+    const M = p._model, prof = M?.profile;
     let b = 0;
-    // Work ("Foundation"): solid flat full arch-fill base (b = 0 everywhere, no hollow arch)
+    // Sleek Fixifoot thin S-curve shell: underside rises smoothly under the medial arch while heel & forefoot sit flat
+    const archRatio = prof?.shellUnderArch ?? 0.72;
+    if (archRatio > 0 && prof?.heelBase !== 'flatFull') {
+      const k = p._scale || 1;
+      const archH = Math.max(0, (p.archHeight || 16) + (M?.archBoost || 0) + (p.archBoost || 0));
+      const archEnv = smooth(.18, .36, u) * (1 - smooth(.56, .74, u)) * smooth(-0.35, 0.75, sn);
+      b += k * archH * archRatio * 0.48 * archEnv;
+      // Subtle rounded heel-rim lift so the rear cup looks sleek and thin instead of blocky
+      const heelRim = (1 - smooth(.08, .22, u)) * smooth(.72, 1.0, Math.abs(sn));
+      b += k * 1.4 * heelRim;
+    }
     if (prof?.toeSpring) {
       b += 1.2 * smooth(.78, 1, u) ** 2;
     }
