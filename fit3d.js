@@ -280,21 +280,21 @@ function decorativeFoot(foot, medialX = -1) {
   return grp;
 }
 function boneMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#86c8ff') }, c2: { value: new THREE.Color('#f4fbff') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#a6dcff') }, c2: { value: new THREE.Color('#ffffff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float d = abs(dot(normalize(vN), normalize(vV))); float f = pow(1.0 - d, 1.4); vec3 col = mix(c1 * (0.8 + 0.45 * d), c2, min(1.0, f * 1.15)); gl_FragColor = vec4(col, (0.27 + 0.62 * f) * min(1.0, op + 0.25)); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float d = abs(dot(normalize(vN), normalize(vV))); float f = pow(1.0 - d, 1.4); vec3 col = mix(c1 * (0.95 + 0.45 * d), c2, min(1.0, f * 1.25)); gl_FragColor = vec4(col, (0.42 + 0.55 * f) * min(1.0, op + 0.25)); }',
     transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending });
 }
 // decorative foot material: translucent blue with a soft rim, normal blending so the shape reads on the dark background
 function decoMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#4a8fd6') }, c2: { value: new THREE.Color('#dcf1ff') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#2f9fdc') }, c2: { value: new THREE.Color('#c8f4ff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); vec3 lit = normalize(vec3(-0.45, 0.75, 0.5)); float sp = pow(max(0.0, dot(reflect(-lit, N), normalize(vV))), 24.0); col += vec3(0.35) * sp; col += c2 * 0.35 * f; gl_FragColor = vec4(col, (0.22 + 0.66 * f + 0.25 * (1.0 - li) + 0.2 * sp) * op); }',
+    fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ vec3 N = normalize(vN); float d = abs(dot(N, normalize(vV))); float f = pow(1.0 - d, 1.6); float li = 0.45 + 0.55 * max(0.0, dot(N, normalize(vec3(-0.45, 0.75, 0.5)))); vec3 col = mix(c1 * (0.35 + 0.75 * li) * (0.6 + 0.4 * d), c2, f); vec3 lit = normalize(vec3(-0.45, 0.75, 0.5)); float sp = pow(max(0.0, dot(reflect(-lit, N), normalize(vV))), 24.0); col += vec3(0.35) * sp; col += c2 * 0.35 * f; gl_FragColor = vec4(col, (0.16 + 0.74 * f + 0.18 * (1.0 - li) + 0.2 * sp) * op); }',
     transparent: true, depthWrite: false, side: THREE.DoubleSide });
 }
 // X-ray foot: fresnel rim glow, additive, opacity uniform (0..1)
 function xrayMaterial(op) {
-  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1d64d6') }, c2: { value: new THREE.Color('#a9cbe8') } },
+  return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#1a86d0') }, c2: { value: new THREE.Color('#b6ecff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'uniform float op; uniform vec3 c1; uniform vec3 c2; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); vec3 col = mix(c1, c2, f); gl_FragColor = vec4(col * (0.28 + 1.05 * f), (0.32 + 0.6 * f) * op); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -471,7 +471,7 @@ function frameInsole(vw, dir, zoom) {
   vw.camera.up.set(0, 1, 0);
   // v16.1: fit by projection so the foot + insole fill ~72% of the view width (and stay clear of the toolbar)
   let d = dist; const corners = []; for (let i = 0; i < 8; i++) corners.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
-  const fx = (S.explode ? Math.max(0.4, Math.min(0.66, 1 - 2 * 160 / Math.max(1, vw.el.clientWidth))) : 0.74) * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.76 : 0.9) * (zoom ? 1 / zoom : 1);
+  const fx = (S.explode ? Math.max(0.4, Math.min(0.66, 1 - 2 * 160 / Math.max(1, vw.el.clientWidth))) : 0.84) * (zoom ? 1 / zoom : 1), fy = (S.explode ? 0.76 : 0.9) * (zoom ? 1 / zoom : 1);
   for (let it = 0; it < 3; it++) { vw.camera.position.copy(c).addScaledVector(dir, d); vw.camera.lookAt(c); vw.camera.updateMatrixWorld(); vw.camera.updateProjectionMatrix?.();
     let ex = 0, ey = 0, cy = 0, y0 = Infinity, y1 = -Infinity; const v = new THREE.Vector3();
     for (const p of corners) { v.copy(p).project(vw.camera); ex = Math.max(ex, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -485,7 +485,7 @@ function frameInsole(vw, dir, zoom) {
 }
 function angleView(vw, name, medialX = -1, intro = false) {
   if (!vw.obj) return; vw.autoSpin = false; vw.tween = null; vw.obj.rotation.y = 0; if (name) vw._f3view = name;
-  const out = -medialX, D = { iso: [out * 1, 0.24, -0.22], explode: [out * 0.9, 0.34, 0.7], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
+  const out = -medialX, D = { iso: [out * 1, 0.34, -0.22], explode: [out * 0.9, 0.34, 0.7], side: [out * 1, 0.38, 0.05], front: [out * 0.25, 0.45, -1], rear: [out * 0.2, 0.42, 1], top: [0.001, 1, 0.12], sole: [0.001, -1, 0.12] }[name] || [out * 0.75, 0.62, 0.85];
   const dir = new THREE.Vector3(...D).normalize();
   const fr = frameInsole(vw, dir, S.zoom);
   const aim = fr ? fr.c : vw.home.clone();
