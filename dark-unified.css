@@ -539,6 +539,9 @@ th {
   background: #040D12 !important;
   color: #EAF6FA !important;
 }
+.splash img {
+  filter: brightness(0) invert(1) opacity(0.92);
+}
 .splash span {
   color: #94A3B8 !important;
 }
