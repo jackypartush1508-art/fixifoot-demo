@@ -31,7 +31,7 @@ const state = {
   side: 'L', feet: {}, archOverride: {}, fitOver: {}, uploaded: {},
   answers: { diabetes: 'no', heelPain: 'no', jointPain: 'no', standing: '0-4', activity: 'moderate', weight: '60-90', lldMm: 5, lldSide: 'left' },
   conditions: new Set(), sources: {}, qa: {}, qIndex: 0, staffAdds: new Set(), staffRemoves: new Set(), staff: sessionStorage.getItem('fxStaff') === '1' && !(window.FIXI_CLOUD?.url && window.FIXI_CLOUD?.anonKey),
-  sizeMode: 'scan', base: '', product: null, color: null, strapColor: null, integrate: true, showZones: true, highlight: null,
+  sizeMode: 'scan', base: '', product: null, color: null, strapColor: null, integrate: true, showZones: false, highlight: null, // v18.1: default = natural matte-black printed TPU view; Zones toggle reveals support zones
   history: ['s-welcome'], lastParams: null,
   look: { heat: true, wire: false, scan: false }, previewSide: 'both', totalContact: true, customerId: null, archFill: null, rawScans: {}, nudge: {}, alignSide: 'R', fitSide: 'R',
   heelStrap: true, // v13: Comfort Clog heel strap (optional)
@@ -427,7 +427,7 @@ function renderFoot() {
   $('#previewSource').textContent = (sides.length > 1 ? 'Both feet' : sideName(sides[0]) + ' foot') + ' · ' + (allFile ? '3D scan' : srcs.some(x => NEEDS_SCAN_SRC.includes(x)) ? 'Illustration from measurements' : srcs.includes('file') ? 'Scan + illustration' : 'Sample feet');
   $$('#pvSide button').forEach(b => { b.classList.toggle('active', b.dataset.v === state.previewSide); b.disabled = b.dataset.v !== 'both' && !state.feet[b.dataset.v]; });
   $$('#pvLook button').forEach(b => b.classList.toggle('on', !!state.look[b.dataset.k]));
-  $('#pvViews button').forEach(b => b.classList.toggle('on', b.dataset.view === 'iso'));
+  $$('#pvViews button').forEach(b => b.classList.toggle('on', b.dataset.view === 'iso'));
   $('#pvLegend').classList.toggle('hidden', !state.look.heat);
 }
 $$('#pvSide button').forEach(b => b.onclick = () => { state.previewSide = b.dataset.v; renderFoot(); });
@@ -453,7 +453,8 @@ function renderAnalysis() {
   if (!state.feet[state.side]) state.side = sides[0];
   $('#analysisSideSeg').innerHTML = sides.map(s => `<button class="seg-btn ${s === state.side ? 'active' : ''}" data-s="${s}">${sideName(s)} foot</button>`).join('');
   $('#analysisSideSeg').classList.toggle('hidden', sides.length < 2);
-  $$('#analysisSideSeg .seg-btn').forEach(b => b.onclick = () => { state.side = b.dataset.s; renderAnalysis(); });
+  $$('#analysisSideSeg .seg-btn').forEach(b => { b.setAttribute('aria-pressed', b.dataset.s === state.side ? 'true' : 'false'); b.onclick = () => { state.side = b.dataset.s; renderAnalysis(); }; });
+  requestAnimationFrame(() => window.__fxSyncSegs?.(true));
   $('#compareRow').innerHTML = sides.length > 1 ? ['L', 'R'].map(s => `<div class="cf"><span>${sideName(s)} foot</span><b>${state.staff ? R.ARCH_TYPES[archOf(s)].short : R.ARCH_FRIENDLY[archOf(s)]}</b><span>${state.feet[s].length} mm · EU ${sizeFromLength(state.feet[s].length).eu}</span></div>`).join('') : '';
   const f = state.feet[state.side], a = archOf(state.side), sz = sizeFromLength(f.length);
   if ($('#anSize')) $('#anSize').textContent = 'EU ' + sz.eu + (sides.length > 1 ? ' · Left & Right' : ' · ' + sideName(state.side));
@@ -800,6 +801,56 @@ function build3mfFor(side, id) {
 function bodyStls(side, id) { const r = dualPrint(side); if (!r) return []; const ap = NEEDS_SCAN_SRC.includes(state.feet[side]?.source) ? '-APPROX' : ''; return r.bodies.map(b => ({ name: `${id}-${r.p.id}-${b.id}-${b.colorName.toLowerCase().replace(/[^a-z]+/g, '-')}-ext${b.extruder}-${sideName(side).toLowerCase()}${ap}.stl`, data: new STLExporter().parse(new THREE.Mesh(b.geometry), { binary: true }) })); }
 const creasedCache = new WeakMap();
 function creased(geo) { let c = creasedCache.get(geo); if (!c) { c = toCreasedNormals(geo, Math.PI / 5); creasedCache.set(geo, c); } return c.clone(); }
+/* ---------------- v18.1: matte-black 3D-printed TPU look (display only – export geometry untouched) ---------------- */
+const FX_PRINT = { bump: null, rough: null };
+function fxPrintTextures() {
+  if (FX_PRINT.bump) return FX_PRINT;
+  const N = 512, mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d')]; };
+  const [bc, bx] = mk(), [rc, rx] = mk();
+  // solid matte surface: flat base, no lattice / gyroid / Voronoi pattern
+  bx.fillStyle = '#808080'; bx.fillRect(0, 0, N, N);
+  rx.fillStyle = '#c8c8c8'; rx.fillRect(0, 0, N, N);
+  // fine horizontal FDM layer-line micro-texture only (v follows print height)
+  const pitch = 4;
+  for (let y = 0; y < N; y += pitch) {
+    const g = bx.createLinearGradient(0, y, 0, y + pitch);
+    g.addColorStop(0, '#6a6a6a'); g.addColorStop(0.35, '#8c8c8c'); g.addColorStop(0.7, '#7a7a7a'); g.addColorStop(1, '#6a6a6a');
+    bx.fillStyle = g; bx.fillRect(0, y, N, pitch);
+    rx.fillStyle = 'rgba(255,255,255,.10)'; rx.fillRect(0, y, N, 1);
+  }
+  const t = c => { const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 4; return tx; };
+  FX_PRINT.bump = t(bc); FX_PRINT.rough = t(rc);
+  return FX_PRINT;
+}
+function fxEnsureUv(geo) {
+  if (geo.attributes.uv || !geo.attributes.position) return;
+  geo.computeBoundingBox(); const b = geo.boundingBox, P = geo.attributes.position, uv = new Float32Array(P.count * 2);
+  const sx = Math.max(1, b.max.x - b.min.x), sz = Math.max(1, b.max.z - b.min.z);
+  // v = print height (vertical axis) everywhere, so layer lines stay horizontal on side walls and follow contours on the top
+  for (let i = 0; i < P.count; i++) { uv[i * 2] = ((P.getX(i) - b.min.x) / sx + (P.getZ(i) - b.min.z) / sz) * 2; uv[i * 2 + 1] = P.getY(i) / 0.8; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+const fxTpuColor = c => { if (!c) return new THREE.Color(0x1a1d21); const hex = c.getHex(); return (hex === 0x1c1f24 || hex === 0x1d2026 || hex === 0x181a1f) ? new THREE.Color(0x1a1d21) : c.clone(); };
+function applyPrintedTpu(root) {
+  if (!root) return root;
+  const tx = fxPrintTextures(), mobile = window.innerWidth <= 600;
+  root.traverse(o => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material) || o.userData.fxPrinted) return;
+    const m = o.material;
+    if (!(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) || m.transparent || m.map || m.alphaMap) return;
+    fxEnsureUv(o.geometry);
+    const p = new THREE.MeshPhysicalMaterial({
+      color: fxTpuColor(m.color), vertexColors: !!m.vertexColors,
+      roughness: 0.78, metalness: 0.04, clearcoat: mobile ? 0 : 0.04, clearcoatRoughness: 0.8,
+      sheen: 0.18, sheenRoughness: 0.85, sheenColor: new THREE.Color(0x9aa3ad), envMapIntensity: 0.55,
+      bumpMap: tx.bump, bumpScale: mobile ? 0.18 : 0.28, roughnessMap: tx.rough, side: m.side,
+      flatShading: false, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits,
+    });
+    o.material = p; o.userData.fxPrinted = true; m.dispose?.();
+  });
+  return root;
+}
+
 function productObject(side, spec, { display = true, zonesOn = state.showZones, openings = display } = {}) {
   const p = ensureProduct(), md = scanModel(side), useTpl = state.base && tplKind(p) && templateCache[state.base];
   if (isShoe(p) && !display) { const sd = shoeData(side); return buildContactSole(sd.md, { params: { ...spec.params, ...(p.shoe.type === 'sandal' ? { _notch: sandalNotch(sd.md) } : {}) }, kind: p.kind, zones: [], showZones: false, color: state.color, lastLen: lastLenFor(p.kind) }); }
@@ -857,7 +908,9 @@ function renderResult(keepView = true) {
   if ($('#rxModel')) $('#rxModel').textContent = p.name.replace(/^Fixifoot\s+/i, '');
   if ($('#rxPrice')) $('#rxPrice').textContent = peso(priceOf(p.id));
   $('#resultSideSeg').classList.toggle('hidden', Object.keys(state.feet).length < 2);
-  $$('#resultSideSeg .seg-btn').forEach(b => { b.classList.toggle('active', b.dataset.s === f.side); b.onclick = () => { state.side = b.dataset.s; state.highlight = null; renderResult(); }; });
+  $$('#resultSideSeg .seg-btn').forEach(b => { const on = b.dataset.s === f.side; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { state.side = b.dataset.s; state.highlight = null; renderResult(); }; });
+  $('#resultSide').textContent = sideName(f.side) + ' · EU ' + dims.eu; requestAnimationFrame(() => window.__fxSyncSegs?.(true));
+  { const zt = $('#zonesToggle'); zt.classList.toggle('on', !!state.showZones); zt.setAttribute('aria-pressed', state.showZones ? 'true' : 'false'); }
   const scanEU = sizeFromLength(f.length).eu;
   $('#sizeSel').innerHTML = `<option value="scan">From scan – EU ${scanEU} (foot ${f.length} mm)</option>` + Array.from({ length: 13 }, (_, i) => 35 + i).map(eu => `<option value="${eu}">EU ${eu} · US M ${eu - 33} / W ${eu - 31.5} (${lengthFromEU(eu)} mm)</option>`).join('');
   $('#sizeSel').value = state.sizeMode;
@@ -868,6 +921,7 @@ function renderResult(keepView = true) {
   const useTpl = state.base && tplKind(p) && templateCache[state.base];
   $('#templateSel').disabled = !tplKind(p);
   const obj = productObject(f.side, spec);
+  applyPrintedTpu(obj);
   productViewer.set(obj, keepView && !!productViewer.obj); $('#templateSel').value = tplKind(p) ? state.base : '';
   renderSuggestion(p);
   // colours
@@ -1798,6 +1852,7 @@ function renderDesign(keepView = true) {
   if (p.shoe?.type === 'clog') { $('#dzRows').insertAdjacentHTML('beforeend', `<label class="switch dz-row"><input type="checkbox" id="dzHeelStrap" ${state.heelStrap ? 'checked' : ''}> <b>Heel strap</b> <span class="muted">· pivots up or down</span></label>`); $('#dzHeelStrap').onchange = e => { state.heelStrap = e.target.checked; renderDesign(true); }; }
   designViewer ||= new Viewer($('#designViewer'));
   const obj = productObject('R', currentSpec('R'), { zonesOn: false });
+  applyPrintedTpu(obj);
   designViewer.set(obj, keepView && !!designViewer.obj);
   const t = $('#dzText');
   { const e = engravingNow(), k = designText() + '|' + p.id; if (e?.at && !e.error && designViewer.focusKey !== k) { designViewer.focusKey = k; focusHeel(designViewer, e.at); } else if (!designText()) designViewer.focusKey = null; } if (document.activeElement !== t) t.value = ds.text || '';
@@ -1955,10 +2010,10 @@ const onEnter = {
   's-summary': renderSummary,
   's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); },
   's-preview': () => { feetStatus(); requestAnimationFrame(renderFoot); },
-  's-analysis': renderAnalysis,
+  's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); }, // v18.1: Left foot first (Left on left)
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
-  's-result': () => { recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); },
+  's-result': () => { if (state.feet.L) state.side = 'L'; recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); }, // v18.1: Left foot first
   's-order': () => { recompute(); renderOrder(); $('#orderScanNote').classList.toggle('hidden', !needsScanFeet()); },
   's-staff': () => { if (!state.staff) { askPin(); return; } renderStaff(false); },
   's-crm': () => { if (!state.staff) { askPin(); return; } enterCRM(); },

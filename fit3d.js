@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: false, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { layers: { foot: true, contact: false, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: false, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
@@ -349,6 +349,34 @@ function applyExplode(g) {
   g.position.y = on ? 78 : 0;
   const c = g.getObjectByName('f3dContact'); if (c) { c.visible = S.layers.contact; c.position.y = on ? -40 : -1.2; c.material.opacity = on ? 0.85 : 0.88; }
 }
+// v18.1 procedural 3D-print texture: fine horizontal FDM layer-line micro-texture only (solid shell, no lattice)
+let F3_PRINT = null;
+function f3PrintTextures() {
+  if (F3_PRINT) return F3_PRINT;
+  const N = 512, mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d')]; };
+  const [bc, bx] = mk(), [rc, rx] = mk();
+  // solid matte surface: flat base, no lattice / gyroid / Voronoi pattern
+  bx.fillStyle = '#808080'; bx.fillRect(0, 0, N, N);
+  rx.fillStyle = '#c8c8c8'; rx.fillRect(0, 0, N, N);
+  // fine horizontal FDM layer-line micro-texture only (v follows print height)
+  for (let y = 0; y < N; y += 4) {
+    const g = bx.createLinearGradient(0, y, 0, y + 4);
+    g.addColorStop(0, '#6a6a6a'); g.addColorStop(0.35, '#8c8c8c'); g.addColorStop(0.7, '#7a7a7a'); g.addColorStop(1, '#6a6a6a');
+    bx.fillStyle = g; bx.fillRect(0, y, N, 4);
+    rx.fillStyle = 'rgba(255,255,255,.10)'; rx.fillRect(0, y, N, 1);
+  }
+  const t = c => { const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 4; return tx; };
+  F3_PRINT = { bump: t(bc), rough: t(rc) };
+  return F3_PRINT;
+}
+function f3EnsureUv(geo) {
+  if (geo.attributes.uv || !geo.attributes.position) return;
+  geo.computeBoundingBox(); const b = geo.boundingBox, P = geo.attributes.position, uv = new Float32Array(P.count * 2);
+  const sx = Math.max(1, b.max.x - b.min.x), sz = Math.max(1, b.max.z - b.min.z);
+  // v = vertical axis so layer lines stay horizontal on the side walls
+  for (let i = 0; i < P.count; i++) { uv[i * 2] = ((P.getX(i) - b.min.x) / sx + (P.getZ(i) - b.min.z) / sz) * 2; uv[i * 2 + 1] = P.getY(i) / 0.8; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
 function draw(A, vw, side, src, prep, gap, opts) {
   const { foot, ins } = prep, grp = new THREE.Group(), root = new THREE.Group(); // grp = content in geometry coords, centred inside root so the auto-rotate spins in place
   const G = gridSpec(ins); let grid = null;
@@ -356,14 +384,16 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const BF = bandField(grid, G);
   const isMob = typeof window !== 'undefined' && window.innerWidth <= 600;
   // v18: physical matte/semi-satin TPU insole body + unlit clinical heatmap decal offset +0.15 mm
-  const tpuMat = new THREE.MeshPhysicalMaterial(isMob
-    ? { color: 0x223344, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide }
-    : { color: 0x223344, roughness: 0.55, metalness: 0.04, clearcoat: 0.25, clearcoatRoughness: 0.35, sheen: 0.3, sheenRoughness: 0.6, side: THREE.DoubleSide });
-  const tpuBody = new THREE.Mesh(ins.clone(), tpuMat);
+  // v18.1: matte-black 3D-printed TPU body (Jacky) - solid matte charcoal #1A1D21 + fine FDM layer lines only
+  const fxTex = f3PrintTextures();
+  const tpuMat = new THREE.MeshPhysicalMaterial({ color: 0x1a1d21, roughness: 0.78, metalness: 0.04, clearcoat: isMob ? 0 : 0.04, clearcoatRoughness: 0.8,
+    sheen: 0.18, sheenRoughness: 0.85, sheenColor: new THREE.Color(0x9aa3ad), envMapIntensity: 0.55, bumpMap: fxTex.bump, bumpScale: isMob ? 0.18 : 0.28, roughnessMap: fxTex.rough, side: THREE.DoubleSide });
+  const tpuGeo = ins.clone(); f3EnsureUv(tpuGeo);
+  const tpuBody = new THREE.Mesh(tpuGeo, tpuMat);
   tpuBody.name = 'f3dInsoleBody'; tpuBody.visible = S.layers.insole; grp.add(tpuBody);
   const insMesh = new THREE.Mesh(colourInsole(ins, G, grid, BF), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, transparent: true, opacity: 0.94 }); m.toneMapped = false; return m; })());
   insMesh.position.y = 0.15;
-  insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
+  insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole && S.layers.contact; grp.add(insMesh); // v18.1: heatmap follows Contact Layer toggle; default view = matte-black printed body
   { const rg = colourInsole(ins, G, grid, BF); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
     const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     const C0 = rg.attributes.color; for (let t = 0; t < P0.count; t += 3) { const ny = (N0.getY(t) + N0.getY(t + 1) + N0.getY(t + 2)) / 3; if (ny > 0.55 || ny < -0.3) for (let q = 0; q < 3; q++) { C0.setXYZ(t + q, 0, 0, 0); } }
@@ -598,7 +628,7 @@ export function mountFit3D(host, opts) {
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
 export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); } } // v16.3: re-frame so the exploded stack leaves room for the side label columns
 export const isExploded = () => S.explode;
-export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on; } if (name === 'insole') for (const n of ['f3dInsole', 'f3dLogo']) { const m = o.getObjectByName(n); if (m) m.visible = on; } } }
+export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on; } if (name === 'contact') { const h = o.getObjectByName('f3dInsole'); if (h) h.visible = on && S.layers.insole; } if (name === 'insole') { for (const n of ['f3dInsole', 'f3dLogo', 'f3dInsoleBody']) { const m = o.getObjectByName(n); if (m) m.visible = n === 'f3dInsole' ? on && S.layers.contact : on; } } } }
 export const layersOf = () => ({ ...S.layers });
 // still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
 export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {

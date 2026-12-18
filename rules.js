@@ -592,18 +592,18 @@
   /* ---------------- v9: design-first (choose + colour before the scan) ---------------- */
   // realistic TPU filament colours (what we can actually print) – hex used for preview, 3MF displaycolor and spec
   const PALETTE = [
-    { id: 'black', name: 'Black', hex: '#1c1f24' }, { id: 'white', name: 'White', hex: '#f3f5f7' }, { id: 'grey', name: 'Grey', hex: '#8c949b' },
+    { id: 'black', name: 'Matte black', hex: '#1c1f24' }, { id: 'white', name: 'White', hex: '#f3f5f7' }, { id: 'grey', name: 'Grey', hex: '#8c949b' },
     { id: 'blue', name: 'Fixifoot Blue', hex: '#0099ff' }, { id: 'lightblue', name: 'Light blue', hex: '#9fd3ff' }, { id: 'orange', name: 'Orange', hex: '#ff7a1a' },
     { id: 'yellow', name: 'Yellow', hex: '#ffd22e' }, { id: 'olive', name: 'Olive', hex: '#6b7b3a' }, { id: 'beige', name: 'Beige / nude', hex: '#dcb48c' },
     { id: 'red', name: 'Red', hex: '#d7263d' }, { id: 'pink', name: 'Pink', hex: '#ff8fb8' }, { id: 'purple', name: 'Purple', hex: '#7b4fc9' }];
   // customer catalog (11 products): 6 insoles + 3 sandals + 2 footwear (v13). Labels = what extruder 1 / 2 print on this product.
   const CATALOG = ['everyday', 'sport', 'work', 'diabetic', 'dress', 'kids', 'flipflop', 'flipflop_scan', 'slide', 'twostrap', 'clog']; // v13: + 2 footwear models
   const DESIGN = {
-    sport: { parts: ['Base', 'Top layer'], def: ['black', 'blue'], text: 'top' }, everyday: { parts: ['Base', 'Top layer'], def: ['white', 'lightblue'], text: 'top' },
-    diabetic: { parts: ['Soft base', 'Extra-soft inserts'], def: ['white', 'lightblue'], text: 'bottom' }, work: { parts: ['Shell', 'Honeycomb cushions'], def: ['grey', 'yellow'], text: 'top', textU: .38 },
-    dress: { parts: ['Body', 'Ball-of-foot pad'], def: ['beige', 'white'], text: 'top' }, kids: { parts: ['Base', 'Top layer'], def: ['orange', 'blue'], text: 'top' },
+    sport: { parts: ['Base', 'Top layer'], def: ['black', 'blue'], text: 'top' }, everyday: { parts: ['Base', 'Top layer'], def: ['black', 'black'], text: 'top' },
+    diabetic: { parts: ['Soft base', 'Extra-soft inserts'], def: ['black', 'black'], text: 'bottom' }, work: { parts: ['Shell', 'Honeycomb cushions'], def: ['black', 'black'], text: 'top', textU: .38 },
+    dress: { parts: ['Body', 'Ball-of-foot pad'], def: ['black', 'black'], text: 'top' }, kids: { parts: ['Base', 'Top layer'], def: ['black', 'black'], text: 'top' },
     flipflop: { parts: ['Sole', 'Strap'], def: ['olive', 'beige'], text: 'top' }, flipflop_scan: { parts: ['Sole', 'Strap'], def: ['orange', 'orange'], text: 'top' },
-    slide: { parts: ['Sole', 'Lattice upper'], def: ['orange', 'orange'], text: 'top' }, twostrap: { parts: ['Sole (95A)', 'Footbed top & straps (85A)'], def: ['black', 'beige'], text: 'top' }, clog: { parts: ['Sole & shell (95A)', 'Footbed top & heel strap (85A)'], def: ['blue', 'white'], text: 'top' }, perforated: { parts: ['Insole', '–'], def: ['white', 'white'], text: 'top' }, fullcontact: { parts: ['Insole', '–'], def: ['beige', 'beige'], text: 'top' } };
+    slide: { parts: ['Sole', 'Lattice upper'], def: ['orange', 'orange'], text: 'top' }, twostrap: { parts: ['Sole (95A)', 'Footbed top & straps (85A)'], def: ['black', 'beige'], text: 'top' }, clog: { parts: ['Sole & shell (95A)', 'Footbed top & heel strap (85A)'], def: ['blue', 'white'], text: 'top' }, perforated: { parts: ['Insole', '–'], def: ['black', 'black'], text: 'top' }, fullcontact: { parts: ['Insole', '–'], def: ['black', 'black'], text: 'top' } };
   const DEFAULT_PRICE = 2790; // PHP, every product for now – override per product in config.js (window.FIXI_PRICES) or staff settings
   global.FixiRules = { PALETTE, CATALOG, DESIGN, DEFAULT_PRICE, rationale, REFS, FRIENDLY, ARCH_FRIENDLY, ARCH_FRIENDLY_TEXT, QUESTIONS, conditionsFromQA, benefits, ARCH_TYPES, ZONES, CONDITIONS, PRODUCTS, recommendProduct, ADDON_EXAMPLE_PRICE, SHORE_ORDER, combine, autoConditionsFromAnswers, suggestFromScan };
 })(window);
