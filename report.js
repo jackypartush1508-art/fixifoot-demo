@@ -64,6 +64,37 @@ function draw() {
 function bind(el) {
   el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => (b.dataset.rp === 'pdf' ? savePdf(b) : close()));
   el.querySelectorAll('[data-rpside]').forEach(b => b.onclick = () => switchSide(b.dataset.rpside));
+  separateReportCalls(el); // v17.0 M8
+}
+// v17.0 M8: on a narrow report hero the 3D callouts can overlap; nudge overlapping labels apart (vertically, then sideways) and keep them inside the hero
+function separateReportCalls(root) {
+  for (const hero of root.querySelectorAll('.rp-hero')) {
+    const calls = [...hero.querySelectorAll('.rp-call')]; if (calls.length < 2) continue;
+    const H = hero.getBoundingClientRect(); if (!H.width) continue;
+    for (const c of calls) { c.style.marginTop = ''; c.style.marginLeft = ''; }
+    const rects = () => calls.map(c => c.getBoundingClientRect());
+    for (let it = 0; it < 30; it++) {
+      let moved = false; const R = rects();
+      for (let i = 0; i < calls.length; i++) for (let j = i + 1; j < calls.length; j++) {
+        const a = R[i], b = R[j], pad = 4;
+        const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left) + pad, oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + pad;
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+        const up = calls[i], dn = calls[j];
+        const ui = (a.top + a.bottom) <= (b.top + b.bottom) ? i : j, li = ui === i ? j : i;
+        const shift = (k, dx, dy) => { const c = calls[k]; c.style.marginLeft = ((parseFloat(c.style.marginLeft) || 0) + dx) + 'px'; c.style.marginTop = ((parseFloat(c.style.marginTop) || 0) + dy) + 'px'; };
+        if (oy <= ox) { shift(ui, 0, -oy / 2); shift(li, 0, oy / 2); }
+        else { const leftIsI = (a.left + a.right) <= (b.left + b.right); shift(leftIsI ? i : j, -ox / 2, 0); shift(leftIsI ? j : i, ox / 2, 0); }
+        R[i] = calls[i].getBoundingClientRect(); R[j] = calls[j].getBoundingClientRect();
+      }
+      // keep inside the hero
+      calls.forEach((c, k) => { const r = c.getBoundingClientRect(); let dx = 0, dy = 0;
+        if (r.left < H.left + 4) dx = H.left + 4 - r.left; else if (r.right > H.right - 4) dx = H.right - 4 - r.right;
+        if (r.top < H.top + 4) dy = H.top + 4 - r.top; else if (r.bottom > H.bottom - 4) dy = H.bottom - 4 - r.bottom;
+        if (dx || dy) { c.style.marginLeft = ((parseFloat(c.style.marginLeft) || 0) + dx) + 'px'; c.style.marginTop = ((parseFloat(c.style.marginTop) || 0) + dy) + 'px'; moved = true; } });
+      if (!moved) break;
+    }
+  }
 }
 export const reportOpen = () => !!document.getElementById('fxReport');
 export function refreshReport() { if (reportOpen()) draw(); }
@@ -109,6 +140,9 @@ async function savePdf(btn) {
     wrap.appendChild(clone); host.appendChild(wrap); document.body.appendChild(host);
     await Promise.all([...clone.querySelectorAll('.rp-vgrid img, .rp-iso')].map(async im => { const u = await lighten(im); if (u) im.src = u; }));
     await Promise.all([...clone.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
+    // v17.0 L2: the clone carries any phone-viewport label offsets from the live report; clear them and lay the labels out again at the 1400 px PDF width
+    clone.querySelectorAll('.rp-call').forEach(c => { c.style.marginTop = ''; c.style.marginLeft = ''; });
+    separateReportCalls(clone);
     const ch = clone.scrollHeight; if (ch > H) { const k = H / ch; clone.style.transformOrigin = 'top left'; clone.style.transform = 'scale(' + k + ')'; clone.style.width = (W / k) + 'px'; }
     const cv = await window.html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2, width: W, height: H, windowWidth: W, windowHeight: H, logging: false });
     const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });

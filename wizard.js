@@ -40,7 +40,7 @@ function intakeHtml() {
 function intakeForm() {
   const it = intake(), sand = W.cat === 'sandal';
   return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><i class="wz-grid-floor" aria-hidden="true"></i><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
-    '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" value="' + esc(W.draftName || '') + '"></label>' +
+    '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" maxlength="60" value="' + esc(W.draftName || '') + '"></label>' +
     '<label class="field">Weight (kg)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 70" value="' + (it.weight_kg ?? '') + '"></label>' +
     (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
     '<div class="wz-size"><label class="field">Size<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
@@ -52,10 +52,40 @@ function staffHtml() {
     STAFF_PARAMS.map(([k, t, lo, hi, st, u]) => { const v = it.staff?.[k]; return '<div class="wz-slider"><div class="row-between"><span>' + t + '</span><b id="wzSv_' + k + '">' + (v == null ? 'Auto' : v + ' ' + u) + '</b></div><input type="range" data-staff="' + k + '" min="' + lo + '" max="' + hi + '" step="' + st + '" value="' + (v == null ? (lo + hi) / 2 : v) + '"><small class="muted">' + lo + ' to ' + hi + ' ' + u + (v == null ? ' · auto' : ' · set by staff') + '</small></div>'; }).join('') +
     '<button class="btn ghost" id="wzStaffReset">↺ Reset to auto</button>';
 }
+
+// v17.0 M6: range checks for weight and shoe size before leaving Customer details / the scan step
+const SIZE_BOUNDS = { eu: [15, 54, 'EU'], us_men: [1, 20, 'US men'], us_women: [1, 22, 'US women'], uk: [1, 19, 'UK'], mondo: [150, 340, 'Mondopoint'], mondopoint: [150, 340, 'Mondopoint'] };
+function setFieldErr(inp, msg) {
+  const lab = inp.closest('label') || inp.parentElement; let e = lab.querySelector('.wz-ferr');
+  if (!msg) { e?.remove(); inp.removeAttribute('aria-invalid'); inp.classList.remove('wz-bad'); return; }
+  if (!e) { e = document.createElement('span'); e.className = 'wz-ferr'; e.setAttribute('role', 'alert'); lab.appendChild(e); }
+  e.textContent = msg; inp.setAttribute('aria-invalid', 'true'); inp.classList.add('wz-bad');
+}
+function validateIntakeRanges() {
+  let bad = null;
+  const w = $('#wzWeight');
+  if (w) { const raw = w.value.trim(); let msg = '';
+    if (raw !== '' || w.validity?.badInput) { const v = +raw;
+      if (w.validity?.badInput || !isFinite(v)) msg = 'Enter the weight in kg, for example 70.';
+      else if (v <= 0) msg = 'Weight must be more than 0 kg.';
+      else if (v < 10) msg = 'Weight looks too low. Enter 10 to 250 kg.';
+      else if (v > 250) msg = 'Weight looks too high. Enter 10 to 250 kg.'; }
+    setFieldErr(w, msg); if (msg && !bad) bad = w; }
+  const s = $('#wzShoeSize');
+  if (s) { const raw = s.value.trim(); let msg = '';
+    const sys = $('#wzSizeSys')?.value || intake().size_system || 'eu'; const [lo, hi, nm] = SIZE_BOUNDS[sys] || SIZE_BOUNDS.eu;
+    if (raw !== '' || s.validity?.badInput) { const v = +raw;
+      if (s.validity?.badInput || !isFinite(v)) msg = 'Enter the shoe size as a number, for example 41.';
+      else if (v <= 0) msg = 'Shoe size must be more than 0.';
+      else if (v < lo || v > hi) msg = nm + ' shoe size must be between ' + lo + ' and ' + hi + '.'; }
+    setFieldErr(s, msg); if (msg && !bad) bad = s; }
+  if (bad) { bad.focus(); return false; }
+  return true;
+}
 function bindIntake() {
   $$('[data-shoe]').forEach(b => b.onclick = () => { intake().shoe_type = b.dataset.shoe; W.engineMeta = {}; render(); });
-  const w = $('#wzWeight'); if (w) w.oninput = () => { const v = w.value.trim(); intake().weight_kg = v === '' ? null : Math.max(0, +v) || null; const lvl = levelNow(), el = $('#wzLevel'); if (el) { el.textContent = supportLabel(lvl); el.className = 'lvl-' + lvl; const sm = el.nextElementSibling; if (sm && sm.tagName === 'SMALL' && !intake().support_level) sm.textContent = intake().weight_kg ? '(from weight)' : '(no weight yet)'; } W.engineMeta = {}; };
-  const ss = $('#wzShoeSize'); if (ss) ss.oninput = () => { const v = ss.value.trim(); intake().shoe_size = v === '' ? null : (+v > 0 ? +v : null); W.engineMeta = {}; };
+  const w = $('#wzWeight'); if (w) w.oninput = () => { setFieldErr(w, ''); const v = w.value.trim(); intake().weight_kg = v === '' ? null : Math.max(0, +v) || null; const lvl = levelNow(), el = $('#wzLevel'); if (el) { el.textContent = supportLabel(lvl); el.className = 'lvl-' + lvl; const sm = el.nextElementSibling; if (sm && sm.tagName === 'SMALL' && !intake().support_level) sm.textContent = intake().weight_kg ? '(from weight)' : '(no weight yet)'; } W.engineMeta = {}; };
+  const ss = $('#wzShoeSize'); if (ss) ss.oninput = () => { setFieldErr(ss, ''); const v = ss.value.trim(); intake().shoe_size = v === '' ? null : (+v > 0 ? +v : null); W.engineMeta = {}; };
   const sy = $('#wzSizeSys'); if (sy) sy.onchange = () => { intake().size_system = sy.value || 'eu'; W.engineMeta = {}; };
   const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; W.engineMeta = {}; render(); };
   $$('[data-staff]').forEach(sl => sl.oninput = () => { const k = sl.dataset.staff; intake().staff = { ...(intake().staff || {}), [k]: clampStaff(k, sl.value) }; const b = $('#wzSv_' + k); if (b) b.textContent = intake().staff[k] + ' mm'; W.engineMeta = {}; });
@@ -148,6 +178,7 @@ function bind1() {
   if (W.newMode) {
     bindIntake(); $('#wzBackI') && ($('#wzBackI').onclick = () => { W.newMode = false; render(); }); const nm = $('#wzName'); nm.oninput = () => W.draftName = nm.value; if (!W.draftName) nm.focus(); $('#wzOld').onclick = () => { W.newMode = false; render(); };
     $('#wzNext').onclick = () => { const n = $('#wzName').value.trim(); if (!n) { A.toast('Type the customer name'); $('#wzName').focus(); return; }
+      if (!validateIntakeRanges()) return; // v17.0 M6
       const keep = { ...intake() }; freshState(); W.cust = { name: n, phone: '', isNew: true }; W.intake = keep; W.draftName = W.draftPhone = ''; W.showName = false; go(3); };
     return;
   }
@@ -183,9 +214,9 @@ function bind2() {
   $('#wzBenScan').onclick = async () => { try { A.state.feet = {}; A.state.uploaded = {}; await loadBenjaminScans(); if (!W.cust) W.cust = { name: 'Benjamin', phone: '', isNew: true }; A.toast(`✓ Benjamin's scan loaded (left + right)`); } catch (e) { A.toast(`Could not load Benjamin's scan: ` + e.message, 5000); } render(); };
   $('#wzPhoto').onclick = () => { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=capture]')?.click(), 50); };
   $('#wzFile').onchange = async e => { const files = [...(e.target.files || [])]; if (!files.length) return;
-    for (const f of files) { try { const r = await A.ingestScan(f); const side = window.__fixiFit.applyAligned(r.res, r.name || f.name, r.raw); A.toast('✓ ' + sideName(side) + ' foot loaded'); } catch (er) { console.warn(er); A.toast('Could not read ' + f.name + ': ' + er.message, 4500); } }
+    for (const f of files) { try { const r = await A.ingestScan(f); const side = window.__fixiFit.applyAligned(r.res, r.name || f.name, r.raw); A.toast('✓ ' + sideName(side) + ' foot loaded'); } catch (er) { console.warn(er); A.toast("We couldn't read this 3D scan file. Please check that it's a valid STL file and try again.", 5000); } } /* v17.0 L3 */
     A.recompute(); W.res = {}; W.sug = {}; render(); };
-  $('#wzNext').onclick = () => go(4);
+  $('#wzNext').onclick = () => { if (!validateIntakeRanges()) return; go(4); }; // v17.0 M6
 }
 
 /* ---------- 3. check (auto-Rx + contact) ---------- */
@@ -379,6 +410,15 @@ function phoneFit(reset) {
 function refreshFit(sd, animate) { fillDash(animate && sd === curSide()); $$('.st-pill.busy').forEach(p => { p.classList.remove('busy'); p.classList.add('ok'); p.querySelector('span').textContent = '✓'; }); }
 // v17.0: the engine now runs both feet in parallel (thread pool) and compact=1 cuts the payload ~83%, so the other foot is
 // requested together with the displayed foot (both finish in ~15-17 s).
+// v16.4: render the exploded-view thumbnail when the browser is idle, after the main 3D fit is on screen (restored in v17.0: dropped by accident in 96eeba5, which caused "scheduleExplodedThumb is not defined")
+let expThumbPending = false;
+function scheduleExplodedThumb(sd) {
+  if (expThumbPending) return; expThumbPending = true;
+  const run = () => { expThumbPending = false; const ex = $('#dExpImg'); if (!ex || !ex.isConnected || sd !== curSide() || !W.fit[sd]?.m) return;
+    try { const u = snapExploded(); if (u) ex.innerHTML = '<img alt="Exploded view: foot scan, contact layer, custom insole" src="' + u + '"><span class="xl l1">Foot Scan</span><span class="xl l2">Contact Layer</span><span class="xl l3">Custom Insole</span>'; } catch (e) { console.warn(e); } };
+  const later = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 1200 }) : setTimeout(run, 60));
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
+}
 function prefetchOthers(sd) {
   for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
 }

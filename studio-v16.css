@@ -488,3 +488,57 @@ body:has(#s-prod.active) .topbar .brand, body:has(#s-prod.active) .topbar b { co
 #sheet .fx-sheet .fs-tab th{color:#8fdcff}
 #sheet .fx-sheet label, #sheet .fx-sheet .wz-staff label, #sheet .fx-sheet .wz-staff b, #sheet .fx-sheet .wz-staff span, #sheet .fx-sheet .wz-staff small{color:#dbe6f3}
 #sheet .fx-sheet select, #sheet .fx-sheet input[type=number]{background:#0a1426;color:#f0f6fc;border:1px solid rgba(140,200,255,.3)}
+
+/* ===== v17.0 Group C: M6 inline validation, M7 long-name ellipsis, M8 phone clipping, L1/L2 contrast ===== */
+/* M6 */
+#s-wiz .field .wz-ferr, #s-wiz label.field .wz-ferr, .wz-ferr { display: block; margin-top: 6px; font: 600 13px/1.35 Inter, system-ui, sans-serif; color: #ff9aa6 !important; }
+#s-wiz .wz-in.wz-bad, #s-wiz .wz-in[aria-invalid="true"] { border-color: #ff6b7a !important; box-shadow: 0 0 0 3px rgba(255,90,110,.22); }
+/* M7 */
+.st-top { min-width: 0; }
+.st-patient { min-width: 0; max-width: 280px; overflow: hidden; }
+.st-patient > div { min-width: 0; overflow: hidden; }
+.st-patient b { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-sub span, .st-steps .st-pill b { white-space: nowrap; }
+.st-sub, .st-steps { min-width: 0; }
+#s-wiz .wz-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dn-foot { min-width: 0; } .dn-foot small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .st-patient { max-width: 46vw; } }
+@media (max-width: 600px) { .st-patient { max-width: 44vw; } .st-patient b { max-width: 26vw; } }
+/* M8: opacity readout always shows every digit and the % sign */
+.f3d-op b, .f3d-op [data-opv] { flex: 0 0 auto; flex-shrink: 0; min-width: 40px; white-space: nowrap; overflow: visible; text-align: end; }
+.f3d-op { flex-shrink: 0; }
+/* L2: PDF 3D callouts - solid dark pill, light high-contrast text */
+.rp-pdf .rp-call { background: #0d1b30 !important; border-width: 1.5px; box-shadow: 0 1px 3px rgba(16,33,58,.28); padding: 5px 11px; }
+.rp-pdf .rp-call small { color: #e6eef7 !important; font-weight: 600; }
+.rp-pdf .rp-call b { font-weight: 800; }
+.rp-pdf .rp-call b { color: #7fe6b4 !important; } .rp-pdf .rp-call.b1 b { color: #9cccf5 !important; } .rp-pdf .rp-call.b2 b { color: #f2d786 !important; } .rp-pdf .rp-call.b3 b { color: #f5a8ae !important; }
+.rp-pdf .rp-call::after { background: rgba(16,33,58,.7); width: 1.5px; }
+/* M8: version tag - keep it off cards and inputs on phones (bottom-left corner, smaller) */
+/* M8 phone: the fixed version tag sat on top of cards, so on phones it flows at the very end of the page instead */
+@media (max-width: 600px) {
+  #appVer { position: static !important; display: block; width: max-content; margin: 6px 8px 6px auto; font-size: 10px !important; padding: 2px 6px !important; opacity: .75; }
+  body:not(.staff) #appVer { display: none !important; }
+  /* M8: dashboard tabs wrap onto rows instead of cutting "Cross Section" at the screen edge */
+  body.fx-dash .dash .dn, #s-wiz .dn { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+  body.fx-dash .dash .dn button, #s-wiz .dn button { flex: 0 0 auto; padding: 8px 9px; }
+  .dn button span { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  /* M8: toolbar fits the opacity readout (all digits + %) */
+  .dh .f3d-bar { max-width: 100%; box-sizing: border-box; }
+  .dh .f3d-bar button { min-width: 34px !important; padding: 3px 4px !important; }
+  .dh .f3d-op { gap: 4px; padding: 0 4px 0 5px; }
+  .dh .f3d-op input { width: 52px; }
+  /* L4: badges wrap cleanly */
+  #modeBanner, .mode-banner, .fs-srcchip, .dh-badge, .wz-level { flex-wrap: wrap; gap: 6px; }
+  .mode-banner .badge, .mode-banner span, .fs-srcchip { white-space: nowrap; }
+}
+/* M8 phone: the viewer toolbar overflowed its pill (Rotate cut on the left, "60%" past the right edge). Fit it inside. */
+@media (max-width: 600px) {
+  .dh .f3d-bar { width: max-content; max-width: 100%; gap: 1px !important; padding: 4px !important; }
+  .dh .f3d-bar button { min-width: 32px !important; padding: 3px 3px !important; }
+  .dh .f3d-op > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dh .f3d-op { position: relative; gap: 4px; padding: 0 2px 0 5px; min-width: 0; }
+  .dh .f3d-op input { width: 44px; min-width: 0; }
+}
+@media (max-width: 360px) { .dh .f3d-bar button { min-width: 30px !important; } .dh .f3d-op input { width: 36px; } }
+/* M8 phone: on the stacked phone viewer the "Overall fit" badge (bottom: 74px) landed on the toolbar and hid Rotate. Anchor it to the top-left of the 3D canvas instead. */
+@media (max-width: 600px) { .dh .dh-badge { top: 150px; bottom: auto; left: 12px; } }

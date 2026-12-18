@@ -352,7 +352,7 @@ $('#fileInput').onchange = async e => {
     toast(`${name}: ${sideName(side)} foot detected · ${res.info.units} → mm · ${Math.round(res.model.L)} mm long`, 3600);
     if (state.staff) { state.alignSide = side; state.alignThen = true; show('s-align'); }
     else afterCapture(side);
-  } catch (err) { console.warn(err); toast('Could not read this scan: ' + err.message + '. Please try another file or ask our staff.', 5000); }
+  } catch (err) { console.warn(err); toast("We couldn't read this 3D scan file. Please check that it's a valid STL file and try again.", 5000); } /* v17.0 L3 */
   finally { hideLoadProg(); }
 };
 
@@ -1611,7 +1611,7 @@ function openScanVisit(cid, edit = null) {
         try { $('#svMsg').textContent = 'Reading ' + f.name + '…';
           const { raw, res, name } = await ingestScan(f, { progress: m => $('#svMsg') && ($('#svMsg').textContent = m) });
           const sd = applyAligned(res, name, raw); state.nudge[sd] = {}; got[sd] = name;
-        } catch (err) { console.warn(err); toast('Could not read ' + f.name + ': ' + err.message, 4500); }
+        } catch (err) { console.warn(err); toast("We couldn't read this 3D scan file. Please check that it's a valid STL file and try again.", 5000); } /* v17.0 L3 */
         finally { hideLoadProg(); }
       }
       draw();
