@@ -17,7 +17,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const showSides = arr => SHOW.filter(x => arr.includes(x)); // v17.1 display order: Left on the left, Right on the right
 const SIDES = ['R', 'L'], SHOW = ['L', 'R'], sideName = s => (s === 'L' ? 'Left' : 'Right');
 const STEPS = [['Type', ''], ['Customer', ''], ['Scan', ''], ['Check', '✔'], ['Print', '']];
-const catOfP = p => (p && p.kind !== 'insole' ? 'sandal' : 'insole'), DEFAULT_P = { insole: 'fullcontact', sandal: 'flipflop_scan' };
+const catOfP = p => (p && p.kind !== 'insole' ? 'sandal' : 'insole'), DEFAULT_P = { insole: 'everyday', sandal: 'flipflop_scan' };
 
 export function initWizard(app, prod) {
   A = app; P = prod; setAdvanced(isAdvanced());
@@ -618,7 +618,7 @@ function priceAndSku() { const s = A.state, p = s.product; let total = null; try
 function step4() {
   const s = A.state, sides = SIDES.filter(x => s.feet[x]), fits = sides.map(sd => W.fit[sd]?.m?.fitMatch).filter(v => v != null);
   const worstFit = fits.length ? Math.min(...fits) : null, v = worstFit != null ? verdictOf(worstFit) : plainVerdict(Math.min(...sides.map(sd => W.res[sd]?.score ?? 100)));
-  const prods = A.R.PRODUCTS.filter(p => catOfP(p) === W.cat).slice(0, 6), name = cleanName(W.cust?.name);
+  const prods = A.R.PRODUCTS.filter(p => catOfP(p) === W.cat && A.R.CATALOG.includes(p.id)), name = cleanName(W.cust?.name);
   return '<h2 class="wz-h">Export STL</h2><p class="wz-sub">Check the summary, then send it to the printer.</p>' +
     '<div class="card wz-card wz-sum glow"><div><small>Customer</small><b>' + esc(W.cust?.name) + '</b></div><div><small>Product</small><b>' + esc(s.product?.name) + '</b></div><div><small>Type</small><b>' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + '</b></div><div><small>Feet</small><b>' + showSides(sides).map(sideName).join(' + ') + '</b></div>' + (() => { const q = priceAndSku(); return '<div><small>Price</small><b>' + (q.total != null ? '₱' + q.total.toLocaleString('en-PH') : '–') + '</b></div><div><small>SKU</small><b class="wz-sku">' + esc(q.sku) + '</b></div>'; })() + (W.cat === 'sandal' ? '<div><small>Size · thickness</small><b>EU ' + esc(W.sandal.size) + ' · ' + esc(W.sandal.soleThickness) + '</b></div>' : '') +
     '<div><small>Fit</small><b class="wz-' + v.cls + '-t">' + v.text + (worstFit != null ? ' · ' + showSides(sides).map(sd => sd + ' ' + pct1(W.fit[sd]?.m?.fitMatch)).join(' / ') : '') + '</b></div><div><small>' + (W.cat === 'sandal' ? 'Text on ' + (W.sandal.textPlace === 'side' ? 'side' : 'footbed') : 'Text under heel') + '</small><b>FIXIFOOT' + (W.showName ? ' · ' + esc(name) : '') + ' · L/R · order no.</b></div></div>' +

@@ -580,10 +580,9 @@
   // v7: which model fits this customer best (shown as "Recommended for you" in the model picker)
   function recommendProduct(conditions = [], answers = {}, footLengthMm = null) {
     const c = new Set(conditions);
-    if (c.has('diabetic') || answers.diabetes === 'yes') return { id: 'diabetic', why: 'Diabetes care: extra-soft total contact, no hard edges' };
-    if (footLengthMm && footLengthMm < 215) return { id: 'kids', why: 'Small foot (kids size): flexible, gentle support' };
     if (c.has('athlete') || answers.activity === 'athlete') return { id: 'sport', why: 'Sporty: energy return + heel shock absorption' };
-    if (c.has('standing_worker') || answers.standing === '8+') return { id: 'work', why: 'On your feet all day: max cushioning + strong arch' };
+    if (c.has('standing_worker') || answers.standing === '8+') return { id: 'work', why: 'On your feet all day: max support + strong arch' };
+    if (c.has('diabetic') || answers.diabetes === 'yes') return { id: 'everyday', why: 'Gentle total-contact comfort with clinical offloading' };
     if (c.has('metatarsalgia') || c.has('mortons_neuroma')) return { id: 'everyday', why: 'Ball-of-foot comfort in your regular shoes' };
     return { id: 'everyday', why: 'Slim, all-day comfort for regular shoes' };
   }
@@ -597,7 +596,7 @@
     { id: 'yellow', name: 'Yellow', hex: '#ffd22e' }, { id: 'olive', name: 'Olive', hex: '#6b7b3a' }, { id: 'beige', name: 'Beige / nude', hex: '#dcb48c' },
     { id: 'red', name: 'Red', hex: '#d7263d' }, { id: 'pink', name: 'Pink', hex: '#ff8fb8' }, { id: 'purple', name: 'Purple', hex: '#7b4fc9' }];
   // customer catalog (11 products): 6 insoles + 3 sandals + 2 footwear (v13). Labels = what extruder 1 / 2 print on this product.
-  const CATALOG = ['everyday', 'sport', 'work', 'diabetic', 'dress', 'kids', 'flipflop', 'flipflop_scan', 'slide', 'twostrap', 'clog']; // v13: + 2 footwear models
+  const CATALOG = ['everyday', 'sport', 'work', 'flipflop', 'flipflop_scan', 'slide', 'twostrap', 'clog']; // v19.3: 3 core insole models (Everyday, Sport, Work) + Coming Soon footwear
   const DESIGN = {
     sport: { parts: ['Base', 'Top layer'], def: ['black', 'black'], text: 'top' }, everyday: { parts: ['Base', 'Top layer'], def: ['black', 'black'], text: 'top' },
     diabetic: { parts: ['Soft base', 'Extra-soft inserts'], def: ['black', 'black'], text: 'bottom' }, work: { parts: ['Shell', 'Honeycomb cushions'], def: ['black', 'black'], text: 'top', textU: .38 },

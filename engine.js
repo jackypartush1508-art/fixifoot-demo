@@ -160,7 +160,7 @@ export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {
       }
       // v19 Stage 3 locked API contract: rx.model, rx.met_pad, rx.heel_spur_offload, rx.wound_offload
       const rel = w.intake?.relief || s.design?.relief || s.relief || {};
-      const MODELS = ['sport', 'everyday', 'work', 'diabetic', 'dress', 'kids'];
+      const MODELS = ['sport', 'everyday', 'work'];
       rx.model = MODELS.includes(p.id) ? p.id : 'everyday';
       rx.met_pad = p.model?.noMetDome ? false : (rel.metPad || (sp.params?.metPad ? true : false));
       rx.heel_spur_offload = rel.heelSpur || (sp.params?.heelCutout ? true : false);

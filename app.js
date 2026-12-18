@@ -551,7 +551,8 @@ $('#lldSide').onchange = e => { state.answers.lldSide = e.target.value; };
 function recommendNow() { const f = longestFoot(); return R.recommendProduct([...state.conditions], state.answers, f ? f.length : null); }
 function renderProducts() {
   const f = longestFoot(), sz = f ? sizeFromLength(f.length) : null, rec = recommendNow();
-  const list = [...R.PRODUCTS.filter(p => p.id === rec.id), ...R.PRODUCTS.filter(p => p.id !== rec.id && p.line === 'v7'), ...R.PRODUCTS.filter(p => p.id !== rec.id && p.line !== 'v7')];
+  const active = R.PRODUCTS.filter(p => R.CATALOG.includes(p.id));
+  const list = [...active.filter(p => p.id === rec.id), ...active.filter(p => p.id !== rec.id && p.line === 'v7'), ...active.filter(p => p.id !== rec.id && p.line !== 'v7')];
   $('#productList').innerHTML = list.map(p => `<div class="product ${state.product?.id === p.id ? 'on' : ''} ${p.id === rec.id ? 'rec' : ''}" data-id="${p.id}">
     <img src="${p.image}" alt="${p.name}" loading="lazy" class="${p.illustration ? 'p-illus' : ''}">${p.detail ? `<button type="button" class="p-detail" data-swap="${p.detail.image}" data-alt="${p.image}" title="${esc(p.detail.label)}"><img src="${p.detail.image}" alt="${esc(p.detail.label)}" loading="lazy"><span>${esc(p.detail.label)}</span></button>` : ''}${p.illustration ? `<div class="illus-cap">${esc(p.illusCap || 'Illustration – your insole is custom-made from your scan')}</div>` : ''}<div class="p-body">${p.id === rec.id ? `<span class="rec-badge">⭐ Recommended for you</span>` : ''}<b>${p.name}</b>${p.tagline ? `<small class="p-tag">${p.tagline}</small>` : ''}<p>${p.desc}</p>${p.id === rec.id ? `<p class="tiny rec-why">${rec.why}</p>` : ''}
     <div class="p-meta"><div class="swatches">${p.colors.map(c => `<span class="sw" style="background:${c}"></span>`).join('')}</div><span class="tag">${sz ? 'Size EU ' + sz.eu + ' (from scan)' : ''}</span></div></div></div>`).join('');
