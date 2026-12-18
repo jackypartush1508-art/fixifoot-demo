@@ -66,7 +66,7 @@
     text-transform: none;
     letter-spacing: -.014em;
     font-weight: 650;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   :is([data-ff-view], [data-ff-panel]) h2 {
     margin: 0 0 8px;
@@ -88,7 +88,7 @@
     flex-wrap: wrap;
     row-gap: 6px;
   }
-  :is([data-ff-view], [data-ff-panel]) .row-between > * { min-width: 0; overflow-wrap: anywhere; }
+  :is([data-ff-view], [data-ff-panel]) .row-between > * { min-width: 0; overflow-wrap: break-word; hyphens: none; }
   :is([data-ff-view], [data-ff-panel]) :is(.card,.q-form,.q-sec,.ccard,:where(#fitCard),[data-ff-card]) {
     background: linear-gradient(160deg, rgb(94 205 219 / 5%), transparent 56%), var(--ff-panel);
     color: var(--ff-ink);
@@ -212,7 +212,7 @@
     box-shadow: none;
     text-align: center;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   [data-ff-view] .scan-steps > :is(.done,[data-complete="true"]) { color: var(--ff-pass); }
   [data-ff-view] .scan-steps > :is(.on,.active,[aria-current="step"]) {
@@ -237,7 +237,7 @@
     font: 600 .875rem/1.24 var(--ff-sans);
     letter-spacing: 0;
     text-transform: none;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
     white-space: normal;
     transition: color .14s, border-color .14s, background-color .14s;
   }
@@ -351,7 +351,7 @@
     box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
     max-width: 100%;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   [data-ff-view] .v-label :is(b,strong,output) { color: #85edf3; font-weight: 650; }
   /* Same bound labels, one DOM instance. Keep the label layer outside the clipped
@@ -420,7 +420,7 @@
     [data-ff-view] .view-ctrl > [data-ff-range] > :is(b,span,output) { grid-column: 3; font-size: .875rem; }
   }
   [data-ff-view] .gap-legend { gap: 7px 12px; font-size: .8125rem; }
-  [data-ff-view] .gap-legend > * { min-width: 0; overflow-wrap: anywhere; }
+  [data-ff-view] .gap-legend > * { min-width: 0; overflow-wrap: break-word; hyphens: none; }
   [data-ff-view] .gap-legend i { box-shadow: 0 0 0 1px rgb(231 250 255 / 27%); }
 
   /* 05. Fit metrics and summaries. Status styling follows the engine's state. */
@@ -434,7 +434,7 @@
     border: 1px solid var(--ff-line);
     padding: 10px 6px;
     border-radius: var(--ff-small);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   :is([data-ff-view],[data-ff-panel]) .metric span {
     display: block;
@@ -452,7 +452,7 @@
   :is([data-ff-view],[data-ff-panel]) :is(.tag,.fit-badge,.badge-approx,.badge-src,.fs-pill) {
     max-width: 100%;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
     color: var(--ff-label);
     background: var(--ff-raised);
     font-weight: 600;
@@ -471,7 +471,7 @@
     letter-spacing: -.025em;
     font-variant-numeric: tabular-nums;
     vertical-align: middle;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   :is([data-ff-view],[data-ff-panel]) :is(.tag.fit-pass,.fit-badge.pass) {
     background: var(--ff-pass-bg); color: var(--ff-pass); border-color: #317862;
@@ -494,7 +494,7 @@
     font: 620 .9375rem/1.35 var(--ff-sans);
     text-align: start;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   [data-ff-view] button[data-ff-card][aria-expanded="true"] { border-color: var(--ff-control); }
   [data-ff-view] :is(details[data-ff-card],.card:has(>summary)) { width: 100%; padding: 0; }
@@ -504,7 +504,7 @@
     padding: 13px var(--ff-pad);
     color: var(--ff-ink);
     font: 620 .9375rem/1.35 var(--ff-sans);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
     list-style-position: inside;
   }
   [data-ff-view] :is([data-ff-card],.card) > summary::marker { color: var(--ff-cyan); }
@@ -555,7 +555,7 @@
     color: var(--ff-label);
     font: 600 .9375rem/1.35 var(--ff-sans);
     letter-spacing: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   :is([data-ff-view],[data-ff-panel]) :is(.field,.q-row) { margin-top: 14px; border-color: var(--ff-line); }
   :is([data-ff-view],[data-ff-panel]) :is(.field input:not([type="range"],[type="checkbox"],[type="radio"],[type="file"],[type="hidden"],[type="color"],[type="submit"],[type="button"]),select,.search,.q-staff textarea,.fx-in input[type="number"],textarea) {
@@ -662,7 +662,7 @@
   [data-ff-panel] .sheet-close { top: 10px; right: 10px; }
   [data-ff-panel] :is(#sheetBody,.sheet-inner,dialog) > :is(h2,h3):first-child,
   dialog[data-ff-panel] > :is(h2,h3):first-child { margin-inline-end: 48px; margin-bottom: 18px; }
-  [data-ff-panel] #sheetBody { min-width: 0; color: var(--ff-ink); overflow-wrap: anywhere; }
+  [data-ff-panel] #sheetBody { min-width: 0; color: var(--ff-ink); overflow-wrap: break-word; hyphens: none; }
   [data-ff-panel] :is(p,small,.muted,.tiny,.hint,.field small) { color: var(--ff-muted); }
   :is([data-ff-view],[data-ff-panel]) .compare {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -676,7 +676,7 @@
     box-shadow: var(--ff-lip);
     padding: var(--ff-pad);
     border-radius: var(--ff-small);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
   }
   :is([data-ff-view],[data-ff-panel]) .compare .cf :is(span,small,.muted) {
     color: var(--ff-muted);
@@ -693,7 +693,7 @@
   :is([data-ff-view],[data-ff-panel]) :is(.params,.fit-meas) :is(th,td) {
     color: var(--ff-label);
     border-color: var(--ff-line);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; hyphens: none;
     padding: 9px 5px;
   }
   [data-ff-panel="comparison"] .params :is(th,td) { text-align: end; font-weight: 600; }

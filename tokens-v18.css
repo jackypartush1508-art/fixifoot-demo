@@ -1,0 +1,119 @@
+/* Fixifoot v18.1 — Clinical-Luxury Design Tokens & transitions-dev Motion System */
+:root {
+  /* Brand */
+  --fx-brand: #0B3A5B;          /* ink navy — 11.9:1 contrast with white */
+  --fx-brand-hover: #0E4A73;
+  --fx-brand-ink: #082C46;
+  --fx-on-brand: #FFFFFF;
+  --fx-accent: #0F6E8C;         /* clinical teal — <=10% of screen: links, done steps, selection */
+  --fx-accent-tint: #E6F1F5;
+  --fx-brass: #A6854B;          /* premium rule on prescription card only */
+  --fx-logo-blue: #0099FF;      /* logo only */
+
+  /* Tinted clinical neutrals */
+  --fx-bg: #F5F7F8;
+  --fx-surface: #FFFFFF;
+  --fx-studio: #F2F5F8;         /* uniform catalog & hero studio surface */
+  --fx-sunken: #EDF1F3;
+  --fx-line: #D9E1E6;
+  --fx-line-strong: #B8C5CD;
+  --fx-ink: #0E2233;
+  --fx-muted: #52677A;          /* 5.5:1 on bg */
+  --fx-subtle: #5E7183;         /* 5.0:1 on white */
+
+  /* 3D Stage */
+  --fx-stage-1: #F3F6F8;
+  --fx-stage-2: #E4EAEE;
+
+  /* Status */
+  --fx-success: #1F6B4A;
+  --fx-success-bg: #E6F3EC;
+  --fx-warning: #8A5A00;
+  --fx-warning-bg: #FBF3E2;
+  --fx-danger: #9B2C2C;
+  --fx-danger-bg: #FBEAEA;
+  --fx-focus: #0F6E8C;
+
+  /* Typography */
+  --fx-font-sans: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --fx-font-display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --fx-text-xs: 12px;
+  --fx-text-sm: 13px;
+  --fx-text-md: 14px;
+  --fx-text-body: 16px;
+  --fx-text-lg: 18px;
+  --fx-text-xl: 22px;
+  --fx-text-2xl: 28px;
+  --fx-text-3xl: 36px;
+  --fx-leading: 1.5;
+
+  /* Spacing (4px base) */
+  --fx-s1: 4px; --fx-s2: 8px; --fx-s3: 12px; --fx-s4: 16px;
+  --fx-s5: 20px; --fx-s6: 24px; --fx-s8: 32px; --fx-s10: 40px; --fx-s12: 48px;
+
+  /* Radii */
+  --fx-r-control: 10px;
+  --fx-r-card: 16px;
+  --fx-r-sheet: 20px;
+  --fx-r-pill: 999px;
+
+  /* Elevation */
+  --fx-shadow-float: 0 12px 32px rgb(14 34 51 / 12%);
+
+  /* Layout */
+  --fx-container: 1200px;
+  --fx-gutter: 16px;
+  --fx-touch: 44px;
+  --fx-header-h: 52px;
+
+  /* Motion (transitions-dev _root.css + Fixifoot tokens) */
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --fx-dur-fast: 140ms;
+  --fx-dur: 200ms;
+  --fx-dur-camera: 600ms;
+  --fx-ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* Remap legacy styles.css vars to v18 clinical-luxury tokens */
+  --teal: var(--fx-brand);
+  --teal-d: var(--fx-brand-hover);
+  --navy: var(--fx-ink);
+  --bg: var(--fx-bg);
+  --card: var(--fx-surface);
+  --line: var(--fx-line);
+  --muted: var(--fx-muted);
+  --accent: var(--fx-accent);
+  --warn: var(--fx-warning);
+  --danger: var(--fx-danger);
+  --ok: var(--fx-success);
+}
+
+@media (min-width: 900px) {
+  :root {
+    --fx-gutter: 24px;
+    --fx-header-h: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-stagger: 0ms;
+    --duration-micro: 0ms;
+    --duration-quick: 0ms;
+    --duration-fast: 0ms;
+    --duration-medium: 0ms;
+    --duration-slow: 0ms;
+    --duration-very-slow: 0ms;
+    --fx-dur-fast: 0ms;
+    --fx-dur: 0ms;
+    --fx-dur-camera: 0ms;
+  }
+}

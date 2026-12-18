@@ -604,6 +604,6 @@
     dress: { parts: ['Body', 'Ball-of-foot pad'], def: ['beige', 'white'], text: 'top' }, kids: { parts: ['Base', 'Top layer'], def: ['orange', 'blue'], text: 'top' },
     flipflop: { parts: ['Sole', 'Strap'], def: ['olive', 'beige'], text: 'top' }, flipflop_scan: { parts: ['Sole', 'Strap'], def: ['orange', 'orange'], text: 'top' },
     slide: { parts: ['Sole', 'Lattice upper'], def: ['orange', 'orange'], text: 'top' }, twostrap: { parts: ['Sole (95A)', 'Footbed top & straps (85A)'], def: ['black', 'beige'], text: 'top' }, clog: { parts: ['Sole & shell (95A)', 'Footbed top & heel strap (85A)'], def: ['blue', 'white'], text: 'top' }, perforated: { parts: ['Insole', '–'], def: ['white', 'white'], text: 'top' }, fullcontact: { parts: ['Insole', '–'], def: ['beige', 'beige'], text: 'top' } };
-  const DEFAULT_PRICE = 9999; // PHP, every product for now – override per product in config.js (window.FIXI_PRICES) or staff settings
+  const DEFAULT_PRICE = 2790; // PHP, every product for now – override per product in config.js (window.FIXI_PRICES) or staff settings
   global.FixiRules = { PALETTE, CATALOG, DESIGN, DEFAULT_PRICE, rationale, REFS, FRIENDLY, ARCH_FRIENDLY, ARCH_FRIENDLY_TEXT, QUESTIONS, conditionsFromQA, benefits, ARCH_TYPES, ZONES, CONDITIONS, PRODUCTS, recommendProduct, ADDON_EXAMPLE_PRICE, SHORE_ORDER, combine, autoConditionsFromAnswers, suggestFromScan };
 })(window);

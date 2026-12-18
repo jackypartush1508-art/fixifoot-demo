@@ -259,7 +259,7 @@ function step3() {
     '<aside class="dr">' +
       '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
       card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
-      card('dPlantar', 'Plantar Contact Map', '<div class="d-soles">' + showSides(sides).map(sd => '<figure><canvas data-plantar="' + sd + '" width="104" height="240"></canvas><figcaption>' + (sd === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '<div class="d-scale"><span>Contact</span><i class="d-grad gap"></i><span>Gap</span></div></div>') +
+      card('dPlantar', 'Plantar Contact Map', '<div class="d-soles">' + showSides(sides).map(sd => '<figure><canvas data-plantar="' + sd + '" width="260" height="600"></canvas><figcaption>' + (sd === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '<div class="d-scale"><span>Contact</span><i class="d-grad gap"></i><span>Gap</span></div></div>') +
       card('dPress', 'Pressure Distribution <small>' + (kg ? 'Simulated · ' + kg + ' kg' : 'Simulated') + '</small>', '<div id="dPressBody"></div>') +
     '</aside>' +
     '<div class="db">' +
@@ -313,10 +313,24 @@ const lerpC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [t0, c0] = stops[i - 1], [t1, c1] = stops[i]; return lerpC(c0, c1, (t - t0) / (t1 - t0 || 1)); } return stops[stops.length - 1][1]; };
 const HEAT = [[0, [45, 72, 140]], [0.3, [58, 140, 190]], [0.55, [72, 178, 130]], [0.78, [218, 186, 84]], [1, [208, 88, 98]]];
 function drawGrid(cv, grid, valOf) {
+  const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 3);
+  const cssW = cv.clientWidth || 120, cssH = cv.clientHeight || 276;
+  const targetW = Math.max(260, Math.round(cssW * dpr)), targetH = Math.max(600, Math.round(cssH * dpr));
+  if (cv.width !== targetW || cv.height !== targetH) { cv.width = targetW; cv.height = targetH; }
   const x = cv.getContext('2d'), w = cv.width, h = cv.height; x.clearRect(0, 0, w, h); if (!grid) return;
-  const s = Math.min(w / grid.nx, h / grid.nz), ox = (w - grid.nx * s) / 2, oy = (h - grid.nz * s) / 2;
-  for (let j = 0; j < grid.nz; j++) for (let i = 0; i < grid.nx; i++) { const k = j * grid.nx + i, c = valOf(k); if (!c) continue; x.fillStyle = 'rgb(' + c.join(',') + ')'; x.fillRect(ox + i * s, oy + (grid.nz - 1 - j) * s, s + 0.6, s + 0.6); }
-  x.globalCompositeOperation = 'destination-in'; x.filter = 'blur(1.2px)'; x.drawImage(cv, 0, 0); x.filter = 'none'; x.globalCompositeOperation = 'source-over';
+  const off = document.createElement('canvas'); off.width = grid.nx; off.height = grid.nz;
+  const oxCtx = off.getContext('2d'), img = oxCtx.createImageData(grid.nx, grid.nz), d = img.data;
+  for (let j = 0; j < grid.nz; j++) for (let i = 0; i < grid.nx; i++) {
+    const k = j * grid.nx + i, c = valOf(k); if (!c) continue;
+    const p = ((grid.nz - 1 - j) * grid.nx + i) * 4;
+    d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 255;
+  }
+  oxCtx.putImageData(img, 0, 0);
+  const pad = Math.round(w * 0.04);
+  const s = Math.min((w - pad * 2) / grid.nx, (h - pad * 2) / grid.nz);
+  const ox = (w - grid.nx * s) / 2, oy = (h - grid.nz * s) / 2;
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(off, ox, oy, grid.nx * s, grid.nz * s);
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 function plantarCol(grid) { return k => { const c = grid.codes[k]; return c === '.' ? null : hexRgb(BANDS[+c].color); }; }
@@ -350,7 +364,7 @@ function fillDash(animate) {
   const pb = $('#dPressBody'); if (pb) {
     if (!kg) pb.innerHTML = '<p class="muted small">Enter the customer’s weight on the Scan step to simulate the load.</p><button class="btn ghost" id="dAddKg">Add weight</button>';
     else { const sims = showSides(sides).map(x => [x, simOf(x)]), peak = Math.max(100, ...sims.map(([, s]) => s?.peak || 0)), top = Math.ceil(peak / 50) * 50;
-      pb.innerHTML = '<div class="d-soles">' + sims.map(([x, s]) => '<figure><canvas data-press="' + x + '" width="104" height="240"></canvas><figcaption>' + (x === 'L' ? 'Left' : 'Right') + (s ? '<small>peak ' + s.peak + ' kPa</small>' : '<small>…</small>') + '</figcaption></figure>').join('') + '<div class="d-scale v"><span>' + top + '</span><i class="d-grad heat"></i><span>0 kPa</span></div></div><p class="d-note">Simulated from ' + kg + ' kg standing and the measured contact – not a pressure measurement.</p>';
+      pb.innerHTML = '<div class="d-soles">' + sims.map(([x, s]) => '<figure><canvas data-press="' + x + '" width="260" height="600"></canvas><figcaption>' + (x === 'L' ? 'Left' : 'Right') + (s ? '<small>peak ' + s.peak + ' kPa</small>' : '<small>…</small>') + '</figcaption></figure>').join('') + '<div class="d-scale v"><span>' + top + '</span><i class="d-grad heat"></i><span>0 kPa</span></div></div><p class="d-note">Simulated from ' + kg + ' kg standing and the measured contact – not a pressure measurement.</p>';
       for (const [x, s] of sims) { const cv = pb.querySelector('[data-press="' + x + '"]'); if (cv && s) drawGrid(cv, W.fit[x].grid, k => isFinite(s.kpa[k]) && s.kpa[k] > 0 ? ramp(HEAT, s.kpa[k] / top) : (isFinite(s.kpa[k]) ? [30, 50, 90] : null)); } }
     const ak = $('#dAddKg'); if (ak) ak.onclick = () => go(3);
   }

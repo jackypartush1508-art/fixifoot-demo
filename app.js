@@ -28,7 +28,7 @@ const SCREENS = ['s-welcome', 's-catalog', 's-design', 's-summary', 's-scan', 's
 const peso = n => '₱' + n.toLocaleString('en-PH');
 
 const state = {
-  side: 'R', feet: {}, archOverride: {}, fitOver: {}, uploaded: {},
+  side: 'L', feet: {}, archOverride: {}, fitOver: {}, uploaded: {},
   answers: { diabetes: 'no', heelPain: 'no', jointPain: 'no', standing: '0-4', activity: 'moderate', weight: '60-90', lldMm: 5, lldSide: 'left' },
   conditions: new Set(), sources: {}, qa: {}, qIndex: 0, staffAdds: new Set(), staffRemoves: new Set(), staff: sessionStorage.getItem('fxStaff') === '1' && !(window.FIXI_CLOUD?.url && window.FIXI_CLOUD?.anonKey),
   sizeMode: 'scan', base: '', product: null, color: null, strapColor: null, integrate: true, showZones: true, highlight: null,
@@ -65,14 +65,23 @@ class Viewer {
       // full 360° in every direction (incl. straight under the sole): trackball, no polar limits
       this.controls = new TrackballControls(this.camera, this.renderer.domElement);
       Object.assign(this.controls, { rotateSpeed: 3.2, zoomSpeed: 1.1, noPan: true, staticMoving: false, dynamicDampingFactor: 0.12, minDistance: 110, maxDistance: 1500 });
-      this.autoSpin = true;
+      this.autoSpin = false;
       this.controls.addEventListener('start', () => { this.autoSpin = false; this.tween = null; el.classList.add('interacted'); el.dispatchEvent(new CustomEvent('viewchange', { detail: 'free' })); });
     } else {
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-      Object.assign(this.controls, { enableDamping: true, enablePan: false, autoRotate: true, autoRotateSpeed: 1.2, minDistance: 150, maxDistance: 1200, minPolarAngle: 0, maxPolarAngle: Math.PI });
+      Object.assign(this.controls, { enableDamping: true, enablePan: false, autoRotate: false, autoRotateSpeed: 1.0, minDistance: 150, maxDistance: 1200, minPolarAngle: 0, maxPolarAngle: Math.PI });
       this.controls.addEventListener('start', () => (this.controls.autoRotate = false));
     }
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d8e6, 1.6));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d8e6, 1.3));
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0xeef3f7);
+      const l1 = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })); l1.position.set(0, 5, 4); l1.lookAt(0, 0, 0); envScene.add(l1);
+      const l2 = new THREE.Mesh(new THREE.PlaneGeometry(10, 5), new THREE.MeshBasicMaterial({ color: 0xdbe9f4, side: THREE.DoubleSide })); l2.position.set(-5, 3, -3); l2.lookAt(0, 0, 0); envScene.add(l2);
+      this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+    } catch {}
     const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(200, 400, 250); this.scene.add(d);
     const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-300, 150, -200); this.scene.add(d2);
     const d3 = new THREE.DirectionalLight(0xffffff, this.free ? 0.7 : 0.25); d3.position.set(80, -400, -120); this.scene.add(d3); // light the sole from below
@@ -88,7 +97,8 @@ class Viewer {
       if (this.free && this.obj) {
         if (this.autoSpin) this.obj.rotation.y += 0.0065;
         if (this.tween) {
-          const k = Math.min(1, (performance.now() - this.tween.t0) / 550), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+          const rm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const k = rm ? 1 : Math.min(1, (performance.now() - this.tween.t0) / 600), e = 1 - Math.pow(1 - k, 3);
           this.camera.position.lerpVectors(this.tween.p0, this.tween.p1, e); this.camera.up.lerpVectors(this.tween.u0, this.tween.u1, e).normalize();
           this.obj.rotation.y = this.tween.r0 * (1 - e); this.camera.lookAt(this.controls.target);
           if (k >= 1) this.tween = null;
@@ -115,28 +125,54 @@ class Viewer {
     this.obj = obj; this.scene.add(obj);
     const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
     this.shadow.scale.set(size.x * 1.6, size.z * 1.25, 1); this.shadow.position.set(ctr.x, box.min.y - 0.5, ctr.z);
-    if (this.free) { this.home = ctr.clone(); this.radius = box.getBoundingSphere(new THREE.Sphere()).radius; if (!keepView) this.view('iso', false); this.autoSpin = !keepView; return; }
+    if (this.free) { this.home = ctr.clone(); this.radius = box.getBoundingSphere(new THREE.Sphere()).radius; if (!keepView) this.view('iso', false); this.autoSpin = false; return; }
     if (!keepView) {
       const r = Math.max(size.x, size.y, size.z);
       this.controls.target.set(ctr.x, ctr.y * 0.6, ctr.z);
       if (view === 'sole') this.camera.position.set(ctr.x + r * 1.0, ctr.y - r * 0.95, ctr.z + r * 1.4);
       else this.camera.position.set(ctr.x + r * 0.78, ctr.y + r * 0.88, ctr.z + r * 1.05);
       this.shadow.visible = view !== 'sole';
-      this.controls.autoRotate = true;
+      this.controls.autoRotate = false;
     }
     this.controls.update();
   }
-  // preset camera views for the free (trackball) viewer. medialX = which x direction is the inside of the foot
+  // preset camera views for the free (trackball) viewer. v18: enforces Left on screen left / Right on screen right in ALL views including Bottom & Front
   view(name, animate = true, medialX = -1) {
     if (!this.obj) return;
-    const D = { iso: [[0.16, 1, 0.5], [0, 1, 0]], // v8.2: default 3/4 view from behind/above (the person's own view: Left foot left, big toes inside)
+    const swapLR = (name === 'bottom' || name === 'front') && this.labels.length >= 2;
+    if (this.obj.userData?.pairFeet) {
+      const sign = swapLR ? -1 : 1;
+      for (const item of this.obj.userData.pairFeet) {
+        const x = (item.side === 'R' ? 1 : -1) * 68 * sign;
+        item.mesh.position.x = x;
+        const lbl = this.labels.find(l => l.el.textContent === (item.side === 'L' ? 'Left' : 'Right'));
+        if (lbl) lbl.pos.x = x;
+      }
+    }
+    const D = { iso: [[0.16, 1, 0.5], [0, 1, 0]],
        top: [[0, 1, 0.0001], [0, 0, -1]], bottom: [[0, -1, 0.0001], [0, 0, -1]], inside: [[medialX, 0.08, 0], [0, 1, 0]], outside: [[-medialX, 0.08, 0], [0, 1, 0]], back: [[0, 0.12, 1], [0, 1, 0]], front: [[0, 0.12, -1], [0, 1, 0]] }[name] || [[0.16, 1, 0.5], [0, 1, 0]];
     const dir = new THREE.Vector3(...D[0]).normalize(), up = new THREE.Vector3(...D[1]);
     const fit = this.radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) * (this.camera.aspect < 1 ? 1.0 / Math.max(.62, this.camera.aspect) * 0.8 : 0.95);
     const p1 = this.home.clone().addScaledVector(dir, fit);
     this.controls.target.copy(this.home); this.autoSpin = false;
-    if (!animate) { this.camera.position.copy(p1); this.camera.up.copy(up); this.obj.rotation.y = 0; this.camera.lookAt(this.home); this.tween = null; return; }
+    const rm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || rm) {
+      this.camera.position.copy(p1); this.camera.up.copy(up); this.obj.rotation.y = 0; this.camera.lookAt(this.home); this.tween = null;
+      this.assertLeftRight();
+      return;
+    }
     this.tween = { t0: performance.now(), p0: this.camera.position.clone(), p1, u0: this.camera.up.clone(), u1: up, r0: ((this.obj.rotation.y + Math.PI) % (2 * Math.PI)) - Math.PI };
+    setTimeout(() => this.assertLeftRight(), 640);
+  }
+  assertLeftRight() {
+    if (!this.obj || this.labels.length < 2) return true;
+    const L = this.labels.find(l => l.el.textContent === 'Left'), R = this.labels.find(l => l.el.textContent === 'Right');
+    if (!L || !R) return true;
+    this.obj.updateMatrixWorld(true); this.camera.updateMatrixWorld();
+    const sx = l => l.pos.clone().applyMatrix4(this.obj.matrixWorld).project(this.camera).x;
+    const ok = sx(L) < sx(R);
+    if (!ok) console.error('[Fixifoot] Left/Right orientation violated in current view');
+    return ok;
   }
 }
 let footViewer, productViewer;
@@ -147,6 +183,15 @@ function show(id, push = true) {
   if (push && state.history[state.history.length - 1] !== id) state.history.push(id);
   const step = SCREENS.indexOf(id);
   $('#stepsFill').style.width = (step < 0 ? 100 : step / (SCREENS.length - 1) * 100) + '%';
+  const STAGE_MAP = { 's-catalog': [1, 'Choose'], 's-products': [1, 'Choose'], 's-design': [2, 'Design'], 's-summary': [2, 'Design'], 's-scan': [3, 'Scan'], 's-preview': [3, 'Scan'], 's-analysis': [4, 'Assessment'], 's-health': [4, 'Assessment'], 's-result': [5, 'Your pair'], 's-order': [5, 'Your pair'] };
+  const st = STAGE_MAP[id];
+  const rail = $('#stepRail'), lbl = $('#stepLabel');
+  if (rail) {
+    rail.classList.toggle('hidden', !st || state.staff);
+    if (st) rail.querySelectorAll('li').forEach(li => { const n = +li.dataset.stage; li.classList.toggle('done', n < st[0]); if (n === st[0]) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+  }
+  if (lbl) lbl.textContent = st && !state.staff ? `Step ${st[0]} of 5 · ${st[1]}` : '';
+  requestAnimationFrame(() => window.__fxSyncSegs?.(true));
   $('#backBtn').classList.toggle('hide', id === 's-welcome'); document.body.classList.toggle('on-staff', ['s-staff', 's-align', 's-fit', 's-crm', 's-prod', 's-wiz'].includes(id)); updateCrmSplit(); document.body.classList.toggle('on-welcome', id === 's-welcome'); renderBanner();
   { const lg = document.querySelector('#topbar .brand-logo'); if (lg) { const want = id === 's-prod' ? 'assets/logo-light.png' : 'assets/logo.png'; if (!lg.getAttribute('src').endsWith(want)) lg.setAttribute('src', want); } } // v16.3: light logo on the dark Orders/Production screen
   window.scrollTo(0, 0);
@@ -371,17 +416,18 @@ function renderFoot() {
   const avail = ['L', 'R'].filter(s => state.feet[s]);
   if (state.previewSide !== 'both' && !state.feet[state.previewSide]) state.previewSide = 'both';
   const sides = state.previewSide === 'both' ? avail : [state.previewSide];
-  const g = new THREE.Group(), labels = [];
-  sides.forEach(s => { const o = footObject(s), f = state.feet[s]; if (sides.length > 1) o.position.x = (s === 'R' ? 1 : -1) * 68; /* v8.2: anatomical layout – right foot on +x (screen right when seen from behind/above, as the person sees their own feet) */ g.add(o); labels.push({ text: sideName(s), pos: new THREE.Vector3(o.position.x, f.length * 0.5, 0) }); });
+  const g = new THREE.Group(), labels = [], pairFeet = [];
+  sides.forEach(s => { const o = footObject(s), f = state.feet[s]; if (sides.length > 1) { o.position.x = (s === 'R' ? 1 : -1) * 68; pairFeet.push({ side: s, mesh: o }); } g.add(o); labels.push({ text: sideName(s), pos: new THREE.Vector3(o.position.x, f.length * 0.5, 0) }); });
+  if (pairFeet.length === 2) g.userData.pairFeet = pairFeet;
   footViewer.set(g, false);
   footViewer.setLabels(labels);
   footViewer.medialX = sides.length === 1 && sides[0] === 'L' ? 1 : -1;
   const srcs = [...new Set(sides.map(s => state.feet[s].source))], allFile = srcs.every(x => x === 'file');
   $('#previewTitle').textContent = allFile ? 'Your 3D feet' : 'Your feet';
-  $('#previewSource').textContent = (sides.length > 1 ? 'Both feet' : sideName(sides[0]) + ' foot') + ' · ' + (allFile ? 'from your 3D scan' : srcs.some(x => NEEDS_SCAN_SRC.includes(x)) ? 'illustration from your measurements – scan pending' : srcs.includes('file') ? 'scan + illustration' : 'sample feet – staff test');
+  $('#previewSource').textContent = (sides.length > 1 ? 'Both feet' : sideName(sides[0]) + ' foot') + ' · ' + (allFile ? '3D scan' : srcs.some(x => NEEDS_SCAN_SRC.includes(x)) ? 'Illustration from measurements' : srcs.includes('file') ? 'Scan + illustration' : 'Sample feet');
   $$('#pvSide button').forEach(b => { b.classList.toggle('active', b.dataset.v === state.previewSide); b.disabled = b.dataset.v !== 'both' && !state.feet[b.dataset.v]; });
   $$('#pvLook button').forEach(b => b.classList.toggle('on', !!state.look[b.dataset.k]));
-  $$('#pvViews button').forEach(b => b.classList.toggle('on', b.dataset.view === 'spin'));
+  $('#pvViews button').forEach(b => b.classList.toggle('on', b.dataset.view === 'iso'));
   $('#pvLegend').classList.toggle('hidden', !state.look.heat);
 }
 $$('#pvSide button').forEach(b => b.onclick = () => { state.previewSide = b.dataset.v; renderFoot(); });
@@ -410,6 +456,8 @@ function renderAnalysis() {
   $$('#analysisSideSeg .seg-btn').forEach(b => b.onclick = () => { state.side = b.dataset.s; renderAnalysis(); });
   $('#compareRow').innerHTML = sides.length > 1 ? ['L', 'R'].map(s => `<div class="cf"><span>${sideName(s)} foot</span><b>${state.staff ? R.ARCH_TYPES[archOf(s)].short : R.ARCH_FRIENDLY[archOf(s)]}</b><span>${state.feet[s].length} mm · EU ${sizeFromLength(state.feet[s].length).eu}</span></div>`).join('') : '';
   const f = state.feet[state.side], a = archOf(state.side), sz = sizeFromLength(f.length);
+  if ($('#anSize')) $('#anSize').textContent = 'EU ' + sz.eu + (sides.length > 1 ? ' · Left & Right' : ' · ' + sideName(state.side));
+  if ($('#anArch')) $('#anArch').textContent = state.staff ? R.ARCH_TYPES[a].short : R.ARCH_FRIENDLY[a];
   $('#mLen').textContent = f.length + ' mm'; $('#mWid').textContent = f.width + ' mm';
   $('#mAhi').textContent = state.staff ? f.ahi.toFixed(2) : R.ARCH_FRIENDLY[a].replace(' arch', '').replace(' feet', ''); $('#mSize').textContent = 'EU ' + sz.eu;
   $('#metricSource').textContent = f.source === 'file'
@@ -623,7 +671,7 @@ function renderFitReport(side, spec) {
 }
 async function fittingPdf() {
   const cust = crmAll().find(x => x.id === state.customerId);
-  const feet = ['R', 'L'].filter(s => state.feet[s]).map(s => { const fit = currentSpec(s).fitting; if (!fit) return null; const over = fit.over || {};
+  const feet = ['L', 'R'].filter(s => state.feet[s]).map(s => { const fit = currentSpec(s).fitting; if (!fit) return null; const over = fit.over || {};
     return { side: sideName(s), approx: fit.measurements.approx, measurements: fitMeasureRows(fit), notes: fit.notes,
       corrections: fit.corrections.map(c => ({ label: c.label, value: fmtCorr(c, over[c.id] ?? c.value), rx: fmtCorr(c, c.value), overridden: over[c.id] != null, reason: c.reason })) }; }).filter(Boolean);
   try { const r = await buildFittingPdf({ customer: { name: cust?.name || 'Walk-in customer', phone: cust?.phone }, date: new Date().toISOString(), product: ensureProduct()?.name, staffName: staffName(), feet, disclaimer: FIT_DISCLAIMER, ...logoData() });
@@ -804,6 +852,10 @@ function renderResult(keepView = true) {
   const p = state.product; if (!p) return show('s-products');
   const f = mainFoot(), spec = currentSpec(), dims = productDims(f.side);
   $('#resultTitle').textContent = p.name; $('#resultSide').textContent = sideName(f.side) + ' · EU ' + dims.eu;
+  if ($('#rxSize')) $('#rxSize').textContent = 'EU ' + dims.eu + (Object.keys(state.feet).length > 1 ? ' · Left & Right' : ' · ' + sideName(f.side));
+  if ($('#rxArch')) $('#rxArch').textContent = state.staff ? R.ARCH_TYPES[spec.archType].short : R.ARCH_FRIENDLY[spec.archType];
+  if ($('#rxModel')) $('#rxModel').textContent = p.name.replace(/^Fixifoot\s+/i, '');
+  if ($('#rxPrice')) $('#rxPrice').textContent = peso(priceOf(p.id));
   $('#resultSideSeg').classList.toggle('hidden', Object.keys(state.feet).length < 2);
   $$('#resultSideSeg .seg-btn').forEach(b => { b.classList.toggle('active', b.dataset.s === f.side); b.onclick = () => { state.side = b.dataset.s; state.highlight = null; renderResult(); }; });
   const scanEU = sizeFromLength(f.length).eu;
@@ -832,8 +884,8 @@ function renderResult(keepView = true) {
   renderFeetSummary(spec);
   const cards = [{ id: '_arch', name: 'Your arch: ' + R.ARCH_FRIENDLY[spec.archType], explain: R.ARCH_FRIENDLY_TEXT[spec.archType], zones: ['medialArch', ...(spec.params.medialPost ? ['medialHeel'] : [])] },
     ...spec.conditions.map(id => R.CONDITIONS.find(c => c.id === id))];
-  $('#condCards').innerHTML = cards.map(c => { const col = R.ZONES[c.zones[0]]?.color || '#0099ff'; const on = state.highlight && state.highlight.join() === c.zones.join();
-    return `<div class="ccard ${on ? 'on' : ''}" data-zones="${c.zones.join(',')}" style="border-left-color:${col}"><b>${R.FRIENDLY[c.id] || c.name}</b> <small class="staff-only muted">${c.id === '_arch' ? '' : c.name}</small><p>${c.explain}</p></div>`; }).join('');
+  $('#condCards').innerHTML = cards.map(c => { const col = R.ZONES[c.zones[0]]?.color || '#0F6E8C'; const on = state.highlight && state.highlight.join() === c.zones.join();
+    return `<div class="ccard ${on ? 'on' : ''}" data-zones="${c.zones.join(',')}" ><b>${R.FRIENDLY[c.id] || c.name}</b> <small class="staff-only muted">${c.id === '_arch' ? '' : c.name}</small><p>${c.explain}</p></div>`; }).join('');
   $$('#condCards .ccard').forEach(el => el.onclick = () => { const zs = el.dataset.zones.split(','); state.highlight = state.highlight?.join() === zs.join() ? null : zs; state.showZones = true; $('#zonesToggle').classList.add('on'); renderResult(); });
   // params table (flash changed values)
   const prev = state.lastParams; state.lastParams = spec.params;
@@ -862,7 +914,7 @@ function priceLines(spec) {
   const p = state.product, pp = spec.params;
   if (state.design) return [[p.name + ' (pair) – your design', priceOf(p.id)]]; // v9: one price per product (₱9,999 for now), add-ons included
   const addons = [pp.metPad && 'Metatarsal pad', pp.heelLift && 'Heel lift', pp.mortonExtension && "Morton's extension", pp.lateralFlange && 'Lateral flange', pp.toeCrest && 'Toe crest', pp.sesamoidCutout && "Dancer's pad", pp.offloadPockets && 'Offloading pockets', pp.dualDensity && 'Dual density'].filter(Boolean);
-  const lines = [[p.name + ' (pair)', p.examplePrice], ...addons.map(a => [a, R.ADDON_EXAMPLE_PRICE])];
+  const lines = [[p.name + ' (pair)', priceOf(p.id)], ...addons.map(a => [a, R.ADDON_EXAMPLE_PRICE])];
   if (p.kind !== 'insole' && !isShoe(p) && state.integrate) lines.push(['Custom footbed built into sole', 300]);
   return lines;
 }
@@ -871,12 +923,16 @@ function renderOrder() {
   const pm = $('#payMethod'); if (pm.options.length < 2) pm.innerHTML += VISIT_METHODS.map(m => `<option>${m}</option>`).join('');
   const p = state.product, f = mainFoot(), spec = currentSpec(), sz = sizeFromLength(productDims(longestFoot().side).footL), dims = productDims(f.side);
   const condNames = spec.conditions.map(id => R.CONDITIONS.find(c => c.id === id).name);
-  $('#summaryCard').innerHTML = `<div class="row-between" style="margin-bottom:10px"><b>${p.name}</b><span class="sw" style="background:${state.color};width:28px;height:28px"></span></div>
-    ${state.design ? designDl() : ''}<dl><dt>Feet</dt><dd>${Object.keys(state.feet).map(s => sideName(s) + ' (' + (SRC_LABEL[state.feet[s].source] || state.feet[s].source) + ')').join(' + ')}</dd><dt>Size</dt><dd>EU ${sz.eu} · US M ${sz.usM} / W ${sz.usW}</dd><dt>Print outline</dt><dd>${dims.L} × ${dims.W} mm</dd>
-    <dt>Arch type</dt><dd>${R.ARCH_TYPES[spec.archType].short}</dd><dt>Material</dt><dd>TPU ${spec.params.shore}${spec.params.dualDensity ? ' + soft top' : ''}</dd>
-    <dt>Arch / heel cup</dt><dd>${spec.params.archHeight} / ${spec.params.heelCupDepth} mm</dd><dt>Posting</dt><dd>${spec.params.medialPost ? 'medial ' + spec.params.medialPost + '°' : spec.params.lateralWedge ? 'lateral ' + spec.params.lateralWedge + '°' : 'none'}</dd>
-    <dt>Problems</dt><dd>${condNames.length ? condNames.join(', ') : 'none selected'}</dd></dl>
-    ${spec.params.referClinician ? '<div class="alert warn">Recommend a podiatrist / doctor check before and after fitting.</div>' : ''}`;
+  const orderedSides = ['L', 'R'].filter(s => state.feet[s]);
+  $('#summaryCard').innerHTML = `<div class="row-between" style="margin-bottom:12px"><b style="font-size:18px">${esc(p.name)}</b><span class="sw" style="background:${state.color};width:24px;height:24px;min-width:24px;min-height:24px"></span></div>
+    ${state.design ? designDl() : ''}<dl><dt>Feet</dt><dd>${orderedSides.map(s => sideName(s) + ' (' + (SRC_LABEL[state.feet[s].source] || state.feet[s].source) + ')').join(' + ')}</dd><dt>Size</dt><dd>EU ${sz.eu} · US M ${sz.usM} / W ${sz.usW}</dd>
+    <dt>Arch support</dt><dd>${state.staff ? R.ARCH_TYPES[spec.archType].short : R.ARCH_FRIENDLY[spec.archType]}</dd>
+    <dt class="staff-only">Print outline</dt><dd class="staff-only">${dims.L} × ${dims.W} mm</dd>
+    <dt class="staff-only">Material</dt><dd class="staff-only">TPU ${spec.params.shore}${spec.params.dualDensity ? ' + soft top' : ''}</dd>
+    <dt class="staff-only">Arch / heel cup</dt><dd class="staff-only">${spec.params.archHeight} / ${spec.params.heelCupDepth} mm</dd>
+    <dt class="staff-only">Posting</dt><dd class="staff-only">${spec.params.medialPost ? 'medial ' + spec.params.medialPost + '°' : spec.params.lateralWedge ? 'lateral ' + spec.params.lateralWedge + '°' : 'none'}</dd>
+    <dt class="staff-only">Conditions</dt><dd class="staff-only">${condNames.length ? condNames.join(', ') : 'none selected'}</dd></dl>
+    ${spec.params.referClinician ? '<div class="alert warn">We recommend checking with a podiatrist or doctor before and after fitting.</div>' : ''}`;
   const lines = priceLines(spec), total = lines.reduce((s, l) => s + l[1], 0);
   $('#priceTotal').textContent = peso(total);
   $('#priceLines').innerHTML = lines.map(l => `<div class="row-between"><span>${l[0]}</span><span>${peso(l[1])}</span></div>`).join('') + (state.design ? '<p>Includes your custom fit, all support features and your colours. Pay at the counter: cash, GCash, Maya, card or bank transfer.</p>' : '<p>Estimate – final price confirmed by our staff.</p>');
@@ -952,12 +1008,15 @@ $('#sendBtn').onclick = () => {
 $('#orderBtn').onclick = () => {
   const name = $('#custName').value.trim(), phone = $('#custPhone').value.trim(), email = $('#custEmail').value.trim();
   if (!name) { toast('Please enter your name'); $('#custName').focus(); return; }
+  const cleanPhone = phone.replace(/[\s\-().]/g, '');
+  if (!/^(?:\+63|0)9\d{9}$/.test(cleanPhone)) { toast('Please enter a valid Philippine mobile number (e.g. 0917 123 4567)'); $('#custPhone').focus(); return; }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Please check your email address'); $('#custEmail').focus(); return; }
   const id = newOrderId(), cust = saveCurrentCustomer(name, phone, email); recordOrder(id, state.staff ? 'staff' : 'customer', null, [], null);
   if (state.staff) { const sp = scanPayFromForm(); if (sp.amount != null || sp.status === 'paid' || sp.method) { const v = (cust.visits || []).slice().sort((a, b) => new Date(b.date) - new Date(a.date))[0]; if (v) { v.payment = sp; saveVisit(cust.id, v); } } }
   lastOrder = { customerId: state.customerId, orderId: id }; $('#thanksNo').textContent = 'Order no. ' + id; $('#thanksScan').classList.toggle('hidden', !needsScanFeet());
   $('#thanks').classList.remove('hidden');
-  const cf = $('#confetti'); cf.innerHTML = Array.from({ length: 40 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${['#0099ff', '#ffd22e', '#015ad8', '#5cc2ff', '#162327'][i % 5]};animation-delay:${Math.random() * 0.8}s"></i>`).join('');
+  const cf = $('#confetti'); if (cf) cf.innerHTML = '';
+  const sc = document.querySelector('#thanks .t-success-check'); if (sc) sc.setAttribute('data-state', 'in');
 };
 $('#thanksDone').onclick = () => $('#thanks').classList.add('hidden');
 let lastOrder = null;
@@ -1291,7 +1350,7 @@ function loadCustomer(c) {
   const s = c.settings || {}; state.product = R.PRODUCTS.find(x => x.id === s.productId) || null; state.color = s.color || state.product?.colors[0]; state.strapColor = s.strapColor || state.product?.strapColors?.[0];
   state.design = s.design ? JSON.parse(JSON.stringify(s.design)) : null; if (state.design) applyDesign();
   state.base = s.base || ''; state.sizeMode = s.sizeMode || 'scan'; state.integrate = s.integrate !== false; state.heelStrap = s.heelStrap !== false; state.totalContact = s.totalContact !== false; state.openings = { on: true, density: 'med', d: 3.5, ...(s.openings || {}) };
-  state.customerId = c.id; state.side = state.feet.R ? 'R' : 'L'; staffOrderId = null; state.rx = null; state.edit = null; recompute();
+  state.customerId = c.id; state.side = state.feet.L ? 'L' : 'R'; staffOrderId = null; state.rx = null; state.edit = null; recompute();
 }
 // v10: no fake customers in production; remove the old v1–v9 sample customers (C-DEMO*) from this device once
 function seedCRM() { const l = localAll(); if (l.some(c => String(c.id).startsWith('C-DEMO'))) localSave(l.filter(c => !String(c.id).startsWith('C-DEMO'))); }
@@ -1387,7 +1446,7 @@ function renderCRM() {
     const hits = list.filter(c => custMatch(c, F));
     $('#crmCount').innerHTML = `${hits.length} of ${list.length} customers · ${where}`;
     $('#crmList').innerHTML = hits.length ? hits.map(c => {
-      const feet = ['R', 'L'].filter(s => c.feet?.[s]).map(s => `${s}: ${R.ARCH_TYPES[c.archOverride?.[s] || c.feet[s].archType]?.short} · ${c.feet[s].length} mm`).join(' &nbsp;|&nbsp; ');
+      const feet = ['L', 'R'].filter(s => c.feet?.[s]).map(s => `${s}: ${R.ARCH_TYPES[c.archOverride?.[s] || c.feet[s].archType]?.short} · ${c.feet[s].length} mm`).join(' &nbsp;|&nbsp; ');
       const last = (c.orders || [])[0];
       return `<div class="crm-item ${c.id === state.customerId ? 'on' : ''}" data-id="${esc(c.id)}"><div class="crm-av">${esc((c.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase())}</div>
         <div class="crm-main"><b>${esc(c.name)}</b><span>${esc(c.phone || 'no phone')} · ${(c.orders || []).length} order(s)${last ? ` · <i class="st st-${ordStatus(last)}">${stLabel(ordStatus(last))}</i>` : ''}${custScanPending(c) ? ' · <i class="st st-pending">📷 Scan pending</i>' : ''}</span><small>${feet || 'no scan'}</small>${(() => { const v = visitsOf(c)[0]; return v ? `<small class="muted">Last scan ${phtDT(v.date)}${v.payment?.status === 'paid' ? ' · ✅ paid' : v.payment?.amount ? ' · unpaid' : ''}</small>` : ''; })()}${(c.tags || []).length ? `<span class="tagrow">${c.tags.map(t => `<i class="ctag ctag-${esc(t.toLowerCase())}">${esc(t)}</i>`).join('')}</span>` : ''}</div><span class="crm-go">›</span></div>`;
@@ -1751,7 +1810,26 @@ function renderDesign(keepView = true) {
 }
 $('#dzText').oninput = e => { const v = cleanText(e.target.value); if (e.target.value.toUpperCase() !== v) e.target.value = v; state.design.text = v; clearTimeout(dzTimer); dzTimer = setTimeout(() => { if (!engraverReady()) loadEngraver().then(() => renderDesign(true)); else renderDesign(true); }, 280); };
 $('#dzSize').onchange = e => { state.design.size = e.target.value; state.sizeMode = e.target.value || 'scan'; renderDesign(true); };
-$('#dzNext').onclick = () => { try { state.design.snapshot = designViewer?.renderer.domElement.toDataURL('image/jpeg', .85); } catch { } show('s-summary'); };
+$('#dzNext').onclick = () => {
+  state.design.snapshot = null;
+  try {
+    if (designViewer && designViewer.obj) {
+      designViewer.renderer.render(designViewer.scene, designViewer.camera);
+      const glCanvas = designViewer.renderer.domElement;
+      const c = document.createElement('canvas'); c.width = 640; c.height = 480;
+      const g = c.getContext('2d');
+      g.fillStyle = '#F2F5F8'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(glCanvas, 0, 0, c.width, c.height);
+      // Verify snapshot is not blank/black
+      const s = document.createElement('canvas'); s.width = 16; s.height = 16;
+      const sg = s.getContext('2d'); sg.drawImage(glCanvas, 0, 0, 16, 16);
+      const px = sg.getImageData(0, 0, 16, 16).data;
+      let nonZero = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 10) nonZero++;
+      if (nonZero > 4) state.design.snapshot = c.toDataURL('image/jpeg', 0.9);
+    }
+  } catch (e) { console.warn('snapshot', e); }
+  show('s-summary');
+};
 function designSummary() {
   const ds = state.design, p = ensureProduct(), dp = designParts(p), mats = p.dual ? p.dual.bodies.map((b, i) => b.material + (isShoe(p) ? ' + ' + p.dual.extras.filter(e => (e.colorFrom ?? 0) === i).map(e => e.name.toLowerCase() + ' ' + e.material).join(', ') : '')).map(t => t.replace(/ \+ $/, '')) : p.kind === 'insole' ? ['TPU 90A', '–'] : ['TPU 95A (sole)', 'TPU 85A (' + (p.kind === 'slide' ? 'upper' : 'strap') + ')'];
   const eg = engravingNow(), txt = designText();
@@ -1770,7 +1848,7 @@ function renderSummary() {
   $('#designSummaryCard').innerHTML = `${ds.snapshot ? `<img class="ds-img" src="${ds.snapshot}" alt="Your design">` : `<img class="ds-img" src="${p.image}" alt="">`}
     <div class="row-between" style="margin:8px 0 4px"><b>${esc(p.name)}</b><span class="tag">${ds.size ? 'EU ' + esc(ds.size) : 'Size from scan'}</span></div>${designDl()}`;
   $('#dsPrice').textContent = peso(priceOf(p.id));
-  const has = Object.keys(state.feet).length > 0; $('#dsScan').textContent = has ? 'Continue with my scan →' : 'Next: scan my feet 👣';
+  const has = Object.keys(state.feet).length > 0; $('#dsScan').textContent = has ? 'Continue with my scan' : 'Next: scan my feet';
 }
 $('#dsScan').onclick = () => { if (Object.keys(state.feet).length) show(state.qa && Object.keys(state.qa).length ? 's-result' : 's-preview'); else show('s-scan'); };
 // gentle suggestion: the rule engine may know a better model, but the customer's choice stays unless they (or staff) switch
@@ -1875,7 +1953,7 @@ const onEnter = {
   's-catalog': renderCatalog,
   's-design': () => { if (!state.design) return show('s-catalog', false); applyDesign(); requestAnimationFrame(() => renderDesign(false)); if (!engraverReady()) loadEngraver().then(() => { if (designText() && $('#s-design').classList.contains('active')) renderDesign(true); }).catch(e => console.warn('engraver', e)); },
   's-summary': renderSummary,
-  's-scan': () => { state.side = state.feet.R && !state.feet.L ? 'L' : 'R'; syncSideSeg(); },
+  's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); },
   's-preview': () => { feetStatus(); requestAnimationFrame(renderFoot); },
   's-analysis': renderAnalysis,
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
@@ -1936,3 +2014,77 @@ if (Cloud.configured) initCloud().then(() => {
 show(qp.get('demo') && testHooks && qp.get('screen') ? qp.get('screen') : 's-welcome');
 // branded splash
 setTimeout(() => $('#splash')?.classList.add('gone'), qp.get('nosplash') ? 0 : 1100); setTimeout(() => $('#splash')?.remove(), qp.get('nosplash') ? 0 : 1700);
+
+
+/* ---------------- v18 Flagship UI wire-ups ---------------- */
+(function initV18Ui() {
+  // 1. Progressive Disclosure accordions (21-accordion)
+  document.querySelectorAll('.t-acc-head').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const acc = btn.closest('.t-acc'); if (!acc) return;
+      const open = acc.getAttribute('data-open') === 'true';
+      acc.setAttribute('data-open', open ? 'false' : 'true');
+      btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+    });
+  });
+
+  // 2. Compact Layers popover on 3D Preview
+  const lBtn = $('#pvLayersBtn'), lPop = $('#pvLook');
+  if (lBtn && lPop) {
+    lBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = lPop.classList.toggle('hidden') === false;
+      lBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', e => {
+      if (!lPop.classList.contains('hidden') && !lPop.contains(e.target) && e.target !== lBtn) {
+        lPop.classList.add('hidden');
+        lBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // 3. Sliding pill tabs (16-tabs-sliding) for .seg controls
+  function syncSegs(instant = false) {
+    document.querySelectorAll('.seg').forEach(seg => {
+      if (seg.offsetParent === null) return;
+      let pill = seg.querySelector('.seg-pill');
+      if (!pill) {
+        pill = document.createElement('span');
+        pill.className = 'seg-pill no-anim';
+        pill.setAttribute('aria-hidden', 'true');
+        seg.prepend(pill);
+        seg.classList.add('has-pill');
+      }
+      const active = seg.querySelector('.seg-btn.active');
+      if (!active) { pill.style.width = '0px'; return; }
+      if (instant) pill.classList.add('no-anim');
+      pill.style.transform = `translateX(${active.offsetLeft}px)`;
+      pill.style.width = `${active.offsetWidth}px`;
+      if (instant) { void pill.offsetWidth; pill.classList.remove('no-anim'); }
+    });
+  }
+  window.__fxSyncSegs = syncSegs;
+  document.addEventListener('click', e => { if (e.target.closest?.('.seg-btn')) requestAnimationFrame(() => syncSegs(false)); });
+  window.addEventListener('resize', () => syncSegs(true));
+  requestAnimationFrame(() => syncSegs(true));
+
+  // 4. Discreet staff access: tiny footer link + 1.2s logo long-press + ?staff=1
+  const sf = $('#staffFooterBtn');
+  if (sf) sf.addEventListener('click', () => (state.staff ? setStaff(false) : askPin()));
+  const logoWrap = $('#brandLogoWrap');
+  if (logoWrap) {
+    let lp = null;
+    const start = () => { clearTimeout(lp); lp = setTimeout(() => { if (!state.staff) askPin(); }, 1200); };
+    const end = () => clearTimeout(lp);
+    logoWrap.addEventListener('pointerdown', start);
+    logoWrap.addEventListener('pointerup', end);
+    logoWrap.addEventListener('pointerleave', end);
+    logoWrap.addEventListener('pointercancel', end);
+  }
+  try {
+    if (new URLSearchParams(location.search).get('staff') === '1' && !state.staff) {
+      setTimeout(() => askPin(), 400);
+    }
+  } catch {}
+})();

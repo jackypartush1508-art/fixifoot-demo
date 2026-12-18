@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0099FF">
+<meta name="theme-color" content="#0B3A5B">
 <meta name="description" content="Fixifoot Philippines – design your own custom 3D-printed insoles and flip-flops, made from a 3D scan of your feet.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -13,105 +13,164 @@
 <meta name="apple-mobile-web-app-title" content="Fixifoot">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Fixifoot Philippines – Custom Fit</title>
+<link rel="stylesheet" href="tokens-v18.css">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="production.css">
 <link rel="stylesheet" href="studio.css">
 <link rel="stylesheet" href="studio-v16.css">
 <link rel="stylesheet" href="fixifoot-polish.css">
+<link rel="stylesheet" href="v18-flagship.css">
 <link rel="preload" href="vendor/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
 </script>
 </head>
 <body>
+<svg class="svg-defs" aria-hidden="true">
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M4 6.5L8 10.5L12 6.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+</svg>
 <div class="splash" id="splash"><img src="assets/logo.png" alt="Fixifoot"><div class="splash-bar"><i></i></div><span>Custom orthotic insoles · Philippines</span></div>
 <div id="app">
   <header class="topbar" id="topbar">
-    <button class="icon-btn" id="backBtn" aria-label="Back">&#8592;</button>
-    <div class="brand-mini"><img class="brand-logo" src="assets/logo.png" alt="Fixifoot"></div>
-    <button class="staff-btn" id="staffBtn" aria-label="Switch to staff view">🛠 Staff view</button>
+    <button class="icon-btn" id="backBtn" aria-label="Back"><svg class="fx-ic" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+    <div class="brand-mini" id="brandLogoWrap"><img class="brand-logo" src="assets/logo.png" alt="Fixifoot"></div>
+    <p class="step-label" id="stepLabel"></p>
+    <button class="staff-btn" id="staffBtn" aria-label="Switch to staff view">Staff view</button>
   </header>
   <div class="mode-banner" id="modeBanner"></div>
+  <nav class="step-rail hidden" id="stepRail" aria-label="Consultation progress">
+    <ol>
+      <li data-stage="1"><span>Choose</span></li>
+      <li data-stage="2"><span>Design</span></li>
+      <li data-stage="3"><span>Scan</span></li>
+      <li data-stage="4"><span>Assessment</span></li>
+      <li data-stage="5"><span>Your pair</span></li>
+    </ol>
+  </nav>
   <div class="steps" id="steps"><div class="steps-fill" id="stepsFill"></div></div>
 
   <!-- 1. WELCOME -->
   <section class="screen active" id="s-welcome" data-step="0">
-    <div class="hero">
-      <img class="hero-logo-img" src="assets/logo.png" alt="Fixifoot – orthotic insoles">
-      <div class="hero-sub">Philippines · Take the right step</div>
-      <p class="lead">Custom 3D-printed insoles &amp; flip-flops, designed by <b>you</b> and made from a scan of your feet.</p>
-      <ol class="how">
-        <li><span>1</span>Choose your product</li>
-        <li><span>2</span>Pick your colours &amp; add your initials</li>
-        <li><span>3</span>Scan your feet &amp; answer a few questions</li>
-        <li><span>4</span>We print your pair</li>
-      </ol>
-    </div>
-    <div class="bottom-actions">
-      <button class="btn primary big" data-go="s-catalog" id="startDesignBtn">Design my pair ✨</button>
-      <button class="btn ghost big staff-only" data-go="s-scan" id="scanFirstBtn">Staff: scan first (classic flow)</button>
-      <p class="tiny muted center">Takes about 10 minutes · no account needed</p>
-      <p class="disclaimer small">Comfort product – not a medical diagnosis. If you have diabetes or ongoing pain, please see a podiatrist or doctor.</p>
+    <div class="welcome-grid">
+      <div class="welcome-media">
+        <img src="assets/hero-flagship.jpg" alt="Custom 3D-printed Fixifoot orthotic pair — left insole on left, right insole on right">
+      </div>
+      <div class="welcome-copy">
+        <h1 class="welcome-title">Your custom pair, measured to your feet</h1>
+        <p class="welcome-lead">3D-printed orthotic insoles and footwear tailored to your exact foot scan in our clinic.</p>
+        <div class="welcome-cta">
+          <button class="btn primary big" data-go="s-catalog" id="startDesignBtn">Design my pair</button>
+          <button class="welcome-link" data-go="s-scan" id="haveScanBtn">I already have a scan</button>
+        </div>
+        <ol class="welcome-steps">
+          <li><span>1</span>Choose</li>
+          <li><span>2</span>Design</li>
+          <li><span>3</span>Scan</li>
+          <li><span>4</span>Assessment</li>
+          <li><span>5</span>Your pair</li>
+        </ol>
+        <button class="btn ghost big staff-only" data-go="s-scan" id="scanFirstBtn">Staff: scan first (classic flow)</button>
+        <p class="disclaimer small">Comfort product – not a medical diagnosis. If you have diabetes or ongoing pain, please see a podiatrist or doctor.</p>
+      </div>
     </div>
   </section>
 
-  <!-- v9: CATALOG -->
+  <!-- 2. CATALOG -->
   <section class="screen" id="s-catalog">
-    <h2>Choose your Fixifoot</h2>
-    <p class="muted" style="margin-top:-6px">Pick a product and make it yours. We scan your feet next, so it fits perfectly.</p>
+    <div>
+      <h2>Choose your Fixifoot</h2>
+      <p class="muted" style="margin:6px 0 0">Select a model to personalise. We fit it to your scan next.</p>
+    </div>
     <div class="catalog" id="catalogGrid"></div>
   </section>
 
-  <!-- v9: DESIGNER -->
+  <!-- 3. DESIGNER -->
   <section class="screen" id="s-design">
     <div class="row-between"><h2 id="dzTitle">Design</h2><span class="price-pill" id="dzPrice"></span></div>
-    <p class="muted small" id="dzTag" style="margin-top:-8px"></p>
-    <div class="viewer" id="designViewer"><div class="viewer-hint">Drag to rotate · shown in a standard size</div></div>
-    <div class="card"><h3>🎨 Your colours</h3><div id="dzRows"></div><p class="tiny muted">Real TPU filament colours – what you see is what we print.</p></div>
-    <div class="card"><h3>✍️ Your initials <small class="muted">(optional)</small></h3>
+    <p class="muted small" id="dzTag" style="margin-top:-12px"></p>
+    <div class="viewer" id="designViewer"><div class="viewer-hint">Drag to rotate · standard size preview</div></div>
+    <div class="card">
+      <h3 class="card-title"><svg class="fx-ic" aria-hidden="true"><use href="#i-palette"/></svg>Your colours</h3>
+      <div id="dzRows"></div>
+      <p class="tiny muted" style="margin:12px 0 0">Real TPU filament colours — what you see is what we print.</p>
+    </div>
+    <div class="card">
+      <h3 class="card-title"><svg class="fx-ic" aria-hidden="true"><use href="#i-pen"/></svg>Your initials <small class="muted" style="font-weight:400">(optional)</small></h3>
       <input id="dzText" class="dz-text" maxlength="6" placeholder="e.g. JP" autocomplete="off" autocapitalize="characters" spellcheck="false">
-      <p class="tiny muted" id="dzTextNote"></p></div>
-    <div class="card"><label class="field">Shoe size <small class="muted">(optional)</small><select id="dzSize"></select></label></div>
+      <p class="tiny muted" id="dzTextNote" style="margin:8px 0 0"></p>
+      <label class="field" style="margin-top:16px">Shoe size <small class="muted">(optional)</small><select id="dzSize"></select></label>
+    </div>
     <div class="bottom-actions"><button class="btn primary big" id="dzNext">Continue</button></div>
   </section>
 
-  <!-- v9: DESIGN SUMMARY + PRICE -->
+  <!-- 4. DESIGN SUMMARY -->
   <section class="screen" id="s-summary">
     <h2>Your design</h2>
     <div class="card summary" id="designSummaryCard"></div>
-    <div class="card price"><div class="row-between"><span>Price per pair</span><b id="dsPrice">₱–</b></div><p class="tiny muted">Custom-made from your foot scan · all support features included</p></div>
-    <div class="card"><b>What happens next</b>
-      <ol class="how small-how"><li><span>1</span>Upload a 3D scan of your right foot, then your left (our staff can help)</li><li><span>2</span>Answer a few quick questions</li><li><span>3</span>We shape your design to your feet</li></ol></div>
-    <div class="bottom-actions"><button class="btn primary big" id="dsScan">Next: scan my feet 👣</button><button class="btn ghost" data-go="s-design">Change design</button></div>
+    <div class="card price">
+      <div class="row-between"><span>Price per pair</span><b id="dsPrice">₱–</b></div>
+      <p class="tiny muted" style="margin:6px 0 0">Custom-made from your foot scan · all support features included</p>
+    </div>
+    <div class="bottom-actions">
+      <button class="btn primary big" id="dsScan">Next: scan my feet</button>
+      <button class="btn ghost" data-go="s-design">Change design</button>
+    </div>
   </section>
 
-  <!-- 2. SCAN (v10: real 3D scan upload, right then left; staff fallbacks) -->
+  <!-- 5. SCAN -->
   <section class="screen" id="s-scan" data-step="1">
-    <h2>Scan your feet</h2>
-    <p class="muted" style="margin-top:-6px">We make your pair from a 3D scan of each foot – <b>right foot first, then left</b>.</p>
-    <div class="scan-steps" id="scanSteps"><span data-side="L">② Left foot</span><span data-side="R" class="on">① Right foot</span></div>
+    <div>
+      <h2>Scan your feet</h2>
+      <p class="muted" style="margin:6px 0 0">Upload a 3D scan of each foot — Left foot on the left, Right foot on the right.</p>
+    </div>
+    <div class="scan-steps" id="scanSteps"><span data-side="L">Left foot</span><span data-side="R" class="on">Right foot</span></div>
     <div class="scan-feet" id="scanFeet"></div>
     <div class="bottom-actions">
-      <label class="btn primary big file-btn" id="uploadLbl"><span id="uploadTxt">Upload right foot scan</span><input type="file" id="fileInput" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*"></label>
-      <p class="tiny muted center" id="uploadHint">From the Files app: STL, OBJ, PLY, or a ZIP of an OBJ. Exports from 3d Scanner App, Polycam and Heges all work.</p>
-      <p class="tiny muted center">STL, OBJ or PLY file · up to about 100 MB</p>
+      <label class="btn primary big file-btn" id="uploadLbl"><span id="uploadTxt">Upload left foot scan</span><input type="file" id="fileInput" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*"></label>
+      <p class="tiny muted center" id="uploadHint">STL, OBJ, PLY or ZIP · up to 100 MB</p>
     </div>
-    <div class="card noscan-card" id="noScanCard"><h3>👟 No 3D scan yet?</h3><p class="small muted">Continue with your <b>shoe size or foot length</b>. You can order now – we add your scan later (free in the shop, or upload it) and check the fit before printing.</p><button class="btn ghost big" id="noScanBtn">Continue without scan →</button></div>
-    <div class="card staff-only scan-staff"><h3>🛠 Staff options</h3>
-      <button class="btn ghost big" id="manualBtn">📏 Manual measurements (no 3D scan)</button>
-      <p class="tiny muted">Fallback when no scan is possible: enter foot length, width and arch type for each foot. The insole is then built from these measurements (no total-contact fit) and is marked “manual measurements” on the order.</p>
-      <button class="btn ghost big staff-test hidden" id="sampleFeetBtn">🧪 Test with sample feet</button>
+    <div class="card noscan-card" id="noScanCard">
+      <h3>No 3D scan yet?</h3>
+      <p class="small muted">Continue with your shoe size or foot length. We can add your scan in the clinic before printing.</p>
+      <button class="btn ghost big" id="noScanBtn">Continue without scan</button>
+    </div>
+    <div class="card staff-only scan-staff">
+      <h3>Staff options</h3>
+      <button class="btn ghost big" id="manualBtn">Manual measurements (no 3D scan)</button>
+      <p class="tiny muted">Fallback when no scan is possible: enter foot length, width and arch type for each foot.</p>
+      <button class="btn ghost big staff-test hidden" id="sampleFeetBtn">Test with sample feet</button>
     </div>
   </section>
 
-  <!-- 3. FOOT PREVIEW -->
+  <!-- 6. FOOT PREVIEW -->
   <section class="screen" id="s-preview" data-step="2">
-    <div class="row-between"><h2 id="previewTitle">Your 3D feet</h2><span class="tag" id="previewSource">–</span></div>
-    <div class="viewer tall" id="footViewer"><div class="viewer-hint">Drag any direction to turn 360° · pinch / scroll to zoom</div></div>
+    <div class="row-between"><h2 id="previewTitle">Your feet</h2><span class="tag" id="previewSource">–</span></div>
+    <div class="viewer tall" id="footViewer"><div class="viewer-hint">Drag to rotate · Pinch to zoom</div></div>
     <div class="view-ctrl">
       <div class="seg small" id="pvSide"><button class="seg-btn" data-v="L">Left</button><button class="seg-btn" data-v="R">Right</button><button class="seg-btn active" data-v="both">Both</button></div>
-      <div class="view-presets" id="pvViews"><button data-view="top">Top</button><button data-view="bottom">Bottom</button><button data-view="inside">Inside</button><button data-view="outside">Outside</button><button data-view="back">Back</button><button data-view="front">Front</button><button data-view="spin" class="on">⟳ Spin</button></div>
-      <div class="view-toggles" id="pvLook"><button data-k="heat" class="on">🔥 Pressure</button><button data-k="wire">🕸 Mesh</button><button data-k="scan">✨ Scan look</button></div>
+      <div class="view-presets" id="pvViews">
+        <button data-view="iso" class="on">3/4</button>
+        <button data-view="top">Top</button>
+        <button data-view="inside">Arch</button>
+        <button data-view="bottom">Sole</button>
+      </div>
+      <div class="layers-wrap">
+        <button type="button" class="layers-btn" id="pvLayersBtn" aria-expanded="false" aria-controls="pvLook">
+          <svg class="fx-ic" aria-hidden="true"><use href="#i-layers"/></svg>Layers
+        </button>
+        <div class="view-toggles layers-pop hidden" id="pvLook">
+          <button data-k="heat" class="on">Pressure</button>
+          <button data-k="wire">Mesh</button>
+          <button data-k="scan">Scan look</button>
+        </div>
+      </div>
     </div>
     <div class="legend" id="pvLegend"><span>Low</span><div class="legend-bar"></div><span>High pressure</span></div>
     <div class="feet-status" id="feetStatus"></div>
@@ -121,28 +180,21 @@
     </div>
   </section>
 
-  <!-- 4. ANALYSIS -->
+  <!-- 7. ANALYSIS (Progressive Disclosure) -->
   <section class="screen" id="s-analysis" data-step="3">
-    <h2>Your feet</h2>
-    <div class="compare" id="compareRow"></div>
+    <h2>Your foot assessment</h2>
     <div class="seg small" id="analysisSideSeg"></div>
-    <div class="card">
-      <div class="metrics">
-        <div class="metric"><b id="mLen">–</b><span>Length</span></div>
-        <div class="metric"><b id="mWid">–</b><span>Width</span></div>
-        <div class="metric"><b id="mAhi">–</b><span class="staff-only">Arch index</span><span class="cust-only">Arch</span></div>
-        <div class="metric"><b id="mSize">–</b><span>Size</span></div>
-      </div>
-      <canvas id="footprintCanvas" width="300" height="420"></canvas>
-      <p class="tiny muted staff-only" id="metricSource"></p>
-    </div>
-    <div class="card result-card">
+    <div class="rx-card result-card">
       <div class="arch-scale" id="archScale">
         <span data-a="high">High</span><span data-a="normal">Normal</span><span data-a="low">Low</span><span data-a="flat">Flat</span>
       </div>
-      <h3 id="archTitle">–</h3>
-      <p id="archExplain"></p>
-      <label class="field staff-only">Staff override
+      <h3 id="archTitle" style="margin-top:14px">–</h3>
+      <p id="archExplain" class="muted" style="margin:6px 0 0"></p>
+      <div class="rx-summary-4" id="analysisSummary4">
+        <div class="rx-stat"><span>Size</span><b id="anSize">–</b></div>
+        <div class="rx-stat"><span>Arch type</span><b id="anArch">–</b></div>
+      </div>
+      <label class="field staff-only" style="margin-top:14px">Staff override
         <select id="archOverride">
           <option value="high">High arch (pes cavus)</option>
           <option value="normal">Normal arch</option>
@@ -152,15 +204,37 @@
       </label>
       <div id="scanSuggest"></div>
     </div>
-    <div class="bottom-actions"><button class="btn primary big" data-go="s-health">Next: a few quick questions</button><p class="tiny muted center">4 questions · about 20 seconds</p></div>
+    <div class="t-acc" id="analysisClinicalAcc" data-open="false">
+      <button type="button" class="t-acc-head" aria-expanded="false">
+        <span>Clinical details</span>
+        <span class="t-acc-chevron"><svg class="fx-ic" viewBox="0 0 16 16"><use href="#i-chevron"/></svg></span>
+      </button>
+      <div class="t-acc-panel"><div class="t-acc-panel-inner"><div class="t-acc-body">
+        <div class="compare" id="compareRow"></div>
+        <div class="metrics" style="margin-top:12px">
+          <div class="metric"><b id="mLen">–</b><span>Length</span></div>
+          <div class="metric"><b id="mWid">–</b><span>Width</span></div>
+          <div class="metric"><b id="mAhi">–</b><span class="staff-only">Arch index</span><span class="cust-only">Arch</span></div>
+          <div class="metric"><b id="mSize">–</b><span>Size</span></div>
+        </div>
+        <canvas id="footprintCanvas" width="300" height="420" style="margin-top:16px"></canvas>
+        <p class="tiny muted staff-only" id="metricSource"></p>
+      </div></div></div>
+    </div>
+    <div class="bottom-actions">
+      <button class="btn primary big" data-go="s-health">Continue to questions</button>
+      <p class="tiny muted center">4 quick questions · about 20 seconds</p>
+    </div>
   </section>
 
-  <!-- 5. QUESTIONS (one per screen) -->
+  <!-- 8. QUESTIONS -->
   <section class="screen" id="s-health" data-step="4">
-    <h2>A few quick questions</h2>
-    <p class="muted q-intro">Four questions · about 20 seconds</p>
+    <div>
+      <h2>A few quick questions</h2>
+      <p class="muted q-intro" style="margin:6px 0 0">Four questions · about 20 seconds</p>
+    </div>
     <div id="qForm" class="q-form"></div>
-    <div class="bottom-actions"><button class="btn primary big" id="seeResultsBtn">See my results</button></div>
+    <div class="bottom-actions"><button class="btn primary big" id="seeResultsBtn">See my pair</button></div>
     <div class="staff-only">
       <div class="card q-staff"><h3>Staff only</h3>
         <label class="switch"><input type="checkbox" id="staffLldChk"> Leg-length difference (one leg shorter)</label>
@@ -180,69 +254,111 @@
     </div>
   </section>
 
-  <!-- 6. PRODUCTS -->
+  <!-- 9. PRODUCTS -->
   <section class="screen" id="s-products" data-step="5">
-    <h2>Choose your style</h2>
-    <p class="muted">Your custom support goes into any of these. Insoles can also be built into the flip-flop or slide.</p>
+    <div>
+      <h2>Choose your style</h2>
+      <p class="muted" style="margin:6px 0 0">Your custom support is built into any of these models.</p>
+    </div>
     <div class="products" id="productList"></div>
     <div class="bottom-actions"><button class="btn primary big" id="toResultBtn" disabled>Customise</button></div>
   </section>
 
-  <!-- 7. RESULT -->
+  <!-- 10. RESULT (Balanced Desktop 2-Column + Progressive Disclosure) -->
   <section class="screen" id="s-result" data-step="6">
-    <div class="row-between"><h2 id="resultTitle">Your design</h2><span class="tag" id="resultSide"></span></div>
-    <div class="seg small" id="resultSideSeg"><button class="seg-btn" data-s="L">Left foot</button><button class="seg-btn active" data-s="R">Right foot</button></div>
-    <div class="viewer" id="productViewer"><div class="viewer-hint">Drag to rotate</div>
-      <button class="zones-toggle on" id="zonesToggle">Zones</button></div>
-    <div id="designSuggest"></div>
-    <div class="feet-summary" id="feetSummary"></div>
-    <div class="color-row" id="colorRow"></div>
-    <div class="color-row hidden" id="strapRow"></div>
-    <div class="card">
-      <label class="field staff-only">Arch type (staff, live)
-        <select id="archOverride2">
-          <option value="high">High arch (pes cavus)</option><option value="normal">Normal arch</option>
-          <option value="low">Low arch</option><option value="flat">Flat foot (pes planus)</option>
-        </select></label>
-      <label class="field">Size
-        <select id="sizeSel"></select></label>
-      <p class="tiny muted" id="dimsNote"></p>
-      <label class="field staff-only">3D model
-        <select id="templateSel"><option value="">Parametric model (flat bottom)</option><option value="L90">Fixifoot template L90 – full length</option><option value="S90">Fixifoot template S90 – 3/4 length</option></select></label>
-      <p class="tiny muted staff-only" id="templateNote">Templates are Jacky's own insole models (repaired, watertight), scaled to size with the rule-engine changes added on top. Insoles only.</p>
-      <label class="switch hidden" id="integrateWrap"><input type="checkbox" id="integrateChk" checked> Build custom orthotic footbed into the sole</label>
+    <div class="row-between"><h2 id="resultTitle">Your custom pair</h2><span class="tag" id="resultSide"></span></div>
+    <div class="result-grid">
+      <div class="result-stage-col">
+        <div class="result-stage-head">
+          <div class="seg small" id="resultSideSeg"><button class="seg-btn active" data-s="L">Left foot</button><button class="seg-btn" data-s="R">Right foot</button></div>
+          <button class="zones-toggle on" id="zonesToggle">Zones</button>
+        </div>
+        <div class="viewer" id="productViewer"><div class="viewer-hint">Drag to rotate</div></div>
+        <div id="designSuggest"></div>
+      </div>
+
+      <div class="result-info-col">
+        <article class="rx-card" aria-labelledby="rxResultTitle">
+          <h3 id="rxResultTitle" class="rx-title" style="font-size:22px;margin:0 0 4px">Your Fixifoot prescription</h3>
+          <p class="tiny muted" style="margin:0">Tailored from your foot profile</p>
+          <div class="rx-summary-4">
+            <div class="rx-stat"><span>Size</span><b id="rxSize">–</b></div>
+            <div class="rx-stat"><span>Arch type</span><b id="rxArch">–</b></div>
+            <div class="rx-stat"><span>Recommended model</span><b id="rxModel">–</b></div>
+            <div class="rx-stat"><span>Price</span><b id="rxPrice">₱–</b></div>
+          </div>
+        </article>
+
+        <div class="card">
+          <h3 class="card-title"><svg class="fx-ic" aria-hidden="true"><use href="#i-palette"/></svg>Colours</h3>
+          <div class="color-row" id="colorRow"></div>
+          <div class="color-row hidden" id="strapRow" style="margin-top:12px"></div>
+        </div>
+
+        <div class="t-acc" id="resultClinicalAcc" data-open="false">
+          <button type="button" class="t-acc-head" aria-expanded="false">
+            <span>Clinical details</span>
+            <span class="t-acc-chevron"><svg class="fx-ic" viewBox="0 0 16 16"><use href="#i-chevron"/></svg></span>
+          </button>
+          <div class="t-acc-panel"><div class="t-acc-panel-inner"><div class="t-acc-body">
+            <div class="feet-summary" id="feetSummary"></div>
+            <div style="margin-top:16px">
+              <label class="field staff-only">Arch type (staff, live)
+                <select id="archOverride2">
+                  <option value="high">High arch (pes cavus)</option><option value="normal">Normal arch</option>
+                  <option value="low">Low arch</option><option value="flat">Flat foot (pes planus)</option>
+                </select></label>
+              <label class="field">Size
+                <select id="sizeSel"></select></label>
+              <p class="tiny muted" id="dimsNote" style="margin-top:6px"></p>
+              <label class="field staff-only">3D model
+                <select id="templateSel"><option value="">Parametric model (flat bottom)</option><option value="L90">Fixifoot template L90 – full length</option><option value="S90">Fixifoot template S90 – 3/4 length</option></select></label>
+              <p class="tiny muted staff-only" id="templateNote">Templates are Jacky's own insole models (repaired, watertight), scaled to size with the rule-engine changes added on top. Insoles only.</p>
+              <label class="switch hidden" id="integrateWrap"><input type="checkbox" id="integrateChk" checked> Build custom orthotic footbed into the sole</label>
+            </div>
+            <h4 style="margin:20px 0 8px;font-size:15px">Support zones <small class="muted" style="font-weight:400">(tap to highlight on 3D)</small></h4>
+            <div id="zoneChips" class="zone-chips"></div>
+            <div id="condCards" style="margin-top:12px"></div>
+            <div class="staff-only"><h4 style="margin:20px 0 8px">Staff: support settings</h4>
+              <table class="params" id="paramsTable"></table>
+              <div id="conflictBox"></div>
+            </div>
+          </div></div></div>
+        </div>
+
+        <p class="disclaimer small">Comfort product – not a medical diagnosis. See a podiatrist for diabetes or ongoing pain.</p>
+      </div>
     </div>
-    <h3 class="section-title">What we change, and why <small>(tap to see it on the 3D model)</small></h3>
-    <div id="zoneChips" class="zone-chips"></div>
-    <div id="condCards"></div>
-    <div class="staff-only"><h3 class="section-title">Staff: support settings</h3>
-    <div class="card"><table class="params" id="paramsTable"></table></div>
-    <div id="conflictBox"></div></div>
-    <p class="disclaimer small">Comfort product – not a medical diagnosis. See a podiatrist for diabetes or pain.</p>
     <div class="bottom-actions"><button class="btn primary big" data-go="s-order">Looks great – continue</button></div>
   </section>
 
-  <!-- 8. ORDER -->
+  <!-- 11. ORDER -->
   <section class="screen" id="s-order" data-step="7">
     <h2>Order summary</h2>
-    <div class="card summary" id="summaryCard"></div>
-    <div class="card warn-card hidden" id="orderScanNote"><b>📷 Scan pending</b><p class="small">This order is based on your shoe size / foot length, so the fit is approximate. We'll contact you to scan your feet (free, takes 5 minutes in the shop or upload a phone scan) <b>before we print</b>.</p></div>
-    <div class="card"><h3>Your details</h3><label class="field">Name<input id="custName" autocomplete="name" placeholder="Full name"></label><label class="field">Mobile<input id="custPhone" inputmode="tel" autocomplete="tel" placeholder="09xx xxx xxxx"></label><label class="field">Email <small class="muted">(optional – for your receipt)</small><input id="custEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com"></label><p class="tiny muted">We keep your scan and design on file so we can re-make your pair without a new scan.</p></div>
+    <div class="rx-card summary" id="summaryCard"></div>
+    <div class="card warn-card hidden" id="orderScanNote"><b>Scan pending</b><p class="small">This order is based on your shoe size. We will contact you to scan your feet in store (free, 5 minutes) before printing.</p></div>
+    <div class="card">
+      <h3>Your details</h3>
+      <label class="field">Name<input id="custName" autocomplete="name" placeholder="Full name"></label>
+      <label class="field">Mobile<input id="custPhone" inputmode="tel" autocomplete="tel" placeholder="09xx xxx xxxx"></label>
+      <label class="field">Email <small class="muted">(optional – for your receipt)</small><input id="custEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com"></label>
+      <p class="tiny muted" style="margin:10px 0 0">We keep your scan and design on file so we can remake your pair without a new scan.</p>
+    </div>
     <div class="card price">
-      <div class="row-between"><span>Price <span class="tag warn hidden" id="priceTag">estimate</span></span><b id="priceTotal">₱–</b></div>
+      <div class="row-between"><span>Total <span class="tag warn hidden" id="priceTag">estimate</span></span><b id="priceTotal">₱–</b></div>
       <div id="priceLines" class="tiny muted"></div>
     </div>
-    <div class="card staff-only" id="payCard"><h3>💳 Scan payment (staff)</h3><p class="tiny muted">Saved on today's scan visit (customer card → Scan visits). Can be changed later.</p>
+    <div class="card staff-only" id="payCard"><h3>Scan payment (staff)</h3><p class="tiny muted">Saved on today's scan visit (customer card → Scan visits). Can be changed later.</p>
       <label class="field">Amount (₱)<input id="payAmount" type="number" min="0" step="1" inputmode="decimal" placeholder="e.g. 1500"></label>
       <label class="switch"><input type="checkbox" id="payPaid"> Paid</label>
       <label class="field">Payment method<select id="payMethod"><option value="">Choose later</option></select></label>
       <input type="hidden" id="payDiscount" value=""><input type="hidden" id="payNotes" value="">
     </div>
     <div class="bottom-actions">
-      <button class="btn primary big" id="orderBtn">Place my order</button>
+      <button class="btn primary big" id="orderBtn">Confirm my order</button>
       <div class="staff-only"><button class="btn ghost big" id="sendBtn">Staff: send to production</button>
       <p class="tiny muted center">Downloads the production spec (JSON) and a print-ready STL per foot (mm, watertight, flat bottom on Z=0).</p></div>
-      <button class="btn ghost" id="restartBtn">New customer</button>
+      <button class="btn ghost" id="restartBtn">Start new order</button>
     </div>
   </section>
 
@@ -411,10 +527,16 @@
   <section class="screen" id="s-wiz"><div id="wizRoot"></div></section>
   <section class="screen" id="s-prod"><div id="prodRoot"></div><div class="bottom-actions"><button class="btn primary" data-go="s-wiz">＋ New fitting</button><button class="btn ghost" data-go="s-staff">Full staff dashboard</button></div></section>
 
-  <div class="thanks hidden" id="thanks"><div class="thanks-card"><div class="confetti" id="confetti"></div><div class="big-emoji">🎉</div><h2>Thank you!</h2><p>Your custom pair is on its way to our print room. We'll message you when it's ready for fitting.</p><p class="tiny muted" id="thanksNo"></p><p class="small hidden" id="thanksScan">📷 <b>Scan pending:</b> we'll message you to scan your feet before printing.</p><div class="rc-btns" id="thanksReceipt"><button class="btn ghost" data-rc="download">🧾 Download receipt (PDF)</button><button class="btn ghost" data-rc="share">↗ Share</button><button class="btn ghost" data-rc="print">🖨 Print</button></div><button class="btn primary big" id="thanksDone">Done</button></div></div>
+  <div class="thanks hidden" id="thanks"><div class="thanks-card"><div class="confetti" id="confetti"></div><span class="t-success-check" data-state="out" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span><h2 class="rx-title" style="margin-top:12px">Order received</h2><p>Your specialist will review your scan and design before printing. We will message you when your pair is ready.</p><p class="tiny muted" id="thanksNo" style="font-variant-numeric:tabular-nums"></p><p class="small hidden" id="thanksScan"><b>Scan pending:</b> we will message you to scan your feet in store before printing.</p><div class="rc-btns" id="thanksReceipt"><button class="btn ghost" data-rc="download">Download receipt (PDF)</button><button class="btn ghost" data-rc="share">Share</button><button class="btn ghost" data-rc="print">Print</button></div><button class="btn primary big" id="thanksDone">Done</button></div></div>
   <div class="auth-note hidden" id="authNote" role="status"></div>
   <div class="load-prog hidden" id="loadProg" aria-live="polite"><div class="load-prog-card"><div class="splash-bar"><i></i></div><p id="loadProgTxt">Loading scan…</p></div></div>
-  <div class="toast" id="toast"></div>
+    <footer class="fx-footer">
+    <span>Fixifoot Philippines · 3D Custom Orthotics</span>
+    <button type="button" class="fx-staff-link" id="staffFooterBtn" aria-label="Staff access">
+      <svg class="fx-ic" style="width:14px;height:14px" aria-hidden="true"><use href="#i-lock"/></svg>Staff
+    </button>
+  </footer>
+<div class="toast" id="toast"></div>
   <div class="sheet hidden" id="sheet"><div class="sheet-inner"><button class="icon-btn sheet-close" id="sheetClose">✕</button><div id="sheetBody"></div></div></div>
 </div>
 <script src="config.js"></script>

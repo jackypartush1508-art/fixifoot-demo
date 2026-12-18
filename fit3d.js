@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: true, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { layers: { foot: true, contact: true, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: false, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
@@ -325,10 +325,18 @@ function platform(grp, box) {
 }
 function studio(vw) {
   if (vw._f3studio) return; vw._f3studio = true;
-  vw.renderer.toneMapping = THREE.ACESFilmicToneMapping; vw.renderer.toneMappingExposure = 0.95;
-  const key = new THREE.DirectionalLight(0xbfe4ff, 1.15); key.position.set(120, 320, 180); vw.scene.add(key);
-  const rim = new THREE.DirectionalLight(0x3fa9ff, 1.2); rim.position.set(-220, 120, -240); vw.scene.add(rim);
-  vw.scene.add(new THREE.HemisphereLight(0x9fc8ff, 0x0a1a33, 0.5));
+  vw.renderer.toneMapping = THREE.ACESFilmicToneMapping; vw.renderer.toneMappingExposure = 0.98;
+  try {
+    const pmrem = new THREE.PMREMGenerator(vw.renderer);
+    const env = new THREE.Scene(); env.background = new THREE.Color(0x162436);
+    const k1 = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshBasicMaterial({ color: 0xe6f4ff, side: THREE.DoubleSide })); k1.position.set(0, 6, 4); k1.lookAt(0, 0, 0); env.add(k1);
+    const k2 = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), new THREE.MeshBasicMaterial({ color: 0x7bc8f6, side: THREE.DoubleSide })); k2.position.set(-6, 3, -4); k2.lookAt(0, 0, 0); env.add(k2);
+    vw.scene.environment = pmrem.fromScene(env, 0.04).texture;
+    pmrem.dispose();
+  } catch {}
+  const key = new THREE.DirectionalLight(0xfff6ee, 1.1); key.position.set(120, 320, 180); vw.scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7ac7ff, 1.0); rim.position.set(-220, 120, -240); vw.scene.add(rim);
+  vw.scene.add(new THREE.HemisphereLight(0xcde4ff, 0x0e2233, 0.65));
 }
 function sectionPlane(box) {
   const s = box.getSize(new THREE.Vector3()); const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.3, s.y * 3 + 30), new THREE.MeshBasicMaterial({ color: 0x38d6ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -345,7 +353,16 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const { foot, ins } = prep, grp = new THREE.Group(), root = new THREE.Group(); // grp = content in geometry coords, centred inside root so the auto-rotate spins in place
   const G = gridSpec(ins); let grid = null;
   if (gap) grid = smoothClasses(fillGaps(bandGridXZ(foot, gap.G.band, G), G, 3), G, 1);
-  const BF = bandField(grid, G); const insMesh = new THREE.Mesh(colourInsole(ins, G, grid, BF), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); m.toneMapped = false; return m; })());
+  const BF = bandField(grid, G);
+  const isMob = typeof window !== 'undefined' && window.innerWidth <= 600;
+  // v18: physical matte/semi-satin TPU insole body + unlit clinical heatmap decal offset +0.15 mm
+  const tpuMat = new THREE.MeshPhysicalMaterial(isMob
+    ? { color: 0x223344, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide }
+    : { color: 0x223344, roughness: 0.55, metalness: 0.04, clearcoat: 0.25, clearcoatRoughness: 0.35, sheen: 0.3, sheenRoughness: 0.6, side: THREE.DoubleSide });
+  const tpuBody = new THREE.Mesh(ins.clone(), tpuMat);
+  tpuBody.name = 'f3dInsoleBody'; tpuBody.visible = S.layers.insole; grp.add(tpuBody);
+  const insMesh = new THREE.Mesh(colourInsole(ins, G, grid, BF), (() => { const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, transparent: true, opacity: 0.94 }); m.toneMapped = false; return m; })());
+  insMesh.position.y = 0.15;
   insMesh.name = 'f3dInsole'; insMesh.visible = S.layers.insole; grp.add(insMesh);
   { const rg = colourInsole(ins, G, grid, BF); const P0 = rg.attributes.position, N0 = rg.attributes.normal; for (let i = 0; i < P0.count; i++) { const nx = N0.getX(i), nz = N0.getZ(i), l = Math.hypot(nx, nz) || 1; if (Math.abs(N0.getY(i)) < 0.8) { P0.setX(i, P0.getX(i) + nx / l * 0.6); P0.setZ(i, P0.getZ(i) + nz / l * 0.6); } }
     const rim = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -491,9 +508,13 @@ function angleView(vw, name, medialX = -1, intro = false) {
   const aim = fr ? fr.c : vw.home.clone();
   const fit = fr ? fr.dist : vw.radius / Math.sin(THREE.MathUtils.degToRad(vw.camera.fov / 2)) * Math.max(1, 1 / Math.max(.5, vw.camera.aspect)) * S.zoom;
   const p1 = aim.clone().addScaledVector(dir, fit);
-  if (intro && !RM) { const p0 = aim.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.6); vw.camera.position.copy(p0); vw.camera.lookAt(aim);
-    vw.tween = { t0: performance.now(), p0, p1, u0: new THREE.Vector3(0, 1, 0), u1: new THREE.Vector3(0, 1, 0), r0: 0 };
-    setTimeout(() => { if (vw.obj && !vw.el.classList.contains('interacted')) vw.autoSpin = S.spin; }, 700); }
+  if (!RM) {
+    const p0 = intro ? aim.clone().addScaledVector(dir.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), fit * 1.55) : vw.camera.position.clone();
+    if (intro) { vw.camera.position.copy(p0); vw.camera.lookAt(aim); }
+    vw.tween = { t0: performance.now(), p0, p1, u0: vw.camera.up.clone(), u1: new THREE.Vector3(0, 1, 0), r0: 0 };
+  } else {
+    vw.camera.position.copy(p1); vw.camera.up.set(0, 1, 0); vw.camera.lookAt(aim);
+  }
 }
 function setOpacity(vw) { const d = vw?.obj?.getObjectByName('f3dDeco'); if (d) d.traverse(o => { if (o.material?.uniforms?.op) o.material.uniforms.op.value = Math.max(0.15, S.opacity); }); const f = vw?.obj?.getObjectByName('f3dFoot'); if (f) { f.material.uniforms.op.value = S.opacity; f.visible = S.opacity > 0.01; } }
 // cross-section canvas: foot points over the insole top profile, gap colour
@@ -515,7 +536,7 @@ export function panelHtml(sides, id = 'f3d') {
     viewerHtml() + '<div class="f3d-legend" data-legend>' + legendHtml() + '</div><div class="f3d-meta" data-meta></div></div>';
 }
 export function viewerHtml() {
-  return '<div class="viewer f3d-view" data-view data-ff-stage><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><i></i><span>Analyzing the fit…</span></div>' +
+  return '<div class="viewer f3d-view" data-view data-ff-stage><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><div class="fx-eng-loader"><div class="t-matrix" data-variant="scan"><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i></div><span data-think>Aligning foot scan…</span><div class="fx-eng-bar"><i data-prog></i></div></div></div>' +
     '<div class="f3d-bar"><button data-f3act="spin" class="' + (S.spin ? 'on' : '') + '" aria-label="Rotate"><i>⟳</i><small>Rotate</small></button><button data-f3act="pan" aria-label="Pan"><i>✥</i><small>Pan</small></button><button data-f3act="in" aria-label="Zoom in"><i>⊕</i><small>Zoom</small></button><button data-f3act="out" aria-label="Zoom out"><i>⊖</i><small>Out</small></button><button data-f3act="explode" class="' + (S.explode ? 'on' : '') + '" aria-label="Explode"><i>⇕</i><small>Explode</small></button><button data-f3act="reset" aria-label="Reset view"><i>⌖</i><small>Reset</small></button>' +
     '<label class="f3d-op" data-ff-range><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
 }
@@ -538,7 +559,20 @@ export function mountFit3D(host, opts) {
     else { const f = a === 'in' ? 0.82 : 1.22; S.zoom = Math.min(2.2, Math.max(0.45, S.zoom * f)); const d = vw.camera.position.clone().sub(vw.controls.target); vw.camera.position.copy(vw.controls.target).addScaledVector(d, f); } });
   qa('[data-f3v]').forEach(b => { b.onclick = () => angleView(vw, b.dataset.f3v, vw.medialX ?? -1, false); });
   const ex = q('[data-explode]'); if (ex) { ex.checked = !!S.explode; ex.onchange = () => { S.explode = ex.checked; const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); }; }
-  const srcEl = q('[data-src]'), busy = q('[data-busy]'); if (srcEl) srcEl.textContent = 'Loading the insole…'; busy?.classList.add('on'); viewEl.classList.remove('f3d-in');
+  const srcEl = q('[data-src]'), busy = q('[data-busy]'); if (srcEl) srcEl.textContent = 'Preparing custom fit…'; busy?.classList.add('on'); viewEl.classList.remove('f3d-in');
+  // v18: staged ~16s engine loading UX (28-thinking-states + eased progress bar + shader pre-warm)
+  const thinkEl = busy?.querySelector('[data-think]'), progEl = busy?.querySelector('[data-prog]');
+  const stages = ['Aligning 3D foot scan…', 'Measuring arch & heel profile…', 'Shaping Fixifoot template…', 'Checking surface contact…', 'Finalising 3D preview…'];
+  let stIdx = 0, stTimer = null;
+  if (thinkEl || progEl) {
+    if (progEl) progEl.style.transform = 'scaleX(0.14)';
+    stTimer = setInterval(() => {
+      stIdx = Math.min(stages.length - 1, stIdx + 1);
+      if (thinkEl) thinkEl.textContent = stages[stIdx];
+      if (progEl) progEl.style.transform = `scaleX(${Math.min(0.9, 0.18 + stIdx * 0.18)})`;
+    }, 3200);
+  }
+  try { vw.renderer.compile(vw.scene, vw.camera); } catch {}
   const my = ++S.token;
   engineFor(A, side, opts.customer, opts.order, opts).then(async src => {
     if (my !== S.token || !viewEl.isConnected) return;
@@ -547,6 +581,7 @@ export function mountFit3D(host, opts) {
     await decoP; let gap = null; try { gap = await gapOf(src, prep); } catch (e) { console.warn('gap', e); }
     if (my !== S.token || !viewEl.isConnected) return;
     try { draw(A, vw, side, src, prep, gap, opts); } catch (e) { console.warn('fit3d draw', e); if (srcEl) srcEl.textContent = 'Could not draw the 3D view'; return; }
+    if (stTimer) clearInterval(stTimer); if (progEl) progEl.style.transform = 'scaleX(1)';
     busy?.classList.remove('on'); requestAnimationFrame(() => viewEl.classList.add('f3d-in'));
     if (srcEl) { srcEl.textContent = sourceLabel(src.kind); srcEl.dataset.kind = src.kind; }
     const lg = q('[data-legend]'); if (lg && !lg.dataset.keep) lg.innerHTML = legendHtml();
