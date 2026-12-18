@@ -149,15 +149,39 @@ export function buildEngineRequest(A, c, o, side, { includeScan = true } = {}) {
     customer: { id: c.id, name: c.name || null }, product: { id: p.id, kind: p.kind, name: p.name, shore: sp.params?.shore || null, sku: w.sku || null },
     sandal: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) === 'sandal' ? (w.sandal || {}) : null,
     scan, appMeasurements: md ? { lengthMm: md.L, ballWidthMm: md.W, heelWidthMm: md.heelW, archHeightMm: md.archH, csi: md.csi, archType: foot.archType || null, rearfootDeg: foot.rearfootDeg ?? null, ballLinePct: Math.round(md.ballU * 100), archApexPct: Math.round(md.archU * 100) } : null,
-    rx: w.rx?.[side] ? (() => { const rx = { ...w.rx[side], product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) }; if (!rx.outline || rx.outline === 'template') { delete rx.outline; delete rx.outlineType; }
-      // v15.9: the auto prescription from the simple wizard is not a clinician choice; its heel cup would override the shoe-type preset (sport 16 / casual 13 / dress 10 / work 18).
-      const auto = w.rxAuto === true || (!o.wf && !w.rxSuggested) || (w.via === 'wizard' && w.rxSuggested?.[side]?.rx && ['heelCupMm', 'heelCup', 'heel_cup'].every(k => JSON.stringify(w.rxSuggested[side].rx[k] ?? null) === JSON.stringify(w.rx[side][k] ?? null)) && !w.rxEditedHeel);
-      if (auto) { delete rx.heelCupMm; delete rx.heelCup; delete rx.heel_cup; }
-      return rx; })() : null, // v15.9: official template is the engine default; never send rx.outline unless an old outline was explicitly chosen
+    rx: (() => {
+      const baseRx = w.rx?.[side] ? { ...w.rx[side] } : {};
+      const rx = { ...baseRx, product_type: (w.category || (p.kind === 'insole' ? 'insole' : 'sandal')) };
+      if (!rx.outline || rx.outline === 'template') { delete rx.outline; delete rx.outlineType; }
+      // v15.9: auto prescription heel cup shouldn't override shoe-type preset
+      if (w.rx?.[side]) {
+        const auto = w.rxAuto === true || (!o.wf && !w.rxSuggested) || (w.via === 'wizard' && w.rxSuggested?.[side]?.rx && ['heelCupMm', 'heelCup', 'heel_cup'].every(k => JSON.stringify(w.rxSuggested[side].rx[k] ?? null) === JSON.stringify(w.rx[side][k] ?? null)) && !w.rxEditedHeel);
+        if (auto) { delete rx.heelCupMm; delete rx.heelCup; delete rx.heel_cup; }
+      }
+      // v19 Stage 3 locked API contract: rx.model, rx.met_pad, rx.heel_spur_offload, rx.wound_offload
+      const rel = w.intake?.relief || s.design?.relief || s.relief || {};
+      const MODELS = ['sport', 'everyday', 'work', 'diabetic', 'dress', 'kids'];
+      rx.model = MODELS.includes(p.id) ? p.id : 'everyday';
+      rx.met_pad = p.model?.noMetDome ? false : (rel.metPad || (sp.params?.metPad ? true : false));
+      rx.heel_spur_offload = rel.heelSpur || (sp.params?.heelCutout ? true : false);
+      rx.wound_offload = rel.woundOffload || (sp.params?.offloadPockets ? true : false);
+      rx.length_mode = p.model?.length === '3/4' ? 'three_quarter' : 'full';
+      return rx;
+    })(), // v15.9: official template is the engine default; never send rx.outline unless an old outline was explicitly chosen
     edit: w.edit?.[side] || null, params: sp.params,
     text: plan ? { enabled: true, mode: 'deboss', placement: 'underside-heel', direction: 'heel-to-toe', depthMm: plan.depthMm, font: 'bold', minStrokeMm: plan.minStrokeMm, minCapMm: LABEL_RULES.minCapMm, autoFit: true,
       lines: plan.lines.map(l => ({ role: l.role, text: l.text, capMm: l.cap })), customerName: labelOf(o).showName ? cleanName(labelOf(o).name || c.name) : null, sideMarker: side, orderNo: o.id, area: { uFrom: LABEL_RULES.uFrom, uTo: LABEL_RULES.uTo, ...plan.area } } : null,
     ...intakeFields(w, c), // v15.8 shoe_type, weight_kg, support_level override, staff sliders (only touched ones)
+    // v19: clinical offloading pads & 3/4 length mode (official Fixifoot template outline preserved 1:1)
+    ...(() => {
+      const rel = w.intake?.relief || s.design?.relief || s.relief || {};
+      const out = {};
+      if (rel.metPad || sp.params?.metPad) out.met_pad = typeof rel.metPad === 'string' ? rel.metPad : (sp.params?.metPad ? 'med' : false);
+      if (rel.heelSpur || sp.params?.heelCutout) out.heel_spur_offload = typeof rel.heelSpur === 'string' ? rel.heelSpur : (sp.params?.heelCutout ? 'med' : false);
+      if (rel.woundOffload || sp.params?.offloadPockets) out.wound_offload = typeof rel.woundOffload === 'string' ? rel.woundOffload : (sp.params?.offloadPockets ? 'med' : false);
+      out.length_mode = p.model?.length === '3/4' ? 'three_quarter' : 'full';
+      return out;
+    })(),
     want: { insole: 'stl', heatmap: 'per-vertex', contact: true, measurements: true, suggestedRx: true } };
 }
 // shape check of an engine result (see ENGINE_INTEGRATION.md); returns a list of problems (empty = ok)

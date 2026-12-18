@@ -57,7 +57,7 @@ function draw() {
     '<section class="rp-c rp-meas"><h3>' + T('Key measurements') + ' <small>(' + mmU() + ')</small></h3>' + meas.map(([t, val]) => '<div class="rp-kv"><span>' + T(t) + '</span><b>' + f1(val) + ' <small>' + mmU() + '</small></b></div>').join('') + '</section>' +
     '<section class="rp-tiles">' + [['Fit', f1(m.fitMatch) + '%', 'Fit within 1 mm'], ['Support', f1(m.support) + '%', 'supported area'], ['Gap range', gapR + ' <small>' + mmU() + '</small>', 'between foot and insole']].map(([t, b, s]) => '<div class="rp-c rp-tile"><h3>' + T(t) + '</h3><b>' + b + '</b><small>' + T(s) + '</small></div>').join('') + '</section>' +
     '<section class="rp-c rp-recs"><h3>' + T('Recommendations') + '</h3>' + recs.map(([ok, t]) => '<p class="' + (ok === false ? 'warn' : ok == null ? 'na' : 'ok') + '"><i>' + (ok === false ? '!' : ok == null ? '–' : '✓') + '</i>' + esc(t) + '</p>').join('') + (sim ? '<p class="rp-simnote">' + T('Simulated') + ' · ' + sim.weightKg + ' ' + kgU() + '</p>' : '') + '</section>' +
-    '<footer class="rp-foot">ⓘ ' + T('This report is based on a 3D scan and the measured fit of your insole. It is not a medical diagnosis. If you have pain or diabetes, see your doctor or podiatrist.') + '</footer></div>';
+    '<footer class="rp-foot">ⓘ ' + T('This report is based on a 3D scan and the measured fit of your insole. Skeleton shown in the 3D viewer is a visual overlay for illustration. Comfort product – not a medical diagnosis. See a podiatrist for diabetes or ongoing pain.') + '</footer></div>';
   sides.forEach(s => { const cv = el.querySelector('[data-rpmap="' + s + '"]'); if (cv) ctx.drawPlantar(cv, s); });
   el.querySelectorAll('.rp-vgrid img').forEach(im => brighten(im));
   bind(el);

@@ -4,10 +4,10 @@
 // gap = distance from every foot-scan vertex to the nearest point of the insole surface (spatial-hash of insole triangles),
 // negative when the foot point is below the insole top (pressing in). Engine classes (2 planned support, 5 pressing) refine the colour.
 export const BANDS = [
-  { key: 'perfect', label: 'Perfect contact', range: '0–0.5 mm', color: '#3fbf86', pdf: [46, 165, 112] },
-  { key: 'close', label: 'Close fit', range: '0.5–1.0 mm', color: '#4f9ad9', pdf: [62, 135, 205] },
-  { key: 'small', label: 'Small gap', range: '1.0–1.5 mm', color: '#dcb54a', pdf: [214, 172, 52] },
-  { key: 'check', label: 'Needs a check', range: 'over 1.5 mm', color: '#d65f69', pdf: [205, 80, 92] }];
+  { key: 'perfect', label: 'Target Fit / Support', range: '(0.0 – 0.5 mm)', color: '#22C55E', pdf: [34, 197, 94] },
+  { key: 'close', label: 'Gap / Clearance', range: '(0.5 – 1.0 mm)', color: '#0EA5E9', pdf: [14, 165, 233] },
+  { key: 'small', label: 'Deviation / Review', range: '(1.0 – 1.5 mm)', color: '#FACC15', pdf: [250, 204, 21] },
+  { key: 'check', label: 'Surface Intersection', range: '(> 1.5 mm)', color: '#EF4444', pdf: [239, 68, 68] }];
 export const bandOfGap = d => { const a = Math.abs(d); return a <= 0.5 ? 0 : a <= 1.0 ? 1 : a <= 1.5 ? 2 : 3; };
 // band per foot vertex: class 2 (planned support) -> perfect contact, class 5 (pressing beyond plan) -> needs a check
 export function bandOf(d, cls) { if (cls === 5) return 3; if (cls === 2) return 0; if (!isFinite(d)) return -1; return d < 0 ? 0 : bandOfGap(d); } // below the insole top but not "pressing beyond plan" = the planned soft-tissue squeeze -> contact

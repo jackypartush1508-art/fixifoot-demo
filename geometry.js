@@ -214,11 +214,53 @@ function topHeight(u, sn, p, kind, hw, integrate) {
   z += Math.tan(p.lateralWedge * rad) * hw * (1 - sn) * 0.5 * (1 - smooth(.75, .95, u));
   if (p.lateralFlange) z += k * 7 * smooth(.68, 1, -sn) * smooth(.02, .1, u) * (1 - smooth(.52, .68, u));
   // met pad: dome just PROXIMAL to metatarsal heads 2-4 (heads at ~70-73% of length) -> apex ~66%
-  if (p.metPad) { const cs = p.metPad === 'neuroma' ? -.22 : 0.05; z += k * 4.5 * Math.exp(-(((u - .655) / .04) ** 2 + ((sn - cs) / .28) ** 2)); }
+  if (p.metPad && !M?.noMetDome) { const cs = p.metPad === 'neuroma' ? -.22 : 0.05; const h = M?.profile?.surfaceDetail === 'metDome' ? 2.2 : 4.5; z += k * h * Math.exp(-(((u - .655) / .04) ** 2 + ((sn - cs) / .28) ** 2)); }
   // Morton's extension: firm 1.5 mm extension under the 1st MTP joint + hallux (hallux limitus)
   if (p.mortonExtension) z += 1.5 * smooth(.66, .7, u) * smooth(.25, .45, sn);
   if (p.toeCrest) z += k * 4 * gauss(u, .825, .022) * (1 - smooth(.45, .8, Math.abs(sn + .08)));
   if (M?.archBoost) z += k * M.archBoost * gauss(u, .41, .1) * smooth(-0.2, 0.8, sn);
+  // v19: Jacky's locked single-piece monolithic TPU orthopedic profiles (zero glued pads, zero Voronoi holes)
+  const prof = M?.profile;
+  if (prof) {
+    // Lateral stability rail / heel-cup wrap boost (Sport +2.5 mm, Kids +1.5 mm, Work +1 mm)
+    if (prof.lateralWrapBoost) z += k * prof.lateralWrapBoost * smooth(.45, 1, -sn) * smooth(.55, 1.02, r) * (1 - smooth(.2, .42, u));
+    // Sport ("Kinetic Rail"): lateral stability rail along midfoot + diagonal MTP flex line + subtle 1st-ray cutout under big toe
+    if (prof.surfaceDetail === 'mtpFlexAndFirstRay') {
+      // Lateral stability rail
+      z += k * 1.8 * smooth(.65, .95, -sn) * smooth(.18, .30, u) * (1 - smooth(.54, .66, u));
+      // Diagonal flex line at the MTP joint line (medial ~0.73 -> lateral ~0.64)
+      const uMtp = 0.685 + 0.045 * sn;
+      const flexMask = (1 - smooth(.78, .92, Math.abs(sn)));
+      z -= 0.35 * flexMask * Math.exp(-(((u - uMtp) / 0.018) ** 2));
+      // Subtle 1st Ray Cutout relief under big toe (medial forefoot)
+      z -= 0.9 * ellIn(u, sn, 0.74, 0.62, 0.065, 0.34);
+    }
+    // Diabetic ("Cradle"): 100% smooth accommodative total-contact — single broad, ultra-gentle shallow depression (ZERO sharp ridges or dual pockets)
+    if (prof.surfaceDetail === 'broadSmoothCradle') {
+      z -= 0.75 * Math.exp(-(((u - 0.72) / 0.095) ** 2 + (sn / 0.68) ** 2));
+    }
+    // Dress ("3/4 Sulcus"): subtle 2.2 mm metatarsal dome behind front feather edge
+    if (prof.surfaceDetail === 'metDome' && !p.metPad) {
+      z += k * 2.2 * Math.exp(-(((u - 0.625) / 0.048) ** 2 + ((sn - 0.02) / 0.30) ** 2));
+    }
+  }
+  // v19: Clinical Relief & Offloading pads (interactive Low / Medium / High intensity)
+  const rel = p._relief;
+  if (rel) {
+    const sc = lv => lv === 'high' ? 1.35 : lv === 'low' ? 0.65 : 1.0;
+    if (rel.metPad && !M?.noMetDome) {
+      const amt = 4.5 * sc(rel.metPad);
+      z += k * amt * Math.exp(-(((u - .655) / .045) ** 2 + ((sn - 0.04) / .29) ** 2));
+    }
+    if (rel.heelSpur) {
+      const amt = 1.9 * sc(rel.heelSpur);
+      z -= amt * ellIn(u, sn, .125, 0, .068, .42);
+    }
+    if (rel.woundOffload) {
+      const amt = 1.1 * sc(rel.woundOffload);
+      z -= amt * Math.exp(-(((u - 0.73) / 0.10) ** 2 + (sn / 0.70) ** 2));
+    }
+  }
   if (p.archBoost) z += k * p.archBoost * gauss(u, .41, .1) * smooth(-0.2, 0.6, sn); // v12 orthotist arch support
   let dep = 0;
   for (const r of M?.recesses || []) { const e = r.at === 'met' ? [.725, 0, .045, .72] : r.at === 'hallux' ? [.85, .5, .045, .32] : [.12, 0, .07, .45]; z -= r.depth * (1 - smooth(.55, 1, Math.hypot((u - e[0]) / e[2], (sn - e[1]) / e[3]))); }
@@ -228,13 +270,21 @@ function topHeight(u, sn, p, kind, hw, integrate) {
   if (p.firstMTPRelief) dep = Math.max(dep, 1.0 * ellIn(u, sn, .73, .75, .06, .3));
   z -= dep;
   z -= smooth(.84, 1, Math.abs(sn)) * (M ? M.rim * 1.3 : p.noHardEdges ? 1.6 : 0.7) * (kind === 'insole' ? 1 : 0.6);
-  if (M?.length === '3/4') { const uf = p._uMax || .78; z -= 0.6 * smooth(uf - .04, uf, u); }
+  if (M?.length === '3/4') { const uf = p._uMax || .74; const sk = smooth(uf - .09, uf, u); z = z * (1 - sk) + (M.frontSkive || 0.6) * sk; }
   else if (kind === 'insole') z -= 1.2 * smooth(.9, 1, u) + 0.8 * smooth(.1, 0, u);
   if (M) z = Math.max(z, M.minTotal || 1.2); // v8.1: 2-layer models keep >= 2.4 mm total (each layer >= 1.2 mm), raised locally at the toe tip / edge
   return z;
 }
-function bottomHeight(u, p, kind) {
-  if (kind === 'insole') return 0;
+function bottomHeight(u, p, kind, sn = 0) {
+  if (kind === 'insole') {
+    const prof = p._model?.profile;
+    let b = 0;
+    // Work ("Foundation"): solid flat full arch-fill base (b = 0 everywhere, no hollow arch)
+    if (prof?.toeSpring) {
+      b += 1.2 * smooth(.78, 1, u) ** 2;
+    }
+    return b;
+  }
   const spring = (kind === 'slide' ? 5 : 4) + (p.rocker ? 9 : 0);
   return spring * smooth(.62, 1, u) ** 2 + 3 * smooth(.08, 0, u);
 }
@@ -258,9 +308,10 @@ function buildSoleParam(opts) {
     const t = i / (NU - 1), u = 0.003 + (uMax - 0.003) * (0.5 - 0.5 * Math.cos(Math.PI * t));
     let { m, l } = outline(u, W, { insole: true, extraFore: p.forefootExtraWidth || 0, lateralFlare: p.lateralFlare });
     if (uMax < .99) { const rf = .07, d = u - (uMax - rf); if (d > 0) { const f = Math.sqrt(Math.max(0.0004, 1 - (d / rf) ** 2)), c = (m + l) / 2; m = c + (m - c) * f; l = c + (l - c) * f; } } // rounded 3/4 front
-    const hw = (m - l) / 2, bz = flatBottom ? 0 : bottomHeight(u, p, kind), row = [];
+    const hw = (m - l) / 2, row = [];
     for (let j = 0; j < NV; j++) {
       const sn = -1 + 2 * j / (NV - 1), s = l + (sn + 1) * hw;
+      const bz = flatBottom ? 0 : bottomHeight(u, p, kind, sn);
       const tz = Math.max(bz + 1.2, bz + topHeight(u, sn, p, kind, hw, integrate));
       row.push({ u, ui: (u - 0.003) / (uMax - 0.003), sn, x: mir * s, y: (0.5 - u) * L, tz, bz });
     }

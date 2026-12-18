@@ -8,7 +8,7 @@ import { BANDS, computeGap, fitMetrics, bandGrid, section, coverOf } from './gap
 
 const SIDES = ['R', 'L'];
 const sideName = s => (s === 'R' ? 'Right' : 'Left');
-const S = { layers: { foot: true, contact: false, insole: true }, side: null, opacity: 0.6, zoom: 1, spin: false, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
+const S = { layers: { foot: true, contact: true, insole: true }, skeleton: true, side: null, opacity: 0.66, zoom: 1, spin: false, explode: false, src: new Map(), viewers: new Map(), pending: new Map(), token: 0 };
 
 function parseStlB64(A, b64) {
   if (!b64 || typeof b64 !== 'string') return null;
@@ -166,7 +166,7 @@ function fillGaps(g, G, passes) {
     cur = nx; if (!changed) break; }
   return cur;
 }
-const MISSING = '#7d8794'; // grey: insole area with no foot scan data above it
+const MISSING = '#64748B'; // grey: insole area with no foot scan data above it
 // v16.3 item 8: richer, more saturated heatmap colours on the insole (same classes/gaps, colour only)
 function heatCol(c, hex) { c.set(hex); const h = {}; c.getHSL(h); c.setHSL(h.h, Math.min(1, h.s * 1.45), Math.min(h.l, 0.5)); return c; } // grey: insole area with no foot scan data above it
 // v16.4 item 2: smooth, richer contact ramp built ONLY from the real band grid (classes/gaps):
@@ -279,6 +279,66 @@ function decorativeFoot(foot, medialX = -1) {
   const bones = new THREE.Mesh(bo, boneMaterial(0.9)); bones.renderOrder = 1; bones.name = 'f3dBones'; grp.add(bones);
   return grp;
 }
+// v19: lightweight procedural anatomical foot skeleton fallback (tibia/fibula distal, talus, calcaneus, tarsals, 5 metatarsals, phalanges)
+// Auto-scaled to scanned foot length/width/height & mirrored cleanly on X for Left vs Right foot.
+function buildProceduralSkeleton(foot, medialX = -1) {
+  const P = foot.attributes.position;
+  const b = new THREE.Box3().setFromBufferAttribute(P);
+  const L = Math.max(120, b.max.z - b.min.z), W = Math.max(50, b.max.x - b.min.x);
+  const cx = (b.min.x + b.max.x) / 2, y0 = b.min.y, zHeel = b.max.z;
+  const med = medialX < 0 ? -1 : 1; // medial side X direction in display frame
+  const grp = new THREE.Group(); grp.name = 'f3dBones';
+  const mat = boneMaterial(0.52);
+  const addBone = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(cx + med * x * W, y0 + y * L, zHeel - z * L);
+    m.rotation.set(rx, ry, rz); m.renderOrder = 1; grp.add(m);
+  };
+  // Calcaneus (heel bone)
+  const calc = new THREE.SphereGeometry(1, 14, 10); calc.scale(W * 0.19, L * 0.085, L * 0.13);
+  addBone(calc, -0.02, 0.11, 0.13);
+  // Talus + ankle mortise
+  const talus = new THREE.SphereGeometry(1, 12, 10); talus.scale(W * 0.17, L * 0.075, L * 0.09);
+  addBone(talus, 0.02, 0.21, 0.22);
+  // Distal tibia & fibula shafts rising into ankle
+  const tib = new THREE.CylinderGeometry(W * 0.13, W * 0.16, L * 0.24, 12);
+  addBone(tib, 0.05, 0.36, 0.20, 0.08, 0, -med * 0.04);
+  const fib = new THREE.CylinderGeometry(W * 0.055, W * 0.07, L * 0.22, 10);
+  addBone(fib, -0.17, 0.34, 0.17, 0.06, 0, med * 0.05);
+  // Navicular, cuboid & cuneiforms (midfoot arch)
+  const nav = new THREE.SphereGeometry(1, 10, 8); nav.scale(W * 0.24, L * 0.065, L * 0.085);
+  addBone(nav, 0.06, 0.18, 0.36, 0.22, 0, 0);
+  // 5 Metatarsals (medial hallux ray -> lateral 5th ray) + phalanges
+  const rays = [
+    { x0: 0.24, x1: 0.28, z0: 0.43, z1: 0.72, y0: 0.15, y1: 0.065, r: 0.058, toe: 0.18 },
+    { x0: 0.11, x1: 0.11, z0: 0.44, z1: 0.75, y0: 0.145, y1: 0.06, r: 0.042, toe: 0.16 },
+    { x0: -0.02, x1: -0.05, z0: 0.43, z1: 0.73, y0: 0.135, y1: 0.055, r: 0.040, toe: 0.145 },
+    { x0: -0.14, x1: -0.19, z0: 0.41, z1: 0.70, y0: 0.12, y1: 0.052, r: 0.038, toe: 0.13 },
+    { x0: -0.26, x1: -0.32, z0: 0.38, z1: 0.66, y0: 0.105, y1: 0.05, r: 0.038, toe: 0.11 },
+  ];
+  for (const r of rays) {
+    const p0 = new THREE.Vector3(cx + med * r.x0 * W, y0 + r.y0 * L, zHeel - r.z0 * L);
+    const p1 = new THREE.Vector3(cx + med * r.x1 * W, y0 + r.y1 * L, zHeel - r.z1 * L);
+    const d = p1.clone().sub(p0), len = d.length();
+    const shaft = new THREE.CylinderGeometry(W * r.r * 0.82, W * r.r, len, 8);
+    const m = new THREE.Mesh(shaft, mat);
+    m.position.copy(p0).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    m.renderOrder = 1; grp.add(m);
+    // Met head joint sphere
+    const hd = new THREE.SphereGeometry(W * r.r * 1.15, 8, 8);
+    const hm = new THREE.Mesh(hd, mat); hm.position.copy(p1); hm.renderOrder = 1; grp.add(hm);
+    // Phalanx segment
+    const p2 = new THREE.Vector3(cx + med * r.x1 * W, y0 + (r.y1 - 0.012) * L, zHeel - (r.z1 + r.toe) * L);
+    const td = p2.clone().sub(p1), tlen = td.length();
+    const ph = new THREE.CylinderGeometry(W * r.r * 0.62, W * r.r * 0.85, tlen, 8);
+    const pm = new THREE.Mesh(ph, mat);
+    pm.position.copy(p1).addScaledVector(td, 0.5);
+    pm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), td.clone().normalize());
+    pm.renderOrder = 1; grp.add(pm);
+  }
+  return grp;
+}
 function boneMaterial(op) {
   return new THREE.ShaderMaterial({ uniforms: { op: { value: op }, c1: { value: new THREE.Color('#a6dcff') }, c2: { value: new THREE.Color('#ffffff') } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
@@ -344,10 +404,28 @@ function sectionPlane(box) {
   m.name = 'f3dSection'; m.visible = false; return m;
 }
 // v16.1 exploded view (ref3): the foot (scan + decorative shell) lifted well above a glowing contact-interface layer, insole below
-function applyExplode(g) {
+function applyExplode(g, instant = false) {
   if (!g) return; const on = !!S.explode;
-  g.position.y = on ? 78 : 0;
-  const c = g.getObjectByName('f3dContact'); if (c) { c.visible = S.layers.contact; c.position.y = on ? -40 : -1.2; c.material.opacity = on ? 0.85 : 0.88; }
+  const targetFootY = on ? 68 : 0;
+  const targetContactY = on ? -34 : -1.0;
+  const c = g.getObjectByName('f3dContact');
+  if (c) { c.visible = S.layers.contact; c.material.opacity = on ? 0.88 : 0.84; }
+  if (instant || RM) {
+    g.position.y = targetFootY;
+    if (c) c.position.y = targetContactY;
+    return;
+  }
+  const y0 = g.position.y, cy0 = c ? c.position.y : targetContactY, t0 = performance.now(), dur = 600;
+  const id = (g.userData._expId = (g.userData._expId || 0) + 1);
+  const step = now => {
+    if (g.userData._expId !== id) return;
+    const k = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - k, 3);
+    g.position.y = y0 + (targetFootY - y0) * e;
+    if (c) c.position.y = cy0 + (targetContactY - cy0) * e;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 // v18.1 procedural 3D-print texture: fine horizontal FDM layer-line micro-texture only (solid shell, no lattice)
 let F3_PRINT = null;
@@ -402,7 +480,23 @@ function draw(A, vw, side, src, prep, gap, opts) {
   const footGrp = new THREE.Group(); footGrp.name = 'f3dFootGrp';
   const footMesh = new THREE.Mesh(foot, xrayMaterial(S.opacity)); footMesh.name = 'f3dFoot'; footMesh.renderOrder = 2; footMesh.visible = S.opacity > 0.01 && S.layers.foot; footGrp.add(footMesh);
   if (gap) { const cl = contactLayer(foot, gap.G.band); cl.visible = S.layers.contact; if (!S.explode) { cl.material.opacity = 0.88; cl.scale.set(1.012, 1, 1.012); cl.position.y = -1.2; } footGrp.add(cl); } // the glowing contact layer shows on the lifted foot in the exploded view
-  let deco = null; try { deco = decorativeFoot(foot, prep.md.medialX); if (deco) { deco.visible = S.layers.foot; footGrp.add(deco); } } catch (e) { console.warn('deco foot', e); }
+  let deco = null;
+  try {
+    deco = decorativeFoot(foot, prep.md.medialX);
+    if (deco) {
+      deco.visible = S.layers.foot;
+      const bMesh = deco.getObjectByName('f3dBones');
+      if (bMesh) bMesh.visible = S.skeleton && S.layers.foot;
+      footGrp.add(deco);
+    } else {
+      const skel = buildProceduralSkeleton(foot, prep.md.medialX);
+      skel.visible = S.skeleton && S.layers.foot;
+      footGrp.add(skel);
+    }
+  } catch (e) {
+    console.warn('deco foot', e);
+    try { const skel = buildProceduralSkeleton(foot, prep.md.medialX); skel.visible = S.skeleton && S.layers.foot; footGrp.add(skel); } catch {}
+  }
   grp.add(footGrp);
   const fb = new THREE.Box3(); for (const m of [insMesh, footMesh]) { m.geometry.computeBoundingBox(); fb.union(m.geometry.boundingBox); }
   const fbAll = fb.clone(); if (deco) { footGrp.updateMatrixWorld(true); fbAll.union(new THREE.Box3().setFromObject(deco)); }
@@ -558,7 +652,7 @@ function drawSection(cv, sec) {
   for (const [x, y, b] of sec.pts) { if (y > y1) continue; ctx.fillStyle = b >= 0 ? bandHex(b) : 'rgba(127,231,255,.55)'; ctx.globalAlpha = b >= 0 ? 0.95 : 0.5; ctx.fillRect(X(x) - 1.2, Y(y) - 1.2, 2.4, 2.4); }
   ctx.globalAlpha = 1;
 }
-export function legendHtml(missing = true) { return BANDS.map(b => '<span class="lg-row"><i style="background:' + b.color + '"></i><b>' + b.label + '</b><small>' + b.range + '</small></span>').join('') + (missing ? '<span class="lg-row lg-miss"><i style="background:' + MISSING + '"></i><b>Missing scan data</b><small></small></span>' : ''); }
+export function legendHtml(missing = true) { return BANDS.map(b => '<span class="lg-row"><i style="background:' + b.color + '"></i><b>' + b.label + '</b><small>' + b.range + '</small></span>').join('') + (missing ? '<span class="lg-row lg-miss"><i style="background:' + MISSING + '"></i><b>Missing Scan Data</b><small>(No Data)</small></span>' : ''); }
 // generic panel (used by Orders → Validation); the wizard builds its own studio layout with the same data- hooks
 export function panelHtml(sides, id = 'f3d') {
   return '<div class="card f3d fx-dark" id="' + id + '"><div class="f3d-head"><b>3D fit view</b><span class="f3d-src" data-src>Loading…</span></div>' +
@@ -566,9 +660,28 @@ export function panelHtml(sides, id = 'f3d') {
     viewerHtml() + '<div class="f3d-legend" data-legend>' + legendHtml() + '</div><div class="f3d-meta" data-meta></div></div>';
 }
 export function viewerHtml() {
-  return '<div class="viewer f3d-view" data-view data-ff-stage><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><div class="fx-eng-loader"><div class="t-matrix" data-variant="scan"><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i></div><span data-think>Aligning foot scan…</span><div class="fx-eng-bar"><i data-prog></i></div></div></div>' +
-    '<div class="f3d-bar"><button data-f3act="spin" class="' + (S.spin ? 'on' : '') + '" aria-label="Rotate"><i>⟳</i><small>Rotate</small></button><button data-f3act="pan" aria-label="Pan"><i>✥</i><small>Pan</small></button><button data-f3act="in" aria-label="Zoom in"><i>⊕</i><small>Zoom</small></button><button data-f3act="out" aria-label="Zoom out"><i>⊖</i><small>Out</small></button><button data-f3act="explode" class="' + (S.explode ? 'on' : '') + '" aria-label="Explode"><i>⇕</i><small>Explode</small></button><button data-f3act="reset" aria-label="Reset view"><i>⌖</i><small>Reset</small></button>' +
-    '<label class="f3d-op" data-ff-range><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
+  return '<div class="viewer f3d-view" data-view data-ff-stage>' +
+    '<div class="f3d-badge">360°</div>' +
+    '<div class="xr-skel-cap" data-skel-cap ' + (S.skeleton ? '' : 'hidden') + '>Anatomical skeleton · Visual overlay</div>' +
+    '<div class="xr-exp-tags" data-exp-tags ' + (S.explode ? '' : 'hidden') + '><span class="xr-exp-tag">Foot Scan<small>Transparent</small></span><span class="xr-exp-tag">Contact Interface<small>Fit Map</small></span><span class="xr-exp-tag">Custom Insole<small>Orthotic TPU</small></span></div>' +
+    '<div class="f3d-busy" data-busy><div class="fx-eng-loader"><div class="t-matrix" data-variant="scan"><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i><i style="--d:0ms"></i><i style="--d:120ms"></i><i style="--d:240ms"></i><i style="--d:360ms"></i></div><span data-think>Aligning foot scan…</span><div class="fx-eng-bar"><i data-prog></i></div></div></div>' +
+    '<div class="f3d-bar">' +
+      '<button type="button" data-f3act="spin" class="' + (S.spin ? 'on' : '') + '" aria-label="Rotate" aria-pressed="' + (S.spin ? 'true' : 'false') + '"><i>⟳</i><small>Rotate</small></button>' +
+      '<button type="button" data-f3act="pan" aria-label="Pan" aria-pressed="false"><i>✥</i><small>Pan</small></button>' +
+      '<button type="button" data-f3act="in" aria-label="Zoom in"><i>⊕</i><small>Zoom</small></button>' +
+      '<button type="button" data-f3act="out" aria-label="Zoom out"><i>⊖</i><small>Out</small></button>' +
+      '<button type="button" data-f3act="layers" aria-label="Layers" aria-expanded="false"><i>◫</i><small>Layers</small></button>' +
+      '<button type="button" data-f3act="explode" class="' + (S.explode ? 'on' : '') + '" aria-label="Explode Layers" aria-pressed="' + (S.explode ? 'true' : 'false') + '"><i>⇕</i><small>Explode</small></button>' +
+      '<button type="button" data-f3act="skeleton" class="' + (S.skeleton ? 'on' : '') + '" aria-label="Skeleton visual overlay" aria-pressed="' + (S.skeleton ? 'true' : 'false') + '"><i>🦴</i><small>Skeleton</small></button>' +
+      '<button type="button" data-f3act="reset" aria-label="Reset view"><i>⌖</i><small>Reset</small></button>' +
+      '<label class="f3d-op" data-ff-range><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label>' +
+    '</div>' +
+    '<div class="xr-layers-pop" data-layers-pop hidden>' +
+      '<label><input type="checkbox" data-layer="foot" ' + (S.layers.foot ? 'checked' : '') + '> Foot Scan (Transparent)</label>' +
+      '<label><input type="checkbox" data-layer="contact" ' + (S.layers.contact ? 'checked' : '') + '> Contact Interface (Fit Map)</label>' +
+      '<label><input type="checkbox" data-layer="insole" ' + (S.layers.insole ? 'checked' : '') + '> Custom Insole (Orthotic)</label>' +
+    '</div>' +
+  '</div>';
 }
 // mount/refresh. opts: { A, sides, customer, order, rx, onEngine(side, r), onFit(side, {m, grid, kind}) }
 export function mountFit3D(host, opts) {
@@ -581,11 +694,13 @@ export function mountFit3D(host, opts) {
   if (!vw) { vw = new A.Viewer(viewEl, { free: true }); S.viewers.set(viewEl, vw); if (vw.shadow) vw.shadow.visible = false; vw.renderer.setClearColor(0x000000, 0); }
   vw.resize();
   if (!vw._f3ro && typeof ResizeObserver !== 'undefined') { let t = 0, lw = viewEl.clientWidth, lh = viewEl.clientHeight; vw._f3ro = new ResizeObserver(() => { if (Math.abs(viewEl.clientWidth - lw) < 2 && Math.abs(viewEl.clientHeight - lh) < 2) return; lw = viewEl.clientWidth; lh = viewEl.clientHeight; clearTimeout(t); t = setTimeout(() => vw._f3frame?.(), 120); }); vw._f3ro.observe(viewEl); }
-  const op = q('[data-opacity]'); if (op) op.oninput = () => { S.opacity = +op.value / 100; const ov = q('[data-opv]'); if (ov) ov.textContent = op.value + '%'; setOpacity(vw); };
+  qa('[data-opacity]').forEach(op => op.oninput = () => { S.opacity = +op.value / 100; qa('[data-opacity]').forEach(x => { if (x !== op) x.value = op.value; }); qa('[data-opv]').forEach(ov => ov.textContent = op.value + '%'); setOpacity(vw); });
   qa('[data-f3act]').forEach(b => b.onclick = () => { const a = b.dataset.f3act; if (a === 'spin') { S.spin = !vw.autoSpin; vw.autoSpin = S.spin; b.classList.toggle('on', S.spin); }
     else if (a === 'reset') { S.zoom = 1; angleView(vw, 'iso', vw.medialX ?? -1, false); }
     else if (a === 'pan') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); vw.controls.noPan = !on; if (vw.controls.mouseButtons) vw.controls.mouseButtons.LEFT = on ? 2 : 0; vw.autoSpin = false; }
-    else if (a === 'explode') { setExplode(!S.explode); b.classList.toggle('on', S.explode); opts.onExplode?.(S.explode); }
+    else if (a === 'explode') { setExplode(!S.explode); b.classList.toggle('on', S.explode); b.setAttribute('aria-pressed', S.explode ? 'true' : 'false'); opts.onExplode?.(S.explode); }
+    else if (a === 'skeleton') { setSkeleton(!S.skeleton); b.classList.toggle('on', S.skeleton); b.setAttribute('aria-pressed', S.skeleton ? 'true' : 'false'); }
+    else if (a === 'layers') { const pop = q('[data-layers-pop]'); if (pop) { const open = pop.hidden; pop.hidden = !open; b.classList.toggle('on', open); b.setAttribute('aria-expanded', open ? 'true' : 'false'); } }
     else { const f = a === 'in' ? 0.82 : 1.22; S.zoom = Math.min(2.2, Math.max(0.45, S.zoom * f)); const d = vw.camera.position.clone().sub(vw.controls.target); vw.camera.position.copy(vw.controls.target).addScaledVector(d, f); } });
   qa('[data-f3v]').forEach(b => { b.onclick = () => angleView(vw, b.dataset.f3v, vw.medialX ?? -1, false); });
   const ex = q('[data-explode]'); if (ex) { ex.checked = !!S.explode; ex.onchange = () => { S.explode = ex.checked; const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); }; }
@@ -616,18 +731,61 @@ export function mountFit3D(host, opts) {
     if (srcEl) { srcEl.textContent = sourceLabel(src.kind); srcEl.dataset.kind = src.kind; }
     const lg = q('[data-legend]'); if (lg && !lg.dataset.keep) lg.innerHTML = legendHtml();
     const me = q('[data-meta]'); if (me) { const m = src.res ? engineMeta(src.res) : null; me.textContent = m ? metaLine(m) : ''; }
-    // cross-section slider
+    // cross-section slider + live Three.js clippingPlane
     const sl = q('[data-section]'), cv = q('[data-sec-canvas]'), mmEl = q('[data-sec-mm]');
-    if (sl && cv && gap) { const upd = (show = true) => { const f = +sl.value / 100, sec = section(gap.foot, gap.G, f); drawSection(cv, sec);
+    if (sl && cv && gap) {
+      vw.renderer.localClippingEnabled = true;
+      const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 9999);
+      const applyClip = active => {
+        if (!vw.obj) return;
+        vw.obj.traverse(o => {
+          if (!o.isMesh || !o.material || o.name === 'f3dSection' || o.name === 'f3dRing') return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) { m.clippingPlanes = active ? [clipPlane] : []; m.needsUpdate = false; }
+        });
+      };
+      let clipTimer = null;
+      const upd = (show = true) => {
+        const f = +sl.value / 100, sec = section(gap.foot, gap.G, f); drawSection(cv, sec);
         if (mmEl) { mmEl.textContent = sec.mm == null ? '–' : sec.mm.toFixed(1) + ' mm'; mmEl.className = 'b' + sec.band; }
-        const pl = vw.obj?.getObjectByName('f3dSection'); if (pl) { pl.position.set(vw._f3c.x, vw._f3c.y, sec.z); pl.visible = show; } };
-      sl.oninput = () => upd(true); sl.onchange = () => setTimeout(() => upd(false), 1600); upd(false); }
+        const pl = vw.obj?.getObjectByName('f3dSection');
+        if (pl) { pl.position.set(vw._f3c.x, vw._f3c.y, sec.z); pl.visible = show; }
+        if (show && vw._f3c) {
+          clipPlane.constant = (sec.z - vw._f3c.z);
+          applyClip(true);
+        } else {
+          applyClip(false);
+        }
+      };
+      sl.oninput = () => { clearTimeout(clipTimer); upd(true); };
+      sl.onchange = () => { clearTimeout(clipTimer); clipTimer = setTimeout(() => upd(false), 1800); };
+      upd(false);
+    }
     try { opts.onFit?.(side, gap ? { m: gap.m, grid: gap.grid, kind: src.kind, sections: sectionsOf(gap) } : { kind: src.kind, m: null }); } catch (e) { console.warn(e); }
   });
 }
 if (typeof window !== 'undefined') window.__fx3d = S; // debug/test hook
-export function setExplode(on) { S.explode = !!on; for (const vw of S.viewers.values()) { const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g); const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.layers.contact; } document.querySelectorAll('[data-f3act=explode]').forEach(b => b.classList.toggle('on', S.explode)); for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); } } // v16.3: re-frame so the exploded stack leaves room for the side label columns
+export function setExplode(on) {
+  S.explode = !!on;
+  for (const vw of S.viewers.values()) {
+    const g = vw.obj?.getObjectByName('f3dFootGrp'); if (g) applyExplode(g);
+    const c = vw.obj?.getObjectByName('f3dContact'); if (c) c.visible = S.layers.contact;
+  }
+  document.querySelectorAll('[data-f3act=explode]').forEach(b => { b.classList.toggle('on', S.explode); b.setAttribute('aria-pressed', S.explode ? 'true' : 'false'); });
+  document.querySelectorAll('[data-exp-tags]').forEach(el => { el.hidden = !S.explode; });
+  for (const vw of S.viewers.values()) { if (vw.obj && vw.el.offsetParent !== null) vw._f3frame?.(); }
+}
 export const isExploded = () => S.explode;
+export function setSkeleton(on) {
+  S.skeleton = !!on;
+  for (const vw of S.viewers.values()) {
+    const b = vw.obj?.getObjectByName('f3dBones');
+    if (b) b.visible = S.skeleton && S.layers.foot;
+  }
+  document.querySelectorAll('[data-f3act=skeleton]').forEach(el => { el.classList.toggle('on', S.skeleton); el.setAttribute('aria-pressed', S.skeleton ? 'true' : 'false'); });
+  document.querySelectorAll('[data-skel-cap]').forEach(el => { el.hidden = !S.skeleton; });
+}
+export const isSkeletonOn = () => S.skeleton;
 export function setLayer(name, on) { S.layers[name] = !!on; for (const vw of S.viewers.values()) { const o = vw.obj; if (!o) continue; if (name === 'foot') { const f = o.getObjectByName('f3dFoot'); if (f) f.visible = on && S.opacity > 0.01; const d = o.getObjectByName('f3dDeco'); if (d) d.visible = on; } if (name === 'contact') { const c = o.getObjectByName('f3dContact'); if (c) c.visible = on; } if (name === 'contact') { const h = o.getObjectByName('f3dInsole'); if (h) h.visible = on && S.layers.insole; } if (name === 'insole') { for (const n of ['f3dInsole', 'f3dLogo', 'f3dInsoleBody']) { const m = o.getObjectByName(n); if (m) m.visible = n === 'f3dInsole' ? on && S.layers.contact : on; } } } }
 export const layersOf = () => ({ ...S.layers });
 // still pictures for the customer report: side / rear / front / sole + a 3/4 view with the callout positions
@@ -645,8 +803,8 @@ export function snapExploded() {
   const g = vw.obj.getObjectByName('f3dFootGrp'); if (!g) return null;
   const keep = { p: (vw.tween?.p1 || vw.camera.position).clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ex: S.explode, view: vw._f3view, labels: vw.labels.map(l => l.el.style.visibility) };
   let url = null;
-  try { S.explode = true; applyExplode(g); angleView(vw, 'explode', vw.medialX ?? -1, false); vw.labels.forEach(l => l.el.style.visibility = 'hidden'); vw.renderer.render(vw.scene, vw.camera); url = vw.renderer.domElement.toDataURL('image/jpeg', 0.85); }
-  finally { S.explode = keep.ex; applyExplode(g); vw.labels.forEach((l, i) => l.el.style.visibility = keep.labels[i] || ''); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; vw._f3view = keep.view; vw.renderer.render(vw.scene, vw.camera); }
+  try { S.explode = true; applyExplode(g, true); angleView(vw, 'explode', vw.medialX ?? -1, false); vw.labels.forEach(l => l.el.style.visibility = 'hidden'); vw.renderer.render(vw.scene, vw.camera); url = vw.renderer.domElement.toDataURL('image/jpeg', 0.85); }
+  finally { S.explode = keep.ex; applyExplode(g, true); vw.labels.forEach((l, i) => l.el.style.visibility = keep.labels[i] || ''); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; vw._f3view = keep.view; vw.renderer.render(vw.scene, vw.camera); }
   return url;
 }
 export function setView(name) { for (const [el, vw] of S.viewers) if (el.isConnected) angleView(vw, name, vw.medialX ?? -1, false); }

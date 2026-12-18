@@ -615,6 +615,14 @@ function currentSpec(side = state.side) {
   }
   if (pr?.shoe) { res.params.heelCupDepth = Math.max(res.params.heelCupDepth || 0, pr.shoe.minCup || 0); if (pr.shoe.toeBar) res.params.toeCrest = true; if (pr.shoe.toeBarMm) res.params.toeCrestMm = pr.shoe.toeBarMm; if (pr.shoe.rim) res.params.shoeRim = pr.shoe.rim; if (pr.shoe.tread) res.params.tread = pr.shoe.tread; res.params.shore = '95A + 85A top'; } // v13 footwear: deep cup, raised toe bar
   if (state.rx?.[side]) { const ap = applyRx(res.params, state.rx[side], footModel(side)); res.rxApplied = ap; if (ap.length) res.notes.unshift('Clinical prescription (v15): ' + ap.map(x => x.label).join(', ') + '.'); } if (state.edit?.[side]) { const ed = applyEdit(res.params, state.edit[side]); res.rxApplied = [...(res.rxApplied || []), ...ed]; } // v15: the clinician's prescription wins over the engine
+  // v19: Clinical Relief & Offloading pads (wired to live 3D geometry & STL export)
+  const rel = state.design?.relief || state.relief;
+  if (rel && (rel.metPad || rel.heelSpur || rel.woundOffload)) {
+    res.params._relief = { ...rel };
+    if (rel.metPad) res.params.metPad = 'central';
+    if (rel.heelSpur) res.params.heelCutout = true;
+    if (rel.woundOffload) res.params.offloadPockets = true;
+  }
   const md = pr?.shoe ? shoeData(side).md : scanModel(side);
   if (md) { res.totalContact = true; res.scanArchH = md.archH; res.notes.unshift(`Total contact: top surface = scanned plantar surface (2 mm grid, heel → toe sulcus), arch filled ${res.params.archFill ?? 100}%; clinical modifications added on top.`); }
   return res;
@@ -775,7 +783,7 @@ const PRICE_KEY = 'fxPrices_v1';
 const localPrices = () => { try { return JSON.parse(localStorage.getItem(PRICE_KEY)) || {}; } catch { return {}; } };
 function priceOf(id) { const loc = localPrices(), cfg = window.FIXI_PRICES || {}; const v = loc[id] ?? cfg[id] ?? cfg.default ?? R.DEFAULT_PRICE; return Math.max(0, Math.round(+v || R.DEFAULT_PRICE)); }
 function applyDesign() { const ds = state.design; if (!ds) return; const p = R.PRODUCTS.find(x => x.id === ds.productId); if (p && state.product?.id !== p.id) state.product = p; const dp = designParts(); state.color = dp[0].hex; state.strapColor = dp[1].hex; if (ds.size) state.sizeMode = String(ds.size); }
-function startDesign(id) { const d = R.DESIGN[id]; const keep = state.design; state.design = { productId: id, colors: { base: d.def[0], top: d.def[1] }, text: keep?.text || '', size: keep?.size || '' }; applyDesign(); }
+function startDesign(id) { const d = R.DESIGN[id]; const keep = state.design; state.design = { productId: id, colors: { base: d.def[0], top: d.def[1] }, text: keep?.text || '', size: keep?.size || '', relief: { ...(keep?.relief || state.relief || {}) } }; applyDesign(); }
 // engraved single solid (one-piece STL / sandal sole): Y-up geometry in, engraved geometry out (or the input when no text)
 function engraveSingle(geo, p) {
   const txt = designText(); if (!txt) return { geo, info: null };
@@ -910,6 +918,7 @@ function renderResult(keepView = true) {
   $('#resultSideSeg').classList.toggle('hidden', Object.keys(state.feet).length < 2);
   $$('#resultSideSeg .seg-btn').forEach(b => { const on = b.dataset.s === f.side; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { state.side = b.dataset.s; state.highlight = null; renderResult(); }; });
   $('#resultSide').textContent = sideName(f.side) + ' · EU ' + dims.eu; requestAnimationFrame(() => window.__fxSyncSegs?.(true));
+  renderClinicalPads($('#resReliefRows'), () => renderResult(true));
   { const zt = $('#zonesToggle'); zt.classList.toggle('on', !!state.showZones); zt.setAttribute('aria-pressed', state.showZones ? 'true' : 'false'); }
   const scanEU = sizeFromLength(f.length).eu;
   $('#sizeSel').innerHTML = `<option value="scan">From scan – EU ${scanEU} (foot ${f.length} mm)</option>` + Array.from({ length: 13 }, (_, i) => 35 + i).map(eu => `<option value="${eu}">EU ${eu} · US M ${eu - 33} / W ${eu - 31.5} (${lengthFromEU(eu)} mm)</option>`).join('');
@@ -1829,11 +1838,15 @@ $('#crmNewBtn').onclick = () => { state.rx = null; state.edit = null; state.feet
 /* ---------------- v9: design first – catalog -> designer -> summary -> scan ---------------- */
 function renderCatalog() {
   $('#catalogGrid').innerHTML = R.CATALOG.map(id => R.PRODUCTS.find(p => p.id === id)).filter(Boolean).map(p => {
-    const d = R.DESIGN[p.id], c = d.def.map(PAL);
-    return `<button class="cat-card ${state.design?.productId === p.id ? 'on' : ''}" data-id="${p.id}"><img src="${p.image}" alt="${esc(p.name)}" loading="lazy">
+    const d = R.DESIGN[p.id], c = d.def.map(PAL), soon = p.kind !== 'insole';
+    return `<button class="cat-card ${soon ? 'cat-soon-card' : ''} ${state.design?.productId === p.id ? 'on' : ''}" data-id="${p.id}" data-soon="${soon ? '1' : '0'}">${soon ? '<span class="cat-soon-badge">Coming Soon</span>' : ''}<img src="${p.image}" alt="${esc(p.name)}" loading="lazy">
       <div class="cat-body"><b>${esc(p.name.replace('Fixifoot ', ''))}</b><small>${esc(p.tagline || '')}</small>
-      <div class="cat-meta"><span class="cat-sw">${c.map(x => `<i style="background:${x.hex}"></i>`).join('')}</span><span class="cat-price">${peso(priceOf(p.id))}</span></div></div></button>`; }).join('');
-  $$('#catalogGrid .cat-card').forEach(b => b.onclick = () => { if (state.design?.productId !== b.dataset.id) startDesign(b.dataset.id); show('s-design'); });
+      <div class="cat-meta"><span class="cat-sw">${c.map(x => `<i style="background:${x.hex}"></i>`).join('')}</span><span class="cat-price">${soon ? 'Coming Soon' : peso(priceOf(p.id))}</span></div></div></button>`; }).join('');
+  $$('#catalogGrid .cat-card').forEach(b => b.onclick = () => {
+    if (b.dataset.soon === '1') { toast('Custom 3D-printed sandals are coming soon — explore Custom Insoles today.'); return; }
+    if (state.design?.productId !== b.dataset.id) startDesign(b.dataset.id);
+    show('s-design');
+  });
 }
 let designViewer = null, dzTimer = null;
 function renderDesignRows(el, onChange) {
@@ -1845,6 +1858,45 @@ function renderDesignRows(el, onChange) {
 function engravingNow() { const p = ensureProduct(); return p.dual ? (dualCache.R?.v?.engraving || dualCache.L?.v?.engraving || null) : (engDispCache.info || null); }
 // close-up of the engraved heel: from above (or below for underside text), toes pointing up on screen so the initials read normally
 function focusHeel(v, at) { const c = v.controls, below = at.where === 'bottom'; c.autoRotate = false; c.target.set(at.x, below ? 0 : 4, at.z); v.camera.position.set(at.x, below ? -165 : 175, at.z + (below ? 1 : -1) * at.dir * 100); c.update(); }
+const CLIN_PADS = [
+  { key: 'metPad', title: 'Metatarsal Dome', copy: 'A soft dome behind the ball of the foot spreads pressure.' },
+  { key: 'heelSpur', title: 'Heel Spur Offload', copy: 'A cushioned pocket under the heel takes pressure off the sore spot.' },
+  { key: 'woundOffload', title: 'Diabetic / Wound Offload', copy: 'Soft relief pockets under metatarsal heads & hallux.' },
+];
+function renderClinicalPads(el, onChange) {
+  if (!el) return;
+  const rel = (state.design ? (state.design.relief ||= {}) : (state.relief ||= {}));
+  el.innerHTML = CLIN_PADS.map(o => {
+    const val = rel[o.key] || false, on = !!val, lv = typeof val === 'string' ? val : 'med';
+    return `<div class="clin-pad-item ${on ? 'on' : ''}">
+      <button type="button" class="clin-pad-toggle" role="switch" aria-checked="${on ? 'true' : 'false'}" data-cp-t="${o.key}">
+        <div><b>${o.title}</b><small>${o.copy}</small></div>
+        <span class="clin-pad-state">${on ? 'On' : 'Off'}</span>
+      </button>
+      <div class="clin-pad-levels" ${on ? '' : 'hidden'}>
+        ${[['low', 'Low'], ['med', 'Medium'], ['high', 'High']].map(([k, lbl]) => `<button type="button" class="clin-pad-lvl ${lv === k ? 'on' : ''}" data-cp-l="${o.key}:${k}">${lbl}</button>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  el.querySelectorAll('[data-cp-t]').forEach(b => b.onclick = () => {
+    const k = b.dataset.cpT; rel[k] = rel[k] ? false : 'med';
+    state.relief = { ...rel }; if (state.design) state.design.relief = { ...rel };
+    renderClinicalPads(el, onChange); onChange();
+  });
+  el.querySelectorAll('[data-cp-l]').forEach(b => b.onclick = () => {
+    const [k, lv] = b.dataset.cpL.split(':'); rel[k] = lv;
+    state.relief = { ...rel }; if (state.design) state.design.relief = { ...rel };
+    renderClinicalPads(el, onChange); onChange();
+  });
+}
+function applyModelCamera(viewer, p) {
+  const cam = p?.model?.profile?.camera;
+  if (!viewer || !cam) return;
+  const az = (cam[0] * Math.PI) / 180, el = (cam[1] * Math.PI) / 180, dist = 330;
+  viewer.camera.position.set(dist * Math.cos(el) * Math.sin(az), Math.max(24, dist * Math.sin(el) + 18), dist * Math.cos(el) * Math.cos(az));
+  viewer.controls?.target?.set(0, 6, 0);
+  viewer.controls?.update?.();
+}
 function renderDesign(keepView = true) {
   const ds = state.design; if (!ds) return; const p = ensureProduct(), d = R.DESIGN[p.id];
   $('#dzTitle').textContent = p.name; $('#dzTag').textContent = p.tagline || ''; $('#dzPrice').textContent = peso(priceOf(p.id));
@@ -1854,6 +1906,8 @@ function renderDesign(keepView = true) {
   const obj = productObject('R', currentSpec('R'), { zonesOn: false });
   applyPrintedTpu(obj);
   designViewer.set(obj, keepView && !!designViewer.obj);
+  if (!keepView && p.model?.profile?.camera) applyModelCamera(designViewer, p);
+  renderClinicalPads($('#dzReliefRows'), () => renderDesign(true));
   const t = $('#dzText');
   { const e = engravingNow(), k = designText() + '|' + p.id; if (e?.at && !e.error && designViewer.focusKey !== k) { designViewer.focusKey = k; focusHeel(designViewer, e.at); } else if (!designText()) designViewer.focusKey = null; } if (document.activeElement !== t) t.value = ds.text || '';
   const txt = designText(), eg = engravingNow(), where = d.text === 'bottom' ? 'on the underside of the heel (keeps the top smooth for sensitive feet)' : (d.textU || 0) > .25 ? 'into the midfoot (between the cushions, so it never touches a pressure zone)' : 'into the heel';
@@ -1891,7 +1945,7 @@ function designSummary() {
   return { productId: p.id, product: p.name, chosenBeforeScan: true, changedBy: ds.changedBy || 'customer', keptSuggestion: ds.keptSuggestion || null,
     colors: { extruder1: { part: dp[0].part, id: dp[0].id, name: dp[0].name, hex: dp[0].hex, material: mats[0] }, extruder2: { part: dp[1].part, id: dp[1].id, name: dp[1].name, hex: dp[1].hex, material: mats[1] } },
     text: txt || null, engraving: txt ? (eg && !eg.pending ? eg : { text: txt, note: 'engraving geometry is generated with the print files' }) : null,
-    size: ds.size ? 'EU ' + ds.size + ' (chosen)' : 'from scan', price: { currency: 'PHP', amount: priceOf(p.id) } };
+    relief: ds.relief || null, size: ds.size ? 'EU ' + ds.size + ' (chosen)' : 'from scan', price: { currency: 'PHP', amount: priceOf(p.id) } };
 }
 function designDl() {
   const dp = designParts(), txt = designText(), sw = c => `<span class="sw" style="background:${c.hex};width:16px;height:16px;display:inline-block;vertical-align:-3px"></span>`;
