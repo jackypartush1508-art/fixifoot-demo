@@ -533,3 +533,150 @@ th {
 #fxReportPdfHost, #fxReportPdfHost * {
   color-scheme: light;
 }
+
+/* ---------- v19.6 QA/Design Dark Fixes (Modal, Mobile Scan Dock, Viewer Hint, Splash) ---------- */
+.splash {
+  background: #040D12 !important;
+  color: #EAF6FA !important;
+}
+.splash span {
+  color: #94A3B8 !important;
+}
+.splash-bar {
+  background: rgba(56, 189, 248, 0.16) !important;
+}
+.splash-bar i {
+  background: #38BDF8 !important;
+}
+.load-prog {
+  background: rgba(4, 13, 18, 0.80) !important;
+}
+.load-prog-card {
+  background: #0D1926 !important;
+  border: 1px solid rgba(148, 188, 224, 0.18) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65) !important;
+  color: #F1F5F9 !important;
+}
+.load-prog-card p {
+  color: #F1F5F9 !important;
+}
+
+/* Mobile sticky bottom-actions dock (eliminates white bar on Step 3 Scan & all customer steps) */
+body:not(.staff) .bottom-actions {
+  background: rgba(7, 16, 24, 0.94) !important;
+  border-top: 1px solid rgba(148, 188, 224, 0.14) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+@media (min-width: 900px) {
+  body:not(.staff) .bottom-actions {
+    background: transparent !important;
+    border-top: 0 !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Continue without scan card & modal controls (unit, width, arch cards) */
+.noscan-card {
+  background: #0D1926 !important;
+  border: 1.5px dashed rgba(56, 189, 248, 0.32) !important;
+  color: #F1F5F9 !important;
+}
+.unit-seg button {
+  background: #0D1926 !important;
+  border: 1.5px solid rgba(148, 188, 224, 0.22) !important;
+  color: #F1F5F9 !important;
+}
+.unit-seg button:hover {
+  background: #112132 !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+.unit-seg button.on {
+  background: #112B40 !important;
+  border-color: #38BDF8 !important;
+  color: #38BDF8 !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.20) !important;
+}
+.arch-pick button {
+  background: #0D1926 !important;
+  border: 1.5px solid rgba(148, 188, 224, 0.22) !important;
+  color: #F1F5F9 !important;
+}
+.arch-pick button b,
+.arch-pick button strong,
+.arch-pick button span {
+  color: #F1F5F9 !important;
+}
+.arch-pick button small {
+  color: #94A3B8 !important;
+}
+.arch-pick button .arch-pic g {
+  fill: #38BDF8 !important;
+}
+.arch-pick button:hover {
+  background: #112132 !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+.arch-pick button.on {
+  background: #112B40 !important;
+  border-color: #38BDF8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.24) !important;
+  color: #F1F5F9 !important;
+}
+.arch-pick button.on b {
+  color: #FFFFFF !important;
+}
+.arch-pick button.on small {
+  color: #CBD5E1 !important;
+}
+
+/* 3D Viewer hint pill & labels (Step 2 Design & all viewers) */
+.viewer-hint,
+[data-ff-view] .viewer-hint {
+  background: rgba(13, 25, 38, 0.85) !important;
+  color: #CBD5E1 !important;
+  border: 1px solid rgba(148, 188, 224, 0.22) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.v-label {
+  background: rgba(13, 25, 38, 0.88) !important;
+  color: #F1F5F9 !important;
+  border: 1px solid rgba(148, 188, 224, 0.22) !important;
+}
+
+/* Secondary dark polish: version pill, warning cards, staff visit & fit rows */
+#appVer {
+  background: rgba(13, 25, 38, 0.82) !important;
+  color: #94A3B8 !important;
+  border: 1px solid rgba(148, 188, 224, 0.14) !important;
+}
+.warn-card {
+  background: rgba(245, 158, 11, 0.12) !important;
+  border-color: rgba(245, 158, 11, 0.40) !important;
+  color: #FDE68A !important;
+}
+.visit,
+.fx-row {
+  background: #0D1926 !important;
+  border-color: rgba(148, 188, 224, 0.18) !important;
+  color: #F1F5F9 !important;
+}
+.fx-row.on {
+  background: #112B40 !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+.v-pay select,
+.v-amt,
+.v-st button,
+.fx-in input[type="number"] {
+  background: #112132 !important;
+  border-color: rgba(148, 188, 224, 0.22) !important;
+  color: #F1F5F9 !important;
+}
+.crm-tabs button.secondary {
+  background: #0D1926 !important;
+  color: #94A3B8 !important;
+  border: 1px solid rgba(148, 188, 224, 0.18) !important;
+}

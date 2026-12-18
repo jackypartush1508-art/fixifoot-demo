@@ -193,7 +193,7 @@ function show(id, push = true) {
   if (lbl) lbl.textContent = st && !state.staff ? `Step ${st[0]} of 5 · ${st[1]}` : '';
   requestAnimationFrame(() => window.__fxSyncSegs?.(true));
   $('#backBtn').classList.toggle('hide', id === 's-welcome'); document.body.classList.toggle('on-staff', ['s-staff', 's-align', 's-fit', 's-crm', 's-prod', 's-wiz'].includes(id)); updateCrmSplit(); document.body.classList.toggle('on-welcome', id === 's-welcome'); renderBanner();
-  { const lg = document.querySelector('#topbar .brand-logo'); if (lg) { const want = id === 's-prod' ? 'assets/logo-light.png' : 'assets/logo.png'; if (!lg.getAttribute('src').endsWith(want)) lg.setAttribute('src', want); } } // v16.3: light logo on the dark Orders/Production screen
+  { const lg = document.querySelector('#topbar .brand-logo'); if (lg) { const want = 'assets/logo-light.png'; if (!lg.getAttribute('src').endsWith(want)) lg.setAttribute('src', want); } } // v16.3: light logo on the dark Orders/Production screen
   window.scrollTo(0, 0);
   onEnter[id]?.(); syncTestMode();
 }
