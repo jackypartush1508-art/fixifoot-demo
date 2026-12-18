@@ -1863,15 +1863,27 @@ const CLIN_PADS = [
   { key: 'heelSpur', title: 'Heel Spur Offload', copy: 'A cushioned pocket under the heel takes pressure off the sore spot.' },
   { key: 'woundOffload', title: 'Diabetic / Wound Offload', copy: 'Soft relief pockets under metatarsal heads & hallux.' },
 ];
+// v19.1: Fixifoot Kids has a hard clinical lock of 0 Metatarsal Dome (engine: model.noMetDome)
+function kidsMetLocked() { const id = state.design?.productId || state.product?.id; const p = R.PRODUCTS.find(x => x.id === id) || state.product; return id === 'kids' || !!p?.model?.noMetDome; }
+function enforceKidsMetLock() {
+  if (!kidsMetLocked()) return false;
+  let changed = false;
+  for (const rel of [state.relief, state.design?.relief]) if (rel && rel.metPad) { rel.metPad = false; changed = true; }
+  if (state.relief && state.design && state.design.relief !== state.relief) state.relief.metPad = false;
+  return changed;
+}
 function renderClinicalPads(el, onChange) {
   if (!el) return;
   const rel = (state.design ? (state.design.relief ||= {}) : (state.relief ||= {}));
+  enforceKidsMetLock();
+  const kidsLock = kidsMetLocked();
   el.innerHTML = CLIN_PADS.map(o => {
-    const val = rel[o.key] || false, on = !!val, lv = typeof val === 'string' ? val : 'med';
-    return `<div class="clin-pad-item ${on ? 'on' : ''}">
-      <button type="button" class="clin-pad-toggle" role="switch" aria-checked="${on ? 'true' : 'false'}" data-cp-t="${o.key}">
-        <div><b>${o.title}</b><small>${o.copy}</small></div>
-        <span class="clin-pad-state">${on ? 'On' : 'Off'}</span>
+    const locked = kidsLock && o.key === 'metPad';
+    const val = locked ? false : (rel[o.key] || false), on = !!val, lv = typeof val === 'string' ? val : 'med';
+    return `<div class="clin-pad-item ${on ? 'on' : ''}${locked ? ' locked' : ''}" data-cp-card="${o.key}">
+      <button type="button" class="clin-pad-toggle" role="switch" aria-checked="${on ? 'true' : 'false'}" data-cp-t="${o.key}"${locked ? ' disabled aria-disabled="true"' : ''}>
+        <div><b>${o.title}</b><small>${locked ? 'Not used for Kids – the Grow model keeps a smooth forefoot.' : o.copy}</small></div>
+        <span class="clin-pad-state">${locked ? 'Locked off for Kids' : on ? 'On' : 'Off'}</span>
       </button>
       <div class="clin-pad-levels" ${on ? '' : 'hidden'}>
         ${[['low', 'Low'], ['med', 'Medium'], ['high', 'High']].map(([k, lbl]) => `<button type="button" class="clin-pad-lvl ${lv === k ? 'on' : ''}" data-cp-l="${o.key}:${k}">${lbl}</button>`).join('')}
@@ -1879,12 +1891,12 @@ function renderClinicalPads(el, onChange) {
     </div>`;
   }).join('');
   el.querySelectorAll('[data-cp-t]').forEach(b => b.onclick = () => {
-    const k = b.dataset.cpT; rel[k] = rel[k] ? false : 'med';
+    const k = b.dataset.cpT; if (k === 'metPad' && kidsMetLocked()) { enforceKidsMetLock(); renderClinicalPads(el, onChange); return; } rel[k] = rel[k] ? false : 'med';
     state.relief = { ...rel }; if (state.design) state.design.relief = { ...rel };
     renderClinicalPads(el, onChange); onChange();
   });
   el.querySelectorAll('[data-cp-l]').forEach(b => b.onclick = () => {
-    const [k, lv] = b.dataset.cpL.split(':'); rel[k] = lv;
+    const [k, lv] = b.dataset.cpL.split(':'); if (k === 'metPad' && kidsMetLocked()) return; rel[k] = lv;
     state.relief = { ...rel }; if (state.design) state.design.relief = { ...rel };
     renderClinicalPads(el, onChange); onChange();
   });

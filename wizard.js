@@ -258,14 +258,25 @@ function getRelief() {
   if (!it.relief) it.relief = { ...(A.state.design?.relief || A.state.relief || {}) };
   return it.relief;
 }
-function reliefHtml() {
+// v19.1: Fixifoot Kids – Metatarsal Dome hard-locked OFF (0 Met Pad)
+function kidsMetLocked() { const p = A.state.design ? (A.R.PRODUCTS.find(x => x.id === A.state.design.productId) || A.state.product) : A.state.product; return p?.id === 'kids' || !!p?.model?.noMetDome; }
+function enforceKidsMetLock() {
+  if (!kidsMetLocked()) return;
   const rel = getRelief();
+  if (rel.metPad) rel.metPad = false;
+  if (A.state.relief && A.state.relief.metPad) A.state.relief.metPad = false;
+  if (A.state.design?.relief && A.state.design.relief.metPad) A.state.design.relief.metPad = false;
+}
+function reliefHtml() {
+  enforceKidsMetLock();
+  const rel = getRelief(), kidsLock = kidsMetLocked();
   return '<div class="xr-relief-grid">' + RELIEF_OPTS.map(o => {
-    const val = rel[o.key] || false, on = !!val, lv = typeof val === 'string' ? val : 'med';
-    return '<div class="xr-rel-item ' + (on ? 'on' : '') + '" data-rel-card="' + o.key + '">' +
-      '<button type="button" class="xr-rel-head" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-rel-toggle="' + o.key + '">' +
-        '<div><b>' + o.title + '</b><small>' + o.copy + '</small></div>' +
-        '<span class="xr-rel-pill">' + (on ? 'On' : 'Off') + '</span>' +
+    const locked = kidsLock && o.key === 'metPad';
+    const val = locked ? false : (rel[o.key] || false), on = !!val, lv = typeof val === 'string' ? val : 'med';
+    return '<div class="xr-rel-item ' + (on ? 'on' : '') + (locked ? ' locked' : '') + '" data-rel-card="' + o.key + '">' +
+      '<button type="button" class="xr-rel-head" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-rel-toggle="' + o.key + '"' + (locked ? ' disabled aria-disabled="true"' : '') + '>' +
+        '<div><b>' + o.title + '</b><small>' + (locked ? 'Not used for Kids – the Grow model keeps a smooth forefoot.' : o.copy) + '</small></div>' +
+        '<span class="xr-rel-pill">' + (locked ? 'Locked off for Kids' : on ? 'On' : 'Off') + '</span>' +
       '</button>' +
       '<div class="xr-rel-levels" ' + (on ? '' : 'hidden') + '>' +
         [['low', 'Low'], ['med', 'Medium'], ['high', 'High']].map(([k, lbl]) =>
@@ -536,11 +547,13 @@ function bind3() {
     const body = $('#dReliefBody'); if (!body) return;
     body.querySelectorAll('[data-rel-toggle]').forEach(btn => btn.onclick = () => {
       const k = btn.dataset.relToggle, rel = getRelief();
+      if (k === 'metPad' && kidsMetLocked()) { enforceKidsMetLock(); body.innerHTML = reliefHtml(); bindRelief(); return; }
       rel[k] = rel[k] ? false : 'med';
       body.innerHTML = reliefHtml(); bindRelief(); applyRel();
     });
     body.querySelectorAll('[data-rel-lvl]').forEach(btn => btn.onclick = () => {
       const [k, lv] = btn.dataset.relLvl.split(':'), rel = getRelief();
+      if (k === 'metPad' && kidsMetLocked()) return;
       rel[k] = lv;
       body.innerHTML = reliefHtml(); bindRelief(); applyRel();
     });

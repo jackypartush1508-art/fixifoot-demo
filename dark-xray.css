@@ -879,3 +879,77 @@
   max-height: none !important;
   overflow: visible !important;
 }
+
+/* ===== v19.1 QA Release Gate fixes ===== */
+/* #1: source badge is an inline flex item in the header row (was absolute over the "3D Fit View" title) */
+#s-wiz.theme-xray-dark .dh-top {
+  display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px 10px; position: relative;
+}
+#s-wiz.theme-xray-dark .dh-top h4 { flex: 0 1 auto; min-width: 0; }
+#s-wiz.theme-xray-dark .dh-top .fs-sides { margin-left: auto; }
+#s-wiz.theme-xray-dark .dh-top .fs-srcchip,
+#s-wiz.theme-xray-dark .fs-srcchip {
+  position: static !important; inset: auto !important; transform: none !important;
+  flex: 0 0 auto; margin: 0; white-space: nowrap; max-width: 100%;
+}
+#s-wiz.theme-xray-dark .dh-top:not(:has(.fs-sides)) .fs-srcchip { margin-left: auto; }
+
+/* #2: desktop right column - cards never shrink below their content; the column scrolls instead */
+@media (min-width: 900px) {
+  #s-wiz.theme-xray-dark .dr {
+    display: flex !important; flex-direction: column !important; gap: 12px !important;
+    min-height: 0; max-height: 100%; overflow-x: hidden !important; overflow-y: auto !important;
+    scrollbar-width: thin;
+  }
+  #s-wiz.theme-xray-dark .dr > * {
+    flex: 0 0 auto !important; flex-shrink: 0 !important; height: auto !important; min-height: auto !important;
+    max-height: none !important; overflow: visible !important;
+  }
+}
+
+/* #3: exploded layer tags as a compact horizontal strip under the viewer toolbar, clear of the side callout columns */
+#s-wiz.theme-xray-dark .xr-exp-tags {
+  left: 50% !important; right: auto !important; top: 124px !important; bottom: auto !important;
+  transform: translateX(-50%) !important;
+  flex-direction: row !important; gap: 6px !important; max-width: calc(100% - 20px);
+}
+#s-wiz.theme-xray-dark .xr-exp-tag { padding: 4px 8px; white-space: nowrap; text-align: center; }
+@media (max-width: 899px) {
+  #s-wiz.theme-xray-dark .xr-exp-tags { top: 8px !important; }
+}
+
+/* #4: mobile X-Ray accordions */
+@media (max-width: 899px) {
+  #s-wiz.theme-xray-dark .dr {
+    display: flex !important; flex-direction: column !important; width: 100% !important; gap: 10px !important;
+  }
+  #s-wiz.theme-xray-dark .dr > *,
+  #s-wiz.theme-xray-dark .db > *,
+  #s-wiz.theme-xray-dark .dash .d-acc {
+    width: 100% !important; max-width: 100% !important; box-sizing: border-box; grid-column: 1 / -1 !important; align-self: stretch;
+  }
+}
+@media (max-width: 600px) {
+  #s-wiz.theme-xray-dark .d-acc .d-accin > h4 { display: none !important; }
+  #s-wiz.theme-xray-dark .d-acc:not(.open) > .d-accbody { grid-template-rows: 0fr !important; overflow: hidden !important; }
+  #s-wiz.theme-xray-dark .d-acc:not(.open) .d-accin { padding: 0 !important; max-height: 0 !important; overflow: hidden !important; }
+  #s-wiz.theme-xray-dark .d-acc { overflow: hidden !important; }
+  #s-wiz.theme-xray-dark .dash { padding-bottom: calc(250px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* #5: Kids - Metatarsal Dome locked off */
+.clin-pad-item.locked, .xr-rel-item.locked { opacity: .62; }
+.clin-pad-item.locked .clin-pad-toggle, .xr-rel-item.locked .xr-rel-head { cursor: not-allowed; }
+.clin-pad-item.locked .clin-pad-state { background: #E6ECF1; border-color: rgba(11, 58, 91, .22); color: #516272; }
+.xr-rel-item.locked .xr-rel-pill { background: rgba(148, 163, 184, .18); color: #cbd5e1; }
+/* #2b: with cards at natural height, the plantar canvases no longer inherit a fixed card height -
+   give them a fixed display height so the bitmap size (min 600px) can't inflate the card */
+@media (min-width: 900px) {
+  #s-wiz.theme-xray-dark #dPlantar .d-soles { align-items: flex-end !important; }
+  #s-wiz.theme-xray-dark #dPlantar .d-soles figure { flex: 0 1 auto !important; }
+  #s-wiz.theme-xray-dark #dPlantar .d-soles canvas {
+    flex: 0 0 auto !important; height: 190px !important; width: auto !important; max-width: 100%;
+    aspect-ratio: 104 / 240; object-fit: contain;
+  }
+  #s-wiz.theme-xray-dark #dPlantar .d-soles .d-scale { align-self: stretch; }
+}
