@@ -36,7 +36,7 @@ const state = {
   look: { heat: true, wire: false, scan: false }, previewSide: 'both', totalContact: true, customerId: null, archFill: null, rawScans: {}, nudge: {}, alignSide: 'R', fitSide: 'R',
   heelStrap: true, // v13: Comfort Clog heel strap (optional)
   twoMat: true, // v8: show the 2-material split (both bodies in their colours) for the insole line
-  openings: { on: true, density: 'med', d: 3.5 }, // v6: real ventilation holes (perforated) / lattice (slide) in preview + STL
+  openings: { on: false, density: 'med', d: 3.5 }, // v18.1: solid shell by default (matches Fixifoot matte-black TPU); staff can opt-in to openings
   design: null // v9: { productId, colors: { base, top } (palette ids), text, size, keptSuggestion } – chosen BEFORE the scan
 };
 window.__fixifoot = state; // handy for debugging
@@ -728,7 +728,7 @@ function lastLenFor(kind) { if (state.sizeMode === 'scan') return null; const a 
 const tplKind = p => p.kind === 'insole' && !p.model; // v7 line models are always built from the scan / parametric surface (no template)
 const thickFor = p => (p.id === 'perforated' ? 2.2 : p.id === 'fullcontact' ? 3.6 : undefined);
 // one place that builds the product for display (zones) or for printing / fit check
-const openingMode = p => p?.id === 'perforated' || p?.model?.openings === 'holes' ? 'holes' : p?.id === 'slide' ? 'lattice' : null;
+const openingMode = p => p?.id === 'perforated' || p?.model?.openings === 'holes' ? 'holes' : (p?.id === 'slide' || p?.dual?.id === 'sport' || p?.dual?.id === 'work') ? 'lattice' : null;
 function openingsFor(p) { const m = openingMode(p); if (!(m && state.openings.on)) return null;
   const o = { mode: m, density: state.openings.density, ...(m === 'holes' ? { d: state.openings.d || 3.5 } : {}) };
   if (m === 'lattice' && designText()) { const base = defaultAllow('lattice'); o.allow = (u, sn) => base(u, sn) && !(u > .06 && u < .29 && Math.abs(sn) < .82); o.labelPatch = true; } // v9: solid patch under the engraved initials
@@ -1403,7 +1403,7 @@ function loadCustomer(c) {
   if (c.lld) { state.answers.lldMm = c.lld.mm; state.answers.lldSide = c.lld.side; }
   const s = c.settings || {}; state.product = R.PRODUCTS.find(x => x.id === s.productId) || null; state.color = s.color || state.product?.colors[0]; state.strapColor = s.strapColor || state.product?.strapColors?.[0];
   state.design = s.design ? JSON.parse(JSON.stringify(s.design)) : null; if (state.design) applyDesign();
-  state.base = s.base || ''; state.sizeMode = s.sizeMode || 'scan'; state.integrate = s.integrate !== false; state.heelStrap = s.heelStrap !== false; state.totalContact = s.totalContact !== false; state.openings = { on: true, density: 'med', d: 3.5, ...(s.openings || {}) };
+  state.base = s.base || ''; state.sizeMode = s.sizeMode || 'scan'; state.integrate = s.integrate !== false; state.heelStrap = s.heelStrap !== false; state.totalContact = s.totalContact !== false; state.openings = { on: false, density: 'med', d: 3.5, ...(s.openings || {}) };
   state.customerId = c.id; state.side = state.feet.L ? 'L' : 'R'; staffOrderId = null; state.rx = null; state.edit = null; recompute();
 }
 // v10: no fake customers in production; remove the old v1–v9 sample customers (C-DEMO*) from this device once

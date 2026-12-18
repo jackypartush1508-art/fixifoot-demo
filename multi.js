@@ -130,11 +130,11 @@ export function buildTwoMaterial(rows, lenKey, dual, ctx) {
     const a = rows[lo][j0], b = rows[lo][j0 + 1], c = rows[hi][j0], d = rows[hi][j0 + 1], Lk = k => (a[k] * (1 - fv) + b[k] * fv) * (1 - fu) + (c[k] * (1 - fv) + d[k] * fv) * fu;
     return { x: Lk('x'), l: Lk(lenKey), tz: Lk('tz'), bz: Lk('bz'), u: Lk('u') };
   };
-  const type = dual.type, P = ctx.pos;
+  const type = (dual.id === 'work' && !ctx.holes) ? 'layer' : dual.type, P = ctx.pos;
   let planOpts = {};
-  if (dual.id === 'sport') planOpts = { mode: 'lattice', density: 'high', rimMargin: 7.5, allow: (u) => u > .03 && u < .27 };
+  if (dual.id === 'sport' && ctx.holes) planOpts = { mode: 'lattice', density: 'high', rimMargin: 7.5, allow: (u) => u > .03 && u < .27 };
   else if (dual.id === 'everyday' && ctx.holes) planOpts = { mode: 'holes', density: ctx.holes.density, d: ctx.holes.d, allow: ctx.allowHoles };
-  else if (dual.id === 'work') planOpts = { mode: 'lattice', density: 'med', rimMargin: 6, allow: (u, sn) => (u > .06 && u < .25) || (u > ctx.ballU - .07 && u < ctx.ballU + .1 && Math.abs(sn) < .75) };
+  else if (dual.id === 'work' && ctx.holes) planOpts = { mode: 'lattice', density: 'med', rimMargin: 6, allow: (u, sn) => (u > .06 && u < .25) || (u > ctx.ballU - .07 && u < ctx.ballU + .1 && Math.abs(sn) < .75) };
   else if (dual.id === 'diabetic') planOpts = { extras: [{ id: 'met', label: 'Extra-soft insert – metatarsal heads', ...P.met }, { id: 'hallux', label: 'Extra-soft insert – hallux', ...P.hallux }, { id: 'arch', label: 'Soft medial arch band', ...P.arch }] };
   else if (dual.id === 'dress') planOpts = { extras: [{ id: 'pad', label: 'Soft metatarsal pad', ...P.pad, minRim: 2 }] };
   if (ctx.label && planOpts.allow) { const a = planOpts.allow, lb = ctx.label; planOpts.allow = (u, sn) => a(u, sn) && !(Math.abs(u - lb.u) < lb.du && Math.abs(sn) < lb.sn); } // v9: solid under the initials
@@ -150,7 +150,7 @@ export function buildTwoMaterial(rows, lenKey, dual, ctx) {
     const T = p.tz - p.bz, t = top * slopeF(p); z = p.tz - (T >= t + 1.2 ? t : T >= 2.4 ? T - 1.2 : T / 2); lzCache.set(key, z); return z; };
   // Sport: open "windows" in the side wall of the black base under the heel (vertical slots, bridged by the blue top layer)
   const notch = t => { // 2-of-3 cells open along the heel side wall, depth = rim zone + 1 sub-cell (~4.5 mm); lattice keeps >= 7 mm from the edge
-    if (dual.id !== 'sport' || t.t !== 'c') return false; const NS = plan.NSl - 1, nN = 7; if (!(t.j < nN || t.j >= NS - nN)) return false;
+    if (dual.id !== 'sport' || !ctx.holes || t.t !== 'c') return false; const NS = plan.NSl - 1, nN = 7; if (!(t.j < nN || t.j >= NS - nN)) return false;
     const uu = S(t.cu, t.cs).u; return uu > .05 && uu < .28 && t.i % 3 < 2; };
   const isHole = t => (t.t === 'i' && plan.feats[t.f].kind === 'hole');
   let A, B;
