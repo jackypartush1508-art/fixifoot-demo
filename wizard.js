@@ -39,12 +39,12 @@ function intakeHtml() {
 // v16.0 intake (ref4, in English): Name · Weight (kg) · Shoe type · Size → Continue
 function intakeForm() {
   const it = intake(), sand = W.cat === 'sandal';
-  return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><i class="wz-grid-floor" aria-hidden="true"></i><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c"><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
+  return '<div class="wz-intake-wrap"><div class="wz-intake-hero"><i class="wz-grid-floor" aria-hidden="true"></i><img src="assets/decor/hero-iso.png" alt=""></div><div class="card wz-card wz-intake-c" data-ff-form><h3 class="wz-ih">Customer details</h3><p class="wz-isub">Enter the details to start a precise 3D fit</p>' +
     '<label class="field">Name<input id="wzName" class="wz-in" placeholder="Full name" autocomplete="off" maxlength="60" value="' + esc(W.draftName || '') + '"></label>' +
     '<label class="field">Weight (kg)<input id="wzWeight" class="wz-in" type="number" inputmode="decimal" min="10" max="250" step="0.5" placeholder="e.g. 70" value="' + (it.weight_kg ?? '') + '"></label>' +
-    (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
+    (sand ? '' : '<div class="field"><span>Shoe type</span><div class="wz-shoes wz-shoes4 chips">' + SHOE_TYPES.map(([k, t]) => '<button class="wz-shoe ' + (it.shoe_type === k ? 'on' : '') + '" data-shoe="' + k + '"><b>' + t + '</b></button>').join('') + '</div></div>') +
     '<div class="wz-size"><label class="field">Size<input id="wzShoeSize" class="wz-in" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="e.g. 41" value="' + (it.shoe_size ?? '') + '"></label><label class="field">System<select id="wzSizeSys" class="wz-in">' + SIZE_SYSTEMS.map(([k, t]) => '<option value="' + k + '" ' + ((it.size_system || 'eu') === k ? 'selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
-    '<div class="wz-bottom wz-intake-go"><button class="btn ghost" id="wzBackI">← Back</button><button class="btn primary big wz-next" id="wzNext">Continue ›</button></div></div></div>';
+    '<div class="wz-bottom wz-intake-go bottom-actions"><button class="btn ghost" id="wzBackI">← Back</button><button class="btn primary big wz-next" id="wzNext">Continue ›</button></div></div></div>';
 }
 function staffHtml() {
   const it = intake();
@@ -124,8 +124,8 @@ function head() {
   const pills = PILLS.map((n, k) => { const done = k < act || (k === 1 && act >= 2), on = k === act, busy = k === 1 && W.step === 4 && !Object.keys(W.fit).length;
     return '<button class="st-pill ' + (on ? 'on' : done ? 'ok' : '') + (busy ? ' busy' : '') + '" data-pill="' + k + '"><span>' + (done ? '✓' : k + 1) + '</span><b>' + n + '</b></button>'; }).join('<i class="st-link"></i>');
   const nm = W.cust?.name || '', id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : '';
-  return '<div class="st-top"><div class="st-brand"><b>FIXIFOOT</b><small>AI ORTHOTIC DESIGN STUDIO</small></div>' + (W.step <= 3 && !W.done ? '<div class="st-sub">' + sub.map((n, k) => '<span class="' + (k === subAt ? 'on' : k < subAt ? 'ok' : '') + '"><em>' + (k < subAt ? '✓' : k + 1) + '</em>' + n + '</span>').join('<i>›</i>') + '</div>' : '<div class="st-steps">' + pills + '</div>') +
-    '<div class="st-patient">' + (nm ? '<span class="st-av">' + esc(nm.trim()[0] || '?').toUpperCase() + '</span><div><small>Patient</small><b>' + esc(nm) + '</b>' + (id ? '<small>ID: ' + esc(id) + '</small>' : '') + '</div>' : '<div><small>Patient</small><b>Not chosen</b></div>') + '<button class="st-gear" id="wzGear" aria-label="Settings">⚙</button></div></div>' +
+  return '<div class="st-top topbar"><div class="st-brand"><b>FIXIFOOT</b><small>AI ORTHOTIC DESIGN STUDIO</small></div>' + (W.step <= 3 && !W.done ? '<div class="st-sub scan-steps">' + sub.map((n, k) => '<span class="' + (k === subAt ? 'on' : k < subAt ? 'ok' : '') + '"><em>' + (k < subAt ? '✓' : k + 1) + '</em>' + n + '</span>').join('<i>›</i>') + '</div>' : '<div class="st-steps scan-steps">' + pills + '</div>') +
+    '<div class="st-patient" data-ff-customer>' + (nm ? '<span class="st-av crm-av">' + esc(nm.trim()[0] || '?').toUpperCase() + '</span><div class="crm-main"><small>Patient</small><b data-ff-name>' + esc(nm) + '</b>' + (id ? '<small>ID: ' + esc(id) + '</small>' : '') + '</div>' : '<div class="crm-main"><small>Patient</small><b data-ff-name>Not chosen</b></div>') + '<button class="st-gear" id="wzGear" aria-label="Settings">⚙</button></div></div>' +
     '';
 }
 function render() {
@@ -134,6 +134,8 @@ function render() {
   document.body.classList.toggle('fx-dash', W.step === 4 && !W.done);
   document.body.classList.toggle('fx-export', W.step === 5 && !W.done);
   document.body.classList.toggle('fx-intake', W.step === 2 && !!W.newMode && !W.done);
+  // v17.0 Astra: screen hook for fixifoot-polish.css (only intake + 3D fit studio)
+  { const inWiz = !!$('#s-wiz')?.classList.contains('active'); const v = !inWiz || W.done ? '' : W.step === 4 ? 'fit' : (W.step === 2 && !!W.newMode && /wz-intake-c/.test(body)) ? 'intake' : ''; if (v) document.body.dataset.ffView = v; else delete document.body.dataset.ffView; }
   const key = W.done ? 'done' : String(W.step), anim = key !== W._lastKey && !reducedMotion(); W._lastKey = key;
   root.innerHTML = head() + nav() + '<div class="wz-body ' + (anim ? 'wz-anim' : '') + ' wz-s' + W.step + '">' + body + '</div>';
   bindNav(); (W.done ? bindDone : [null, bind0, bind1, bind2, bind3, bind4][W.step])();
@@ -241,7 +243,7 @@ const weightKg = () => { const v = +intake().weight_kg; return v > 0 ? v : null;
 const simOf = sd => { const f = W.fit[sd]; if (!f?.grid || !weightKg()) return null; const k = sd + '|' + weightKg(); if (f._simK !== k) { f._sim = loadSim(f.grid, weightKg()); f._simK = k; } return f._sim; };
 const NAV = [['3d', '3D Fit View', '◈'], ['map', 'Contact Map', '◐'], ['section', 'Cross Section', '⊟'], ['pressure', 'Pressure (Load)', '◉'], ['support', 'Support Analysis', '⇡'], ['adjust', 'Adjust & Optimize', '⚙'], ['compare', 'Comparison', '⇄'], ['report', 'Report', '▤']];
 const NAV_TARGET = { '3d': 'dHero', map: 'dPlantar', section: 'dSec', pressure: 'dPress', support: 'dSupport' };
-function card(id, title, body, extra = '') { return '<div class="glow fs-card dc" id="' + id + '"' + extra + '><h4>' + title + '</h4><div class="dc-body">' + body + '</div></div>'; }
+function card(id, title, body, extra = '') { return '<div class="glow fs-card dc" id="' + id + '" data-ff-card' + extra + '><h4>' + title + '</h4><div class="dc-body">' + body + '</div></div>'; }
 function engRaw(sd, r) { (W.engRaw ||= {})[sd] = { pct: typeof r?.contact?.percent === 'number' ? r.contact.percent : null, meas: r?.measurements || null }; }
 const engPct = sd => (sd && W.engRaw?.[sd]?.pct != null ? Math.round(W.engRaw[sd].pct * 10) / 10 : null);
 const sd0 = f => (f && Object.keys(W.fit).find(k => W.fit[k] === f)) || curSide();
@@ -251,8 +253,8 @@ function step3() {
   ensureProductDefault();
   const it = intake(), kg = weightKg();
   return '<div class="fx-engerr" id="fxEngErr" role="alert" aria-live="assertive" hidden></div><div class="dash" id="wzF3d">' +
-    '<nav class="dn glow">' + NAV.map(([k, t, i], n) => '<button class="' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
-    '<section class="glow fs-hero dh" id="dHero"><div class="dh-top"><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
+    '<nav class="dn glow seg" data-ff-tools>' + NAV.map(([k, t, i], n) => '<button class="seg-btn ' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
+    '<section class="glow fs-hero dh" id="dHero" data-ff-card><div class="dh-top" data-ff-badges><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + sides.map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
     '<aside class="dr">' +
       '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
       card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
@@ -482,18 +484,20 @@ function bind3() {
 }
 // Adjust & Optimize, Comparison, Report open in a sheet over the studio
 // v17.0 H6: studio sheets (Comparison / Adjust & Optimize) close when navigating to another tab, step or screen
-function studioSheet(kind) { const sh = $('#sheet'); if (sh) sh.dataset.studio = kind; }
-function closeStudioSheet() { const sh = $('#sheet'); if (sh?.dataset.studio) { sh.classList.add('hidden'); delete sh.dataset.studio; } }
+function studioSheet(kind) { const sh = $('#sheet'); if (sh) { sh.dataset.studio = kind; if (kind === 'compare' || kind === 'adjust') sh.dataset.ffPanel = kind === 'compare' ? 'comparison' : 'adjust'; else delete sh.dataset.ffPanel; } }
+function closeStudioSheet() { const sh = $('#sheet'); if (sh?.dataset.studio) { sh.classList.add('hidden'); delete sh.dataset.studio; delete sh.dataset.ffPanel; } }
 document.addEventListener('click', e => { const t = e.target.closest?.('[data-wn],[data-mn],[data-mt],[data-pill],[data-f3s],[data-export],[data-report],#wzBack,#wzNext,#wzGear,#sheetClose'); if (t) closeStudioSheet(); }, true);
 const _wizRootObs = new MutationObserver(() => { if (!$('#wzF3d')) closeStudioSheet(); });
 queueMicrotask(() => { const r = $('#wizRoot'); if (r) _wizRootObs.observe(r, { childList: true }); });
+// v17.0 Astra: drop the Comparison / Adjust panel hook whenever the sheet is closed or reused by another sheet
+(() => { const sh = $('#sheet'); if (!sh) return; new MutationObserver(() => { if (sh.dataset.ffPanel && (sh.classList.contains('hidden') || !sh.dataset.studio)) delete sh.dataset.ffPanel; }).observe(sh, { attributes: true, attributeFilter: ['class'] }); const sb = $('#sheetBody'); if (sb) new MutationObserver(() => { const k = sh.dataset.studio; if (sh.dataset.ffPanel && k !== 'compare' && k !== 'adjust') delete sh.dataset.ffPanel; }).observe(sb, { childList: true }); })();
 function panelSheet(k) {
   const sides = SIDES.filter(x => A.state.feet[x]), sd = curSide();
   if (k === 'adjust') {
     studioSheet('adjust'); A.sheet('<div class="fx-sheet"><h3>Adjust &amp; Optimize</h3><p class="muted small">Change only if needed. The engine rebuilds the insole and the fit is measured again.</p><div class="wz-staff fs-staff">' + staffHtml() + '</div><button class="btn primary big" id="dApply">Apply &amp; re-check</button></div>');
     bindIntake(); $$('[data-staff]').forEach(sl => sl.onchange = null); const sp = $('#wzSupp'); if (sp) sp.onchange = () => { intake().support_level = sp.value || null; };
     const rs = $('#wzStaffReset'); if (rs) rs.onclick = () => { intake().staff = {}; intake().support_level = null; panelSheet('adjust'); };
-    $('#dApply').onclick = () => { $('#sheet').classList.add('hidden'); W.engineMeta = {}; W.fit = {}; render(); };
+    $('#dApply').onclick = () => { closeStudioSheet(); $('#sheet').classList.add('hidden'); W.engineMeta = {}; W.fit = {}; render(); };
     return;
   }
   if (k === 'compare') {

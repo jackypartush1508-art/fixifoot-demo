@@ -1,0 +1,936 @@
+/*
+ * FIXIFOOT • Fit and Intake • 1.0
+ * Load unlayered, AFTER styles.css and the studio's component styles.
+ * body[data-ff-view="fit"|"intake"] enables a screen.
+ * Put data-ff-panel="comparison" or "adjust" on the corresponding sheet/dialog.
+ * See fixifoot-handoff.md for hooks absent from the supplied v14 stylesheet.
+ * No imports, synthetic values, visibility changes to role gates or canvas filters.
+ */
+:root {
+  --ff-bg: #020b10;
+  --ff-deep: #041219;
+  --ff-panel: #071a21;
+  --ff-raised: #0c242c;
+  --ff-input: #041820;
+  --ff-line: #224550;
+  --ff-edge: #31616d;
+  --ff-control: #568794;
+  --ff-ink: #f1fafc;
+  --ff-label: #d7e9ed;
+  --ff-muted: #a6c2ca;
+  --ff-cyan: #5ce5ef;
+  --ff-select: #0b3742;
+  --ff-pass: #80efaf;
+  --ff-pass-bg: #0a3029;
+  --ff-warn: #ffcf80;
+  --ff-warn-bg: #352811;
+  --ff-fail: #ffa9ae;
+  --ff-fail-bg: #391c26;
+  --ff-radius: 14px;
+  --ff-small: 10px;
+  --ff-gap: clamp(8px, .76vw, 14px);
+  --ff-pad: clamp(12px, 1.05vw, 18px);
+  --ff-gutter: clamp(10px, 1.25vw, 24px);
+  --ff-sans: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  --ff-lip: inset 0 1px 0 rgb(166 241 248 / 8%);
+  --ff-shadow: 0 5px 14px rgb(0 7 11 / 22%), inset 0 1px 0 rgb(166 241 248 / 8%);
+  --ff-float: 0 18px 50px rgb(0 6 10 / 48%), inset 0 1px 0 rgb(166 241 248 / 12%);
+}
+
+@media screen {
+  /* 01. Shell. Legacy tokens remain intact outside these screens. */
+  body[data-ff-view], [data-ff-panel] {
+    direction: ltr;
+    color-scheme: dark;
+    color: var(--ff-ink);
+    font: 400 1rem/1.42 var(--ff-sans);
+    font-variant-numeric: lining-nums tabular-nums;
+    accent-color: var(--ff-cyan);
+  }
+  body[data-ff-view] {
+    background: radial-gradient(ellipse 78% 410px at 48% 0, #09222b, transparent 83%), var(--ff-bg);
+  }
+  body[data-ff-view] #app {
+    max-width: 1680px;
+    min-width: 0;
+    background: transparent;
+    box-shadow: none;
+    padding-inline: env(safe-area-inset-left, 0) env(safe-area-inset-right, 0);
+  }
+  [data-ff-view] .screen.active {
+    padding: var(--ff-gap) var(--ff-gutter) max(16px, env(safe-area-inset-bottom));
+  }
+  :is([data-ff-view], [data-ff-panel]) :is(h2,h3,h4) {
+    color: var(--ff-ink);
+    line-height: 1.22;
+    text-transform: none;
+    letter-spacing: -.014em;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  :is([data-ff-view], [data-ff-panel]) h2 {
+    margin: 0 0 8px;
+    font-size: clamp(1.25rem, 1.7vw, 1.63rem);
+  }
+  :is([data-ff-view], [data-ff-panel]) :is(h3,h4,.section-title) {
+    margin: 0 0 10px;
+    font-size: clamp(.9375rem, 1.05vw, 1.125rem);
+  }
+  :is([data-ff-view], [data-ff-panel]) :is(.muted,.hint,.section-title small,.gap-legend,.legend,.linkbtn) {
+    color: var(--ff-muted);
+  }
+  :is([data-ff-view], [data-ff-panel]) :is(.linkbtn,a[href]:not(.btn)) { color: var(--ff-cyan); }
+  :is([data-ff-view], [data-ff-panel]) :is(button,input,textarea,select) { font-family: inherit; }
+  :is([data-ff-view], [data-ff-panel]) :is(.card,.row-between,.compare,.compare .cf,.metric,.field,.seg,.view-ctrl,.view-presets,.view-toggles,.fx-row) {
+    min-width: 0;
+  }
+  :is([data-ff-view], [data-ff-panel]) .row-between {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  :is([data-ff-view], [data-ff-panel]) .row-between > * { min-width: 0; overflow-wrap: anywhere; }
+  :is([data-ff-view], [data-ff-panel]) :is(.card,.q-form,.q-sec,.ccard,:where(#fitCard),[data-ff-card]) {
+    background: linear-gradient(160deg, rgb(94 205 219 / 5%), transparent 56%), var(--ff-panel);
+    color: var(--ff-ink);
+    border: 1px solid var(--ff-line);
+    border-radius: var(--ff-radius);
+    padding: var(--ff-pad);
+    box-shadow: var(--ff-shadow);
+    min-width: 0;
+  }
+  [data-ff-view] .card { margin-block: var(--ff-gap); }
+  [data-ff-view] :is(.card,[data-ff-card],.q-sec):where(:first-child) { margin-block-start: 0; }
+  [data-ff-view] :is(.card,[data-ff-card],.q-sec):where(:last-child) { margin-block-end: 0; }
+  [data-ff-view] :where([data-ff-grid]) { gap: var(--ff-gap); }
+  [data-ff-view] [data-ff-grid] > * { min-width: 0; margin-block: 0; }
+  [data-ff-view] .q-form .q-sec {
+    background: none;
+    box-shadow: none;
+    border: 0;
+    padding: 12px 0;
+    margin: 0;
+    border-radius: 0;
+  }
+  [data-ff-view] .q-form .q-sec + .q-sec { border-top: 1px solid var(--ff-line); }
+  [data-ff-view] :is(.q-form .q-sec h4 small,.ccard p,.q-chip small) { color: var(--ff-muted); }
+
+  /* 02. Header. Allow every flexible parent of the name to shrink. */
+  [data-ff-view] .topbar {
+    padding: max(10px, env(safe-area-inset-top)) var(--ff-gutter) 10px;
+    gap: clamp(8px, 1.2vw, 20px);
+    background: linear-gradient(180deg, #071920, #041116);
+    border-bottom: 1px solid var(--ff-line);
+    box-shadow: 0 4px 16px rgb(0 5 8 / 22%);
+    backdrop-filter: none;
+  }
+  [data-ff-view] .topbar > *, [data-ff-view] .topbar .brand-mini > * { min-width: 0; }
+  [data-ff-view] .brand-mini {
+    min-width: 0;
+    flex: 0 1 19%;
+    font-size: clamp(19px, 1.9vw, 31px);
+    line-height: 1.05;
+    color: var(--ff-ink);
+  }
+  [data-ff-view] .brand-logo {
+    width: auto;
+    max-width: 100%;
+    height: clamp(30px, 3.1vw, 48px);
+    object-fit: contain;
+    object-position: left center;
+  }
+  [data-ff-view] .topbar .hero-sub {
+    font: 600 clamp(10px, .73vw, 12px)/1.2 var(--ff-sans);
+    letter-spacing: .12em;
+    margin: 4px 0 0;
+    color: var(--ff-muted);
+  }
+  [data-ff-view] .topbar [data-ff-customer] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 0 1 clamp(9rem, 17vw, 15rem);
+    max-width: 30%;
+    padding: 5px 10px 5px 6px;
+    border-radius: 24px;
+    background: var(--ff-deep);
+    border: 1px solid var(--ff-edge);
+    margin-inline-start: auto;
+    text-align: start;
+    color: var(--ff-ink);
+  }
+  [data-ff-view] .topbar .crm-av {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ff-select);
+    color: var(--ff-cyan);
+    font: 650 .875rem/1 var(--ff-sans);
+  }
+  [data-ff-view] .topbar .crm-main,
+  [data-ff-view] .topbar [data-ff-customer] > :not(.crm-av) { min-width: 0; }
+  [data-ff-view] .topbar .crm-main :is(small,span) { font-size: .75rem; color: var(--ff-muted); line-height: 1.2; }
+  [data-ff-view] .topbar .crm-main :is(b,strong),
+  [data-ff-view] .topbar [data-ff-customer] [data-ff-name] {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ff-ink);
+    font: 650 .875rem/1.3 var(--ff-sans);
+    unicode-bidi: isolate;
+  }
+  [data-ff-view] .steps { background: var(--ff-line); }
+  [data-ff-view] .steps-fill { background: var(--ff-cyan); }
+  [data-ff-view] .scan-steps {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 3px;
+    gap: 3px;
+    background: var(--ff-deep);
+    border: 1px solid var(--ff-edge);
+    border-radius: 24px;
+    align-items: stretch;
+  }
+  [data-ff-view] .scan-steps > :is(span,button) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    background: transparent;
+    color: var(--ff-muted);
+    min-width: 0;
+    padding: 7px 6px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+    font: 550 clamp(.8125rem, .96vw, .9375rem)/1.18 var(--ff-sans);
+    box-shadow: none;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-ff-view] .scan-steps > :is(.done,[data-complete="true"]) { color: var(--ff-pass); }
+  [data-ff-view] .scan-steps > :is(.on,.active,[aria-current="step"]) {
+    color: var(--ff-ink);
+    background: linear-gradient(#10424e, #092b35);
+    border-color: var(--ff-cyan);
+    box-shadow: inset 0 1px 0 rgb(174 248 255 / 18%), 0 0 10px rgb(35 220 238 / 10%);
+    font-weight: 680;
+  }
+  [data-ff-view] .scan-steps > .done:has(:is(svg,[aria-hidden="true"]))::after { content: none; }
+
+  /* 03. Buttons, tabs and active states. Keep real enabled/disabled semantics. */
+  :is([data-ff-view],[data-ff-panel]) :is(.btn,.icon-btn,.staff-btn,.view-presets button,.view-toggles button,.q-chip,.chips button,.unit-seg button,.zchip,.zones-toggle,.seg-btn) {
+    min-width: 0;
+    min-height: 44px;
+    padding: 9px 12px;
+    border: 1px solid var(--ff-edge);
+    border-radius: var(--ff-small);
+    background: var(--ff-raised);
+    color: var(--ff-label);
+    box-shadow: var(--ff-lip);
+    font: 600 .875rem/1.24 var(--ff-sans);
+    letter-spacing: 0;
+    text-transform: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    transition: color .14s, border-color .14s, background-color .14s;
+  }
+  :is([data-ff-view],[data-ff-panel]) button.icon-btn {
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 20px;
+    line-height: 1;
+  }
+  :is([data-ff-view],[data-ff-panel]) .btn.primary {
+    color: #022129;
+    background: linear-gradient(175deg, #78edf3 0%, #37d5e3 67%, #31c6d8);
+    border-color: #80eff6;
+    box-shadow: 0 4px 13px rgb(6 196 216 / 13%), var(--ff-lip);
+    font-weight: 700;
+  }
+  :is([data-ff-view],[data-ff-panel]) .btn.ghost { background: var(--ff-input); color: var(--ff-label); }
+  :is([data-ff-view],[data-ff-panel]) .btn.link { background: transparent; color: var(--ff-cyan); border-color: transparent; box-shadow: none; }
+  :is([data-ff-view],[data-ff-panel]) .btn.big { min-height: 52px; font-size: 1rem; }
+  :is([data-ff-view],[data-ff-panel]) .seg {
+    padding: 4px;
+    margin-bottom: var(--ff-gap);
+    flex-wrap: wrap;
+    gap: 4px;
+    background: var(--ff-deep);
+    border: 1px solid var(--ff-line);
+    border-radius: var(--ff-radius);
+    box-shadow: var(--ff-lip);
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.seg,.seg.small) .seg-btn {
+    flex: 1 1 7rem;
+    padding: 8px;
+    font-size: .875rem;
+    color: var(--ff-label);
+    background: transparent;
+    border: 1px solid transparent;
+    box-shadow: none;
+  }
+  [data-ff-view] [data-ff-tools] .seg-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    text-align: start;
+    font-weight: 550;
+  }
+  [data-ff-view] [data-ff-tools] .seg-btn svg {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--ff-cyan);
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.seg .seg-btn,.view-presets button,.view-toggles button,.chips button,.q-chip,.unit-seg button,.zones-toggle,.zchip,.ccard):is(.active,.on,[aria-selected="true"],[aria-pressed="true"]) {
+    color: var(--ff-ink);
+    border-color: var(--ff-cyan);
+    background: var(--ff-select);
+    box-shadow: inset 0 1px 0 rgb(155 244 253 / 15%);
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(button,.btn):is(:disabled,[aria-disabled="true"]) {
+    cursor: not-allowed;
+    opacity: .62;
+    box-shadow: none;
+  }
+  @media (hover: hover) {
+    :is([data-ff-view],[data-ff-panel]) :is(.btn,.icon-btn,.seg .seg-btn,.view-presets button,.view-toggles button,.chips button,.q-chip,.unit-seg button):hover:not(:disabled,[aria-disabled="true"]) {
+      border-color: var(--ff-cyan);
+    }
+    :is([data-ff-view],[data-ff-panel]) .btn.primary:hover:not(:disabled,[aria-disabled="true"]) { background: #7cecf5; }
+  }
+  @media (min-width: 981px) {
+    [data-ff-view] .seg[data-ff-tools] { flex-direction: column; gap: 3px; }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn { flex: 0 0 auto; width: 100%; }
+  }
+
+  :is([data-ff-view],[data-ff-panel]) .zchip.on { outline: 1px solid var(--ff-cyan); }
+
+  /* 04. Viewer. No geometric transform or opacity is applied to the renderer. */
+  [data-ff-view] :is(.viewer,:where(#fitViewer,#designViewer),.scan3d,.fit-canvas) {
+    min-width: 0;
+    background:
+      radial-gradient(ellipse 72% 31% at 49% 84%, rgb(17 116 130 / 27%), transparent 87%),
+      radial-gradient(ellipse 62% 70% at 47% 45%, #0b2631, transparent 89%), #020c11;
+    box-shadow: inset 0 0 0 1px var(--ff-line), inset 0 1px 0 rgb(174 246 255 / 11%);
+    border-radius: var(--ff-radius);
+  }
+  [data-ff-view="fit"] #fitViewer.viewer {
+    height: clamp(340px, 51vh, 680px);
+    max-height: none;
+  }
+  [data-ff-view] .viewer-hint {
+    color: var(--ff-label);
+    font: 500 .8125rem/1.3 var(--ff-sans);
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    border-radius: 8px;
+    padding: 4px 8px;
+    background: rgb(2 13 19 / 92%);
+  }
+  [data-ff-view] .feet-labels { color: var(--ff-label); font-weight: 600; }
+  [data-ff-view] .v-label {
+    color: #f1fafc;
+    font: 550 .8125rem/1.23 var(--ff-sans);
+    font-variant-numeric: tabular-nums;
+    padding: 5px 8px;
+    border: 1px solid #407381;
+    background: rgb(3 19 26 / 96%);
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-ff-view] .v-label :is(b,strong,output) { color: #85edf3; font-weight: 650; }
+  /* Same bound labels, one DOM instance. Keep the label layer outside the clipped
+     canvas host. Compact mode also works inside a narrow desktop column. */
+  [data-ff-view] [data-ff-stage] {
+    position: relative;
+    min-width: 0;
+    container: ff-stage / inline-size;
+  }
+  [data-ff-view] [data-ff-readouts] {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+  [data-ff-view] [data-ff-readouts] .v-label { max-width: min(12rem, 48%); }
+  [data-ff-view] [data-ff-badges] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 6px;
+    margin-block: 6px;
+  }
+  [data-ff-view] [data-ff-badges] .seg { margin-block: 0; }
+  [data-ff-view] [data-ff-badges] > * { min-width: 0; max-width: 100%; }
+  [data-ff-view] [data-ff-badges] .fit-badge { width: auto; margin: 0; }
+  [data-ff-view] .view-ctrl {
+    gap: 6px;
+    padding: 6px;
+    border-radius: var(--ff-radius);
+    background: var(--ff-panel);
+    border: 1px solid var(--ff-edge);
+    box-shadow: var(--ff-shadow);
+    margin-block: var(--ff-gap);
+  }
+  [data-ff-view] :is(.view-presets,.view-toggles) {
+    gap: 5px;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  [data-ff-view] :is(.view-presets,.view-toggles) button {
+    flex: 1 1 4.25rem;
+    padding: 7px 8px;
+    font-size: .8125rem;
+    border-radius: 9px;
+  }
+  /* The existing tool groups share one row when their content fits. */
+  [data-ff-view] .view-ctrl > [data-ff-range] { flex: 0 1 auto; }
+  @media (min-width: 641px) {
+    [data-ff-view] .view-ctrl:has(> [data-ff-range]) {
+      flex-flow: row wrap;
+      align-items: center;
+    }
+    [data-ff-view] .view-ctrl:has(> [data-ff-range]) > :is(.view-presets,.view-toggles) {
+      flex: 3 1 27rem;
+    }
+    [data-ff-view] .view-ctrl:has(> [data-ff-range]) > [data-ff-range] {
+      grid-template-columns: fit-content(32%) minmax(0, 1fr) max-content;
+      flex: 1 1 13.25rem;
+      column-gap: 6px;
+    }
+    [data-ff-view] .view-ctrl > [data-ff-range] > label { grid-column: 1; font-size: .8125rem; }
+    [data-ff-view] .view-ctrl > [data-ff-range] > input[type="range"] { grid-column: 2; }
+    [data-ff-view] .view-ctrl > [data-ff-range] > :is(b,span,output) { grid-column: 3; font-size: .875rem; }
+  }
+  [data-ff-view] .gap-legend { gap: 7px 12px; font-size: .8125rem; }
+  [data-ff-view] .gap-legend > * { min-width: 0; overflow-wrap: anywhere; }
+  [data-ff-view] .gap-legend i { box-shadow: 0 0 0 1px rgb(231 250 255 / 27%); }
+
+  /* 05. Fit metrics and summaries. Status styling follows the engine's state. */
+  :is([data-ff-view],[data-ff-panel]) .metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.35rem), 1fr));
+    gap: 6px;
+    min-width: 0;
+  }
+  :is([data-ff-view],[data-ff-panel]) .metric {
+    background: var(--ff-deep);
+    border: 1px solid var(--ff-line);
+    padding: 10px 6px;
+    border-radius: var(--ff-small);
+    overflow-wrap: anywhere;
+  }
+  :is([data-ff-view],[data-ff-panel]) .metric span {
+    display: block;
+    font-size: .8125rem;
+    line-height: 1.25;
+    color: var(--ff-muted);
+  }
+  :is([data-ff-view],[data-ff-panel]) .metric b {
+    color: var(--ff-ink);
+    font: 650 clamp(1rem, 1.28vw, 1.25rem)/1.25 var(--ff-sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.015em;
+    margin-block: 3px;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.tag,.fit-badge,.badge-approx,.badge-src,.fs-pill) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--ff-label);
+    background: var(--ff-raised);
+    font-weight: 600;
+    line-height: 1.3;
+    border: 1px solid var(--ff-edge);
+  }
+  :is([data-ff-view],[data-ff-panel]) .fit-badge {
+    padding: 9px 12px;
+    font-size: .875rem;
+    border-radius: var(--ff-small);
+  }
+  :is([data-ff-view],[data-ff-panel]) .fit-badge b {
+    display: inline-block;
+    max-width: 100%;
+    font-size: clamp(1.1875rem, 1.8vw, 1.625rem);
+    letter-spacing: -.025em;
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.tag.fit-pass,.fit-badge.pass) {
+    background: var(--ff-pass-bg); color: var(--ff-pass); border-color: #317862;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.tag.warn,.tag.fit-warn,.fit-badge.warn,.badge-approx,.alert.warn) {
+    background: var(--ff-warn-bg); color: var(--ff-warn); border-color: #976b33;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.tag.fit-fail,.fit-badge.fail,[aria-invalid="true"]:is(.field,.fx-row)) {
+    background: var(--ff-fail-bg); color: var(--ff-fail); border-color: #a45662;
+  }
+  [data-ff-view] .alert.info { color: var(--ff-label); background: var(--ff-select); border-color: var(--ff-edge); }
+  [data-ff-view] button[data-ff-card] {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 46px;
+    font: 620 .9375rem/1.35 var(--ff-sans);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-ff-view] button[data-ff-card][aria-expanded="true"] { border-color: var(--ff-control); }
+  [data-ff-view] :is(details[data-ff-card],.card:has(>summary)) { width: 100%; padding: 0; }
+  [data-ff-view] :is([data-ff-card],.card) > summary {
+    cursor: pointer;
+    min-height: 46px;
+    padding: 13px var(--ff-pad);
+    color: var(--ff-ink);
+    font: 620 .9375rem/1.35 var(--ff-sans);
+    overflow-wrap: anywhere;
+    list-style-position: inside;
+  }
+  [data-ff-view] :is([data-ff-card],.card) > summary::marker { color: var(--ff-cyan); }
+  [data-ff-view] :is(details[data-ff-card],details.card)[open] { padding: 0 var(--ff-pad) var(--ff-pad); }
+  [data-ff-view] :is(details[data-ff-card],details.card)[open] > summary {
+    margin: 0 calc(-1 * var(--ff-pad)) 10px;
+    border-bottom: 1px solid var(--ff-line);
+  }
+
+  /* 06. Intake and adjustment controls. Never apply textbox chrome to a range. */
+  [data-ff-view="intake"] :is(form.card,.q-form,[data-ff-form]) {
+    width: 100%;
+    min-width: 0;
+    background: linear-gradient(145deg, rgb(39 164 183 / 9%), transparent 60%), var(--ff-panel);
+    border: 1px solid var(--ff-edge);
+    border-top-color: #4a8590;
+    padding: clamp(16px, 2vw, 32px);
+    border-radius: 20px;
+    box-shadow: var(--ff-float);
+    text-align: start;
+  }
+  [data-ff-view="intake"] :is(form.card,.q-form,[data-ff-form]) h2 { font-size: clamp(1.375rem, 2vw, 1.875rem); }
+  [data-ff-view="intake"] :is(form.card,.q-form,[data-ff-form]) .hint { text-align: start; margin: 4px 0 18px; }
+  [data-ff-view="intake"] .viewer {
+    background: radial-gradient(ellipse 50% 22% at 50% 83%, #0b4653, transparent 88%),
+                radial-gradient(ellipse at 43% 48%, #09252d, transparent 78%);
+    box-shadow: none;
+  }
+  [data-ff-view="intake"] .chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+    gap: 8px;
+    margin-top: 6px;
+  }
+  [data-ff-view="intake"] .chips button { padding: 9px 6px; min-height: 46px; }
+  [data-ff-view="intake"] .bottom-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ff-line);
+  }
+  [data-ff-view="intake"] .bottom-actions .btn { flex: 1 1 6rem; margin: 0; min-height: 48px; }
+  [data-ff-view="intake"] .bottom-actions .primary { flex: 3 1 9rem; font-size: 1rem; }
+  :is([data-ff-view],[data-ff-panel]) :is(.field,.dz-lbl,.switch,.af-wrap,.fx-in,.q-row,.fx-row label,.fit-corr label,[data-ff-range] label),
+  [data-ff-panel] :is(label,legend) {
+    color: var(--ff-label);
+    font: 600 .9375rem/1.35 var(--ff-sans);
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.field,.q-row) { margin-top: 14px; border-color: var(--ff-line); }
+  :is([data-ff-view],[data-ff-panel]) :is(.field input:not([type="range"],[type="checkbox"],[type="radio"],[type="file"],[type="hidden"],[type="color"],[type="submit"],[type="button"]),select,.search,.q-staff textarea,.fx-in input[type="number"],textarea) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 46px;
+    margin-top: 6px;
+    padding: 10px 12px;
+    background: var(--ff-input);
+    border: 1px solid var(--ff-control);
+    border-radius: var(--ff-small);
+    color: var(--ff-ink);
+    font: 450 1rem/1.35 var(--ff-sans);
+    font-variant-numeric: tabular-nums;
+    box-shadow: inset 0 2px 5px rgb(0 9 13 / 16%);
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(input,textarea)::placeholder { color: var(--ff-muted); opacity: 1; }
+  :is([data-ff-view],[data-ff-panel]) .field input:is([type="checkbox"],[type="radio"]) {
+    width: 1.25rem; height: 1.25rem; margin: 0; padding: 0;
+  }
+  :is([data-ff-view],[data-ff-panel]) .field :is(input,select,textarea)[aria-invalid="true"] { border-color: var(--ff-fail); }
+  /* A labelled range and a separate live output. The label can take a whole line. */
+  :is([data-ff-view],[data-ff-panel]) [data-ff-range] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 0;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 auto;
+    padding-inline: 5px;
+  }
+  :is([data-ff-view],[data-ff-panel]) [data-ff-range] > label { grid-column: 1 / -1; min-width: 0; }
+  :is([data-ff-view],[data-ff-panel]) [data-ff-range] > input[type="range"] { grid-column: 1; }
+  :is([data-ff-view],[data-ff-panel]) :is([data-ff-range] > :is(output,b,span),.af-wrap output,.fx-row output,.field output) {
+    grid-column: 2;
+    min-width: 5ch;
+    justify-self: end;
+    color: var(--ff-cyan);
+    font: 650 .9375rem/1.3 var(--ff-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: end;
+    flex: none;
+  }
+  /* Keep the browser's proportional track, keyboard, disabled and touch behavior. */
+  :is([data-ff-view],[data-ff-panel]) input[type="range"],
+  :is([data-ff-view],[data-ff-panel]) .field input[type="range"] {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: 44px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    box-shadow: none;
+    accent-color: var(--ff-cyan);
+    cursor: pointer;
+  }
+  :is([data-ff-view],[data-ff-panel]) input[type="range"]:disabled { cursor: not-allowed; }
+
+  /* 07. Comparison / Adjust. Set data-ff-panel on the actual portal root. */
+  [data-ff-panel][data-ff-tone="light"] {
+    color-scheme: light;
+    --ff-deep: #f0f6f8;
+    --ff-panel: #ffffff;
+    --ff-raised: #edf5f6;
+    --ff-input: #ffffff;
+    --ff-line: #c6d8dd;
+    --ff-edge: #84a5ae;
+    --ff-control: #577881;
+    --ff-ink: #0b222b;
+    --ff-label: #173b46;
+    --ff-muted: #42616b;
+    --ff-cyan: #006270;
+    --ff-select: #d6f3f6;
+    --ff-pass: #09563c;
+    --ff-pass-bg: #e0f7eb;
+    --ff-warn: #72470a;
+    --ff-warn-bg: #fff1d8;
+    --ff-fail: #932538;
+    --ff-fail-bg: #ffeced;
+  }
+  .sheet[data-ff-panel], dialog[data-ff-panel]::backdrop { background: rgb(0 7 12 / 76%); }
+  [data-ff-panel] .sheet-inner, dialog[data-ff-panel], .sheet-inner[data-ff-panel] {
+    width: min(100%, 46rem);
+    max-width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 22px clamp(14px, 2.2vw, 26px) max(24px, env(safe-area-inset-bottom));
+    background: var(--ff-panel);
+    border: 1px solid var(--ff-edge);
+    border-radius: 18px;
+    box-shadow: var(--ff-float);
+    color: var(--ff-ink);
+    text-align: start;
+  }
+  [data-ff-panel] .sheet-close { top: 10px; right: 10px; }
+  [data-ff-panel] :is(#sheetBody,.sheet-inner,dialog) > :is(h2,h3):first-child,
+  dialog[data-ff-panel] > :is(h2,h3):first-child { margin-inline-end: 48px; margin-bottom: 18px; }
+  [data-ff-panel] #sheetBody { min-width: 0; color: var(--ff-ink); overflow-wrap: anywhere; }
+  [data-ff-panel] :is(p,small,.muted,.tiny,.hint,.field small) { color: var(--ff-muted); }
+  :is([data-ff-view],[data-ff-panel]) .compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ff-gap);
+    color: var(--ff-ink);
+  }
+  :is([data-ff-view],[data-ff-panel]) .compare .cf {
+    background: var(--ff-raised);
+    color: var(--ff-ink);
+    border: 1px solid var(--ff-edge);
+    box-shadow: var(--ff-lip);
+    padding: var(--ff-pad);
+    border-radius: var(--ff-small);
+    overflow-wrap: anywhere;
+  }
+  :is([data-ff-view],[data-ff-panel]) .compare .cf :is(span,small,.muted) {
+    color: var(--ff-muted);
+    font-size: .875rem;
+    line-height: 1.4;
+  }
+  :is([data-ff-view],[data-ff-panel]) .compare .cf :is(b,strong) { color: var(--ff-ink); font-size: 1.125rem; }
+  :is([data-ff-view],[data-ff-panel]) .compare .cf :is(canvas,img,svg) { max-width: 100%; }
+  :is([data-ff-view],[data-ff-panel]) :is(.params,.fit-meas) {
+    color: var(--ff-ink);
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  :is([data-ff-view],[data-ff-panel]) :is(.params,.fit-meas) :is(th,td) {
+    color: var(--ff-label);
+    border-color: var(--ff-line);
+    overflow-wrap: anywhere;
+    padding: 9px 5px;
+  }
+  [data-ff-panel="comparison"] .params :is(th,td) { text-align: end; font-weight: 600; }
+  [data-ff-panel="comparison"] .params :is(th,td):first-child { text-align: start; font-weight: 500; }
+  :is([data-ff-view],[data-ff-panel]) .params td:last-child { color: var(--ff-ink); font-weight: 650; }
+  :is([data-ff-view],[data-ff-panel]) #fitCard .fit-meas td:first-child { color: var(--ff-muted); }
+  :is([data-ff-view],[data-ff-panel]) .params .flash td:last-child { animation: ff-change .75s ease-out; }
+  @keyframes ff-change { from { background-color: var(--ff-select); } to { background-color: transparent; } }
+  :is([data-ff-view],[data-ff-panel]) .fx-row {
+    color: var(--ff-label);
+    background: var(--ff-deep);
+    border-color: var(--ff-line);
+    padding: 12px;
+    min-width: 0;
+  }
+  :is([data-ff-view],[data-ff-panel]) .fx-row.on { border-color: var(--ff-control); background: var(--ff-raised); }
+  :is([data-ff-view],[data-ff-panel]) .fx-row.ov { background: var(--ff-warn-bg); border-color: #976b33; }
+  :is([data-ff-view],[data-ff-panel]) :is(.fx-ov,.fx-row.ov .fx-ov) { color: var(--ff-warn); }
+  :is([data-ff-view],[data-ff-panel]) .fx-in input[type="number"] { width: 6.25rem; min-height: 44px; margin: 0; }
+  :is([data-ff-view],[data-ff-panel]) :is(.af-wrap,.fit-corr,.fx-in) { min-width: 0; max-width: 100%; }
+
+  /* 08. Reflow by available width. No global overflow mask or scaling. */
+  @media (max-width: 980px) {
+    [data-ff-view] .topbar { flex-wrap: wrap; gap: 8px; }
+    [data-ff-view] .brand-mini { flex: 1 1 0; }
+    [data-ff-view] .topbar .scan-steps { order: 1; flex: 1 0 100%; max-width: 100%; }
+    [data-ff-view] .topbar [data-ff-customer] { max-width: 42%; }
+    [data-ff-view] .seg[data-ff-tools] {
+      display: grid;
+      grid-template-columns: repeat(auto-fit,minmax(min(100%, 7rem),1fr));
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn { justify-content: center; text-align: center; gap: 5px; }
+  }
+  @media (max-width: 640px), (max-height: 520px) {
+    [data-ff-view] .topbar { position: relative; }
+  }
+  @media (max-width: 640px) {
+    [data-ff-view] .topbar .scan-steps { border-radius: 13px; flex-wrap: wrap; }
+    [data-ff-view] .scan-steps > :is(span,button) {
+      flex: 1 1 min-content;
+      min-width: min-content;
+      overflow-wrap: normal;
+      flex-direction: column;
+      padding: 5px 2px;
+      gap: 2px;
+      font-size: .75rem;
+      border-radius: 9px;
+      min-height: 44px;
+    }
+    [data-ff-view] .seg[data-ff-tools] {
+      grid-template-columns: repeat(auto-fit,minmax(min(100%, 5.5rem),1fr));
+    }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn {
+      padding: 6px 4px;
+      font-size: .8125rem;
+      line-height: 1.2;
+    }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn svg[aria-hidden="true"] { display: none; }
+    [data-ff-view="fit"] #fitViewer.viewer {
+      height: clamp(228px, 71vw, 390px);
+      min-height: 0;
+    }
+    [data-ff-view="intake"] .viewer {
+      height: clamp(182px, 54vw, 264px);
+      min-height: 0;
+    }
+    [data-ff-view] .view-ctrl { position: static; inset: auto; width: 100%; max-width: 100%; transform: none; }
+    [data-ff-view] .view-ctrl :is(.view-presets,.view-toggles) { display: flex; flex-wrap: wrap; }
+    [data-ff-view] .view-ctrl :is(.view-presets,.view-toggles) button { flex: 1 1 max(4.7rem, 30%); }
+    [data-ff-view] .view-ctrl [data-ff-range] {
+      grid-template-columns: fit-content(34%) minmax(0, 1fr) max-content;
+    }
+    [data-ff-view] .view-ctrl [data-ff-range] > label { grid-column: 1; }
+    [data-ff-view] .view-ctrl [data-ff-range] > input[type="range"] { grid-column: 2; }
+    [data-ff-view] .view-ctrl [data-ff-range] > :is(b,span,output) { grid-column: 3; }
+    [data-ff-view] [data-ff-badges] > .seg { flex: 1 1 8rem; margin: 0; }
+    [data-ff-view] [data-ff-badges] .seg .seg-btn { flex: 1 1 0; padding: 6px 2px; font-size: .8125rem; }
+    [data-ff-view] [data-ff-badges] .fit-badge { flex: 1 1 auto; text-align: center; font-size: .8125rem; padding: 8px; }
+    [data-ff-view] [data-ff-badges] .fit-badge b { margin: 0; font-size: 1.0625rem; }
+    [data-ff-view] .seg[data-ff-tools] { margin-block: 0; }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn > :is(span,b) { min-width: 0; white-space: normal; }
+    [data-ff-view] [data-ff-badges] .seg.small .seg-btn { min-height: 44px; }
+    [data-ff-view] [data-ff-badges]:first-child { margin-block-start: 0; }
+    [data-ff-view] :is(.view-presets,.view-toggles) button { padding: 6px 4px; }
+    [data-ff-view] .topbar .hero-sub { letter-spacing: .07em; }
+    .sheet[data-ff-panel] .sheet-inner { border-radius: 18px 18px 0 0; }
+  }
+  @media (max-width: 430px) {
+    body[data-ff-view] { --ff-gap: 8px; --ff-gutter: 10px; --ff-pad: 12px; }
+    [data-ff-view] .topbar { padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 7px; gap: 6px; }
+    [data-ff-view] .topbar [data-ff-customer] { flex-basis: 38%; max-width: 44%; gap: 5px; padding-inline: 5px 8px; }
+    [data-ff-view] .topbar .crm-av { width: 27px; height: 27px; font-size: .8125rem; }
+    [data-ff-view] .topbar .crm-main :is(b,strong), [data-ff-view] .topbar [data-ff-customer] [data-ff-name] { font-size: .8125rem; }
+    [data-ff-view] .topbar .brand-mini { font-size: clamp(15px,4.65vw,20px); }
+    [data-ff-view] .scan-steps { gap: 2px; padding: 2px; }
+    [data-ff-view] .scan-steps > :is(span,button) { font-size: .71875rem; }
+    [data-ff-view] .seg .seg-btn { padding-inline: 5px; }
+    [data-ff-view] :is(.fit-badge,.tag,.badge-approx,.badge-src) { height: auto; white-space: normal; }
+    [data-ff-view] [data-ff-badges] > :is(.fit-badge,.tag,.badge-approx,.badge-src) {
+      position: static;
+      inset: auto;
+      transform: none;
+    }
+    [data-ff-view] .metric { padding: 9px 5px; }
+    [data-ff-view] .metric span { font-size: .75rem; }
+    [data-ff-view] .metric b { font-size: 1rem; }
+    [data-ff-view="intake"] :is(form.card,.q-form,[data-ff-form]) { padding: 15px; border-radius: var(--ff-radius); }
+    [data-ff-view] .q-form :is(.q-single,.q-multi) .q-chips { grid-template-columns: repeat(auto-fit,minmax(min(100%, 7rem),1fr)); }
+    :is([data-ff-view],[data-ff-panel]) [data-ff-range] { column-gap: 8px; }
+    :is([data-ff-view],[data-ff-panel]) .compare .cf { padding: 10px 6px; }
+  }
+  @media (max-width: 359px) {
+    [data-ff-view] .topbar .hero-sub { font-size: 10px; letter-spacing: .02em; }
+    [data-ff-view] .topbar [data-ff-customer] { padding-inline: 4px; }
+    [data-ff-view] .seg[data-ff-tools] .seg-btn { font-size: .75rem; }
+    :is([data-ff-view],[data-ff-panel]) .compare { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    [data-ff-view] [data-ff-readouts] {
+      position: static;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+      gap: 5px;
+      margin-top: 6px;
+      width: 100%;
+      height: auto;
+    }
+    [data-ff-view] [data-ff-readouts] .v-label {
+      /* Override inline coordinates written by a projection loop, only when docked. */
+      position: static !important;
+      transform: none !important;
+      translate: none !important;
+      min-width: 0;
+      width: auto;
+      max-width: 100%;
+      height: auto;
+      white-space: normal;
+      padding: 6px;
+      font-size: .8125rem;
+      line-height: 1.25;
+      text-align: center;
+      box-shadow: none;
+      text-wrap: balance;
+    }
+  }
+  @container ff-stage (max-width: 480px) {
+    [data-ff-view] [data-ff-readouts] {
+      position: static;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+      gap: 5px;
+      margin-top: 6px;
+      width: 100%;
+      height: auto;
+    }
+    [data-ff-view] [data-ff-readouts] .v-label {
+      /* Override inline coordinates written by a projection loop, only when docked. */
+      position: static !important;
+      transform: none !important;
+      translate: none !important;
+      min-width: 0;
+      width: auto;
+      max-width: 100%;
+      height: auto;
+      white-space: normal;
+      padding: 6px;
+      font-size: .8125rem;
+      line-height: 1.25;
+      text-align: center;
+      box-shadow: none;
+      text-wrap: balance;
+    }
+  }
+
+  @media (max-width: 20em) {
+    [data-ff-view] .view-ctrl [data-ff-range] { grid-template-columns: minmax(0, 1fr) max-content; }
+    [data-ff-view] .view-ctrl [data-ff-range] > label { grid-column: 1 / -1; }
+    [data-ff-view] .view-ctrl [data-ff-range] > input[type="range"] { grid-column: 1; }
+    [data-ff-view] .view-ctrl [data-ff-range] > :is(b,span,output) { grid-column: 2; }
+  }
+  [data-ff-view] [data-ff-readouts] .v-label:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  /* 09. Keyboard, motion and high contrast. */
+  :is([data-ff-view],[data-ff-panel]) [hidden]:not([hidden="until-found"]) { display: none !important; }
+  :is([data-ff-view],[data-ff-panel]) :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,
+  :is([data-ff-view],[data-ff-panel]) :is(.seg .seg-btn,.chips button,.view-presets button,.view-toggles button,.zchip,.q-chip):is(.active,.on,[aria-selected="true"],[aria-pressed="true"]):focus-visible {
+    outline: 2px solid var(--ff-cyan);
+    outline-offset: 2px;
+  }
+  @media (pointer: coarse) {
+    [data-ff-view] .scan-steps > button, [data-ff-view] .q-form .q-chip { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is([data-ff-view],[data-ff-panel]) :is(.screen.active,.sheet-inner,.params .flash td:last-child,.btn,.q-chip,.seg-btn,.v-label,.scan-steps > span,.steps-fill) {
+      transition: none;
+      animation: none;
+    }
+    :is([data-ff-view],[data-ff-panel]) :is(.btn,.q-chip):active { transform: none; }
+  }
+  @media (forced-colors: active) {
+    :is([data-ff-view],[data-ff-panel]) :is(.card,.seg-btn,.btn,.v-label,.sheet-inner,.fit-badge) { border: 1px solid CanvasText; }
+    :is([data-ff-view],[data-ff-panel]) :is(.on,.active,[aria-current="step"],[aria-pressed="true"]):is(button,.seg-btn,.scan-steps > span) { border: 2px solid Highlight; }
+    :is([data-ff-view],[data-ff-panel]) :focus-visible { outline: 2px solid Highlight; }
+  }
+}
+
+/* ================= v17.0 integration reconciliation (Fixifoot studio v16/v17 DOM) ================= */
+/* Header: the studio top bar is a 3-column grid; keep the customer capsule readable (Astra's 30% cap collapsed it to the gear). */
+[data-ff-view] .st-top.topbar [data-ff-customer] { max-width: 280px; flex: none; min-width: 0; }
+[data-ff-view] .st-top.topbar [data-ff-customer] > div { min-width: 0; }
+[data-ff-view] .st-top.topbar .st-gear { flex: none; }
+[data-ff-view] .st-top.topbar .st-brand { visibility: visible; }
+@media (max-width: 1100px) { [data-ff-view] .st-top.topbar [data-ff-customer] { max-width: 46vw; } }
+@media (max-width: 600px) {
+  [data-ff-view] .st-top.topbar [data-ff-customer] { max-width: 44vw; flex-basis: auto; padding: 4px; }
+  [data-ff-view] .st-top.topbar [data-ff-customer] b { max-width: 26vw; }
+}
+/* Intake: keep Jacky's ref4 shoe buttons on one row (desktop) and the existing Back / Continue sizing. */
+@media (min-width: 641px) { [data-ff-view="intake"] .wz-shoes4.chips { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+[data-ff-view="intake"] .wz-intake-go.bottom-actions { display: flex; }
+[data-ff-view="intake"] .wz-shoes4.chips .wz-shoe { overflow-wrap: normal; word-break: normal; padding-inline: 4px; font-size: .8125rem; }
+/* Phone/tablet intake header: the intake stepper is .st-sub (not .st-steps), so in the 2-column studio grid the
+   customer capsule landed in a 10px auto column and ran off the right edge. Put brand + capsule on row 1, steps on row 2. */
+@media (max-width: 1100px) {
+  [data-ff-view] .st-top.topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  [data-ff-view] .st-top.topbar > .st-brand { grid-column: 1; grid-row: 1; min-width: 0; }
+  [data-ff-view] .st-top.topbar > [data-ff-customer] { grid-column: 2; grid-row: 1; justify-self: end; max-width: 100%; }
+  [data-ff-view] .st-top.topbar > .scan-steps { grid-column: 1 / -1; grid-row: 2; width: 100%; max-width: 100%; }
+}
+@media (max-width: 600px) {
+  [data-ff-view] .st-top.topbar > [data-ff-customer] { max-width: 52vw; }
+  [data-ff-view] .st-top.topbar > [data-ff-customer] b { max-width: 100%; }
+}
+/* Intake phone: the decorative perspective grid floor (130% wide) spilled past the viewport; clip it at the screen edge. */
+@media (max-width: 800px) { [data-ff-view="intake"] .wz-intake-hero { overflow: clip; } }

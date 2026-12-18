@@ -515,9 +515,9 @@ export function panelHtml(sides, id = 'f3d') {
     viewerHtml() + '<div class="f3d-legend" data-legend>' + legendHtml() + '</div><div class="f3d-meta" data-meta></div></div>';
 }
 export function viewerHtml() {
-  return '<div class="viewer f3d-view" data-view><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><i></i><span>Analyzing the fit…</span></div>' +
+  return '<div class="viewer f3d-view" data-view data-ff-stage><div class="f3d-badge">360°</div><div class="f3d-busy" data-busy><i></i><span>Analyzing the fit…</span></div>' +
     '<div class="f3d-bar"><button data-f3act="spin" class="' + (S.spin ? 'on' : '') + '" aria-label="Rotate"><i>⟳</i><small>Rotate</small></button><button data-f3act="pan" aria-label="Pan"><i>✥</i><small>Pan</small></button><button data-f3act="in" aria-label="Zoom in"><i>⊕</i><small>Zoom</small></button><button data-f3act="out" aria-label="Zoom out"><i>⊖</i><small>Out</small></button><button data-f3act="explode" class="' + (S.explode ? 'on' : '') + '" aria-label="Explode"><i>⇕</i><small>Explode</small></button><button data-f3act="reset" aria-label="Reset view"><i>⌖</i><small>Reset</small></button>' +
-    '<label class="f3d-op"><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
+    '<label class="f3d-op" data-ff-range><span>Opacity</span><input type="range" min="0" max="100" step="5" data-opacity value="' + Math.round(S.opacity * 100) + '"><b data-opv>' + Math.round(S.opacity * 100) + '%</b></label></div></div>';
 }
 // mount/refresh. opts: { A, sides, customer, order, rx, onEngine(side, r), onFit(side, {m, grid, kind}) }
 export function mountFit3D(host, opts) {
