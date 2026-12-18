@@ -205,8 +205,9 @@ function topHeight(u, sn, p, kind, hw, integrate) {
     if (p.fullContact) z += k * p.archHeight * 0.22 * gauss(u, .42, .12);
   }
   z += k * p.lateralSupport * gauss(u, .40, .13) * smooth(0.2, 1, -sn);
-  const r = Math.hypot((u - .13) / .15, sn);
-  z += k * p.heelCupDepth * smooth(.62, 1.08, r) * (1 - smooth(.2, .36, u));
+  const hE = u < .17 ? Math.sqrt(Math.max(0.01, 1 - ((.17 - u) / .17) ** 2)) : 1;
+  const r = Math.hypot((u - .13) / .128, sn * hE);
+  z += k * p.heelCupDepth * smooth(.62, 1.04, r) * (1 - smooth(.2, .36, u));
   z += p.heelLift * (1 - smooth(.28, .55, u));
   const heelFade = 1 - smooth(.25, .42, u), rad = Math.PI / 180;
   z += Math.tan(p.medialPost * rad) * hw * (sn + 1) * 0.5 * heelFade;
@@ -286,8 +287,10 @@ function bottomHeight(u, p, kind, sn = 0) {
       const archH = Math.max(0, (p.archHeight || 16) + (M?.archBoost || 0) + (p.archBoost || 0));
       const archEnv = smooth(.18, .36, u) * (1 - smooth(.56, .74, u)) * smooth(-0.35, 0.75, sn);
       b += k * archH * archRatio * 0.48 * archEnv;
-      // Subtle rounded heel-rim lift so the rear cup looks sleek and thin instead of blocky
-      const heelRim = (1 - smooth(.08, .22, u)) * smooth(.72, 1.0, Math.abs(sn));
+      // Subtle rounded heel-rim lift uniformly around the entire heel perimeter (no rear V-notch)
+      const hE = u < .17 ? Math.sqrt(Math.max(0.01, 1 - ((.17 - u) / .17) ** 2)) : 1;
+      const rH = Math.hypot((u - .13) / .128, sn * hE);
+      const heelRim = (1 - smooth(.14, .26, u)) * smooth(.72, 1.02, rH);
       b += k * 1.4 * heelRim;
     }
     if (prof?.toeSpring) {
