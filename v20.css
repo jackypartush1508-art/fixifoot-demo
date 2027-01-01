@@ -606,4 +606,4 @@ html body .v21-conflict-acts .btn { min-height: 44px; width: 100%; min-width: 0;
 .v21-missing-hint { margin: 0; color: #8CB4C4 !important; font-size: 13px; line-height: 1.4; }
 #scanContinueBtn { margin-top: 8px; }
 html body #scanContinueBtn:disabled, html body #s-preview .bottom-actions [data-go="s-analysis"]:disabled { opacity: 1; background: #0A2230 !important; background-image: none !important; color: #8CB4C4 !important; border: 1px solid rgba(140, 180, 196, .35) !important; box-shadow: none !important; cursor: not-allowed; }
-@media (max-width: 360px) { .v21-conflict-acts { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .v21-conflict-acts { grid-template-columns: 1fr; } }
