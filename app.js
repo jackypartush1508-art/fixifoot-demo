@@ -1551,7 +1551,7 @@ function recordOrder(id, by, spec = null, stls = [], pay = null) {
   if (!c) { c = saveCurrentCustomer($('#custName')?.value.trim() || 'Walk-in customer', $('#custPhone')?.value.trim() || '', $('#custEmail')?.value.trim() || ''); return recordOrder(id, by, spec, stls, pay); }
   const p = ensureProduct(), lines = priceLines(currentSpec());
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
-  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_gate: g.gate, print_ok: g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
+  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_gate: g.gate, print_ok: Object.values(g.p?.feet || {}).some(f => f?.run && Object.prototype.hasOwnProperty.call(f.run, 'order_ok') || f?.verify && Object.prototype.hasOwnProperty.call(f.verify, 'order_ok')) ? Object.values(g.jobs).length > 0 && Object.values(g.jobs).every(j => j.print_ok === true) : g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
     payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
     wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
@@ -2591,7 +2591,10 @@ function syncOrderSlices(p = window.__fixiV21Print) {
       if (updated) {
         Object.assign(e, sliceSummary(e.jobs));
         const g = engineJobInfo();
-        if (Object.values(e.jobs).every(j => byJob.has(j.job_id))) e.print_ok = g.printOk;
+        if (Object.values(e.jobs).every(j => byJob.has(j.job_id))) {
+          const modern = [...byJob.values()].some(f => Object.prototype.hasOwnProperty.call(f.run || {}, 'order_ok') || Object.prototype.hasOwnProperty.call(f.verify || {}, 'order_ok'));
+          e.print_ok = modern ? Object.values(e.jobs).every(j => j.print_ok === true) : g.printOk;
+        }
         changed = true;
       }
     }
@@ -2619,7 +2622,7 @@ function staffSliceHtml() {
     const raw = f.verify && typeof f.verify === 'object' ? f.verify : (f.run || {});
     const parts = [];
     if (v.slice_status === 'pending' || v.slice_status === 'queued') {
-      const q = raw.queue_position ?? f.run?.queue_position;
+      const q = Object.prototype.hasOwnProperty.call(raw, 'queue_position') ? raw.queue_position : f.run?.queue_position;
       parts.push(num(q) && q > 0 ? 'Slicing · queue #' + q : 'Slicing');
     } else if (v.slice_status === 'done') {
       if (num(v.print_time_min)) parts.push('Print time ~' + fmt(v.print_time_min / 60) + ' h');

@@ -76,7 +76,12 @@ async function runPrintChecks(files, sides, seq, analysis) {
         foot.stl_sha256 = j.stl_sha256 ?? null;
         foot.print_gate = j.print_gate ?? null;
         foot.runPrintOk = j.print_ok === true;
-        if (foot.job_id) {
+        if (foot.job_id && has(j, 'order_ok')) {
+          // /run already contains the order decision. Verification only updates slicing details later.
+          foot.fromRun = true;
+          foot.verify = compactRun(j);
+          foot.verifyPrintOk = j.print_ok === true;
+        } else if (foot.job_id) {
           const v = await get('/jobs/' + encodeURIComponent(foot.job_id) + '/verify');
           foot.verifyStatus = v.status; foot.verify = v.json;
           if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
@@ -117,10 +122,11 @@ export function isSlicingReason(r) {
     /^slicing status unknown/i.test(r.trim())
   );
 }
+const hasCheck = f => !!f && (ok2(f.verifyStatus) || (f.fromRun === true && f.verifyStatus === undefined && ok2(f.runStatus)));
 export function footGateOk(f) {
-  if (!f || !ok2(f.runStatus) || !ok2(f.verifyStatus) || !f.verify || typeof f.verify !== 'object') return false;
+  if (!f || !ok2(f.runStatus) || !hasCheck(f) || !f.verify || typeof f.verify !== 'object') return false;
   const v = f.verify;
-  const resp = has(v, 'order_ok') ? v : (has(f.run, 'order_ok') ? f.run : v);
+  const resp = v;
   if (has(resp, 'order_ok')) {
     if (resp.order_ok !== true) return false;
     const reasons = Array.isArray(v.print_gate?.reasons) ? v.print_gate.reasons : [];
@@ -129,7 +135,7 @@ export function footGateOk(f) {
   return v.print_ok === true;
 }
 function slicingPending(f) {
-  if (!f || f.legacy || !f.job_id || !ok2(f.verifyStatus)) return false;
+  if (!f || f.legacy || !f.job_id || !hasCheck(f)) return false;
   const status = sliceStatus(f);
   return status === 'pending' || status === 'queued';
 }
@@ -315,13 +321,14 @@ export function restoreEngineSession(A, saved) {
             try {
               const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify');
               if (seq !== window.__fixiV21Seq) return d;
+              delete f.fromRun;
               f.verifyStatus = v.status; f.verify = v.json;
               f.verifyPrintOk = v.status >= 200 && v.status < 300 && !!v.json && typeof v.json === 'object' && v.json.print_ok === true;
               if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
                 if (v.json.stl_sha256) f.stl_sha256 = v.json.stl_sha256;
                 if (v.json.print_gate && typeof v.json.print_gate === 'object') f.print_gate = v.json.print_gate;
               }
-            } catch (e) { f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false; }
+            } catch (e) { delete f.fromRun; f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false; }
           }
           p.feet[s] = f;
         }
