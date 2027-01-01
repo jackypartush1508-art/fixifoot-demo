@@ -1,60 +1,144 @@
 // v21: ask the engine for pair/single diagnostics when the customer reaches the foot assessment.
 // Real engine data only: if the engine is unreachable or sends no diagnostics, nothing new is shown.
-import { engineUrl } from './engine.js';
+// v21.1: after a 2xx analysis, run POST /run per scanned foot and GET /jobs/{job_id}/verify; the order gate uses the verify result.
+import { engineUrl, engineKeyHeaders } from './engine.js';
 
 const TIMEOUT_MS = 60000;
+const RUN_TIMEOUT_MS = 180000;
 let lastKey = null, inflight = null;
+let overrides = { side: false, orientation: false };
+// Staff choices for /run side per slot: { L: { side: 'L'|'R', override: bool } }
+let sideChoice = {};
+export function setRunSideChoice(slot, side, override = false) { if (side) sideChoice[slot] = { side, override: !!override }; else delete sideChoice[slot]; lastKey = null; }
+export function resetRunSideChoices() { sideChoice = {}; }
 
-// 8001 accepts only these event types (api/kpi.py VALID_EVENTS); others would answer 422 and log a console error, so they wait for the engine.
-const KPI_ALLOWED = new Set(['scan_started', 'analysis_viewed', 'order_placed', 'reprint_requested']);
+// Engine 8001 (Stage 4b) accepts these event types (api/kpi.py VALID_EVENTS). scan_done is not accepted and stays off.
+const KPI_ALLOWED = new Set(['scan_started', 'analysis_viewed', 'order_placed', 'reprint_requested', 'model_chosen', 'pdf_downloaded', 'shared']);
 export function kpiEvent(event_type, meta) {
   if (!KPI_ALLOWED.has(event_type)) return;
   try {
     let sid = sessionStorage.getItem('fxKpiSession'); if (!sid) { sid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()); sessionStorage.setItem('fxKpiSession', sid); }
     const body = JSON.stringify({ session_id: sid, event_type, branch: localStorage.getItem('fxBranch') || undefined, model: meta?.model, meta: meta || undefined });
-    fetch(engineUrl() + '/kpi/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    fetch(engineUrl() + '/kpi/event', { method: 'POST', headers: { 'Content-Type': 'application/json', ...engineKeyHeaders() }, body, keepalive: true }).catch(() => {});
   } catch {}
 }
 
-async function post(path, fd) {
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), TIMEOUT_MS);
+export function setAnalysisOverride(kind, on = true) { overrides = { ...overrides, [kind]: !!on }; lastKey = null; }
+export function resetAnalysisOverrides() { overrides = { side: false, orientation: false }; sideChoice = {}; lastKey = null; }
+export function analysisOverrides() { return { ...overrides }; }
+
+async function post(path, fd, timeout = TIMEOUT_MS) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeout);
   try {
-    const r = await fetch(engineUrl() + path, { method: 'POST', body: fd, signal: ac.signal });
+    const r = await fetch(engineUrl() + path, { method: 'POST', body: fd, signal: ac.signal, headers: engineKeyHeaders() });
     let j = null; try { j = await r.json(); } catch {}
     return { status: r.status, json: j };
   } finally { clearTimeout(t); }
+}
+async function get(path, timeout = TIMEOUT_MS) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeout);
+  try {
+    const r = await fetch(engineUrl() + path, { method: 'GET', signal: ac.signal, cache: 'no-store', headers: engineKeyHeaders() });
+    let j = null; try { j = await r.json(); } catch {}
+    return { status: r.status, json: j };
+  } finally { clearTimeout(t); }
+}
+
+const has = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+const fire = () => { try { window.dispatchEvent(new CustomEvent('fixi-analysis', { detail: window.__fixiV21Analysis })); } catch {} };
+
+// POST /run for each scanned foot, then GET /jobs/{job_id}/verify. Result: window.__fixiV21Print.
+// Send side=auto when the analysis could not determine that slot's side reliably, so /run answers
+// "staff must choose Left or Right" and staff picks the side (instead of silently trusting the slot).
+function sideUnreliable(analysis, s, sides) {
+  const j = analysis?.json; if (!j || typeof j !== 'object') return false;
+  const w = String(j.side_warning ?? j.diagnostics?.side_warning ?? '');
+  if (sides.length === 2) return new RegExp('side of the scan in the ' + (s === 'L' ? 'left' : 'right') + ' slot could not be determined', 'i').test(w);
+  const one = j.side_warning ?? j.diagnostics?.side_warning;
+  return typeof one === 'string' && /could not be (determined|confirmed)/i.test(one);
+}
+async function runPrintChecks(files, sides, seq, analysis) {
+  const out = { pending: false, sides, feet: {}, legacy: false, seq };
+  for (const s of sides) {
+    const foot = { side: s };
+    try {
+      const fd = new FormData(); fd.append('file', files[s], s.toLowerCase() + '.stl');
+      const ch = sideChoice[s];
+      fd.append('side', ch ? ch.side : (sideUnreliable(analysis, s, sides) ? 'auto' : s));
+      if (ch?.override) fd.append('allow_side_override', 'true');
+      foot.sentSide = ch ? ch.side : (sideUnreliable(analysis, s, sides) ? 'auto' : s);
+      const r = await post('/run', fd, RUN_TIMEOUT_MS);
+      foot.runStatus = r.status; foot.run = r.json;
+      const j = r.json;
+      if (r.status >= 200 && r.status < 300 && has(j, 'print_ok')) {
+        foot.job_id = j.job_id ?? j.jobId ?? null;
+        foot.stl_sha256 = j.stl_sha256 ?? null;
+        foot.print_gate = j.print_gate ?? null;
+        foot.runPrintOk = j.print_ok === true;
+        if (foot.job_id) {
+          const v = await get('/jobs/' + encodeURIComponent(foot.job_id) + '/verify');
+          foot.verifyStatus = v.status; foot.verify = v.json;
+          if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
+            foot.verifyPrintOk = v.json.print_ok === true;
+            if (v.json.stl_sha256) foot.stl_sha256 = v.json.stl_sha256;
+            if (v.json.print_gate && typeof v.json.print_gate === 'object') foot.print_gate = v.json.print_gate;
+          } else foot.verifyPrintOk = false;
+        } else { foot.verifyStatus = 404; foot.verifyPrintOk = false; }
+      } else if (r.status >= 200 && r.status < 300) {
+        foot.legacy = true; // 2xx /run without a print_ok field: older engine
+      }
+    } catch (e) { foot.runStatus = 0; foot.error = String(e?.name || e); }
+    out.feet[s] = foot;
+  }
+  out.legacy = sides.length > 0 && sides.every(s => out.feet[s]?.legacy);
+  return out;
 }
 
 export async function fetchAnalysisDiagnostics(A, force = false) {
   const st = A.state, files = A.rawMeshFiles ? A.rawMeshFiles() : {};
   const sides = ['L', 'R'].filter(s => files[s]);
   if (!sides.length) return null;
-  const key = sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl();
+  const key = sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl() + '|o' + (overrides.side ? 1 : 0) + (overrides.orientation ? 1 : 0) + '|c' + JSON.stringify(sideChoice);
   if (key === lastKey && !force) return inflight;
   lastKey = key;
+  const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
   inflight = (async () => {
+    let d = null;
     try {
       let res;
       if (sides.length === 2) {
         const fd = new FormData(); fd.append('left_file', files.L, 'left.stl'); fd.append('right_file', files.R, 'right.stl');
+        if (overrides.side) fd.append('allow_side_override', 'true');
+        if (overrides.orientation) fd.append('allow_orientation_override', 'true');
         res = await post('/analyze-pair', fd);
       } else {
         const fd = new FormData(); fd.append('file', files[sides[0]], sides[0].toLowerCase() + '.stl'); fd.append('side', sides[0]);
         res = await post('/analyze', fd);
       }
-      window.__fixiV21Analysis = { status: res?.status ?? 0, json: res?.json ?? null, sides };
-      try { window.dispatchEvent(new CustomEvent('fixi-analysis', { detail: window.__fixiV21Analysis })); } catch {}
+      if (seq !== window.__fixiV21Seq) return null;
+      window.__fixiV21Analysis = { status: res?.status ?? 0, json: res?.json ?? null, sides, overrides: { ...overrides }, seq };
+      const ok = res?.status >= 200 && res?.status < 300;
+      window.__fixiV21Print = ok ? { pending: true, sides, feet: {}, seq } : null;
+      fire();
       const j = res?.json;
-      const d = j && typeof j === 'object' ? (j.diagnostics || j.analysis?.diagnostics || null) : null;
+      d = j && typeof j === 'object' ? (j.diagnostics || j.analysis?.diagnostics || null) : null;
       if (res?.status === 200 && d && typeof d === 'object') {
         st.diagnostics = d;
         if (j.jobId || j.job_id) st.analysisJobId = j.jobId || j.job_id;
         try { window.__fixiV20?.captureEngineDiagnostics(sides.length === 2 ? null : sides[0], j); } catch {}
         try { window.__fixiV20?.renderV20Analysis(); } catch {}
-        return d;
       }
-      return null;
-    } catch (e) { window.__fixiV21Analysis = { status: 0, error: String(e?.name || e), sides }; try { window.dispatchEvent(new CustomEvent('fixi-analysis', { detail: window.__fixiV21Analysis })); } catch {} return null; }
+      if (ok) {
+        const p = await runPrintChecks(files, sides, seq, window.__fixiV21Analysis);
+        if (seq !== window.__fixiV21Seq) return d;
+        window.__fixiV21Print = p;
+        fire();
+      }
+      return d && typeof d === 'object' ? d : null;
+    } catch (e) {
+      if (seq !== window.__fixiV21Seq) return null;
+      window.__fixiV21Analysis = { status: 0, error: String(e?.name || e), sides, seq }; window.__fixiV21Print = null; fire(); return null;
+    }
   })();
   return inflight;
 }

@@ -565,3 +565,16 @@ html body #pvSide .seg-btn:not(.active), html body #analysisSideSeg .seg-btn:not
 #rxResultTitle, .rx-title { font-family: inherit !important; font-style: normal; }
 #orderBtn:disabled { opacity: 1; background: #0A2230 !important; background-image: none !important; color: #8CB4C4 !important; box-shadow: none !important; border: 1px solid rgba(140,180,196,.25); filter: none; }
 #orderBtn:disabled::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10V7a6 6 0 1 1 12 0v3h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1h1zm2 0h8V7a4 4 0 1 0-8 0v3z'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10V7a6 6 0 1 1 12 0v3h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1h1zm2 0h8V7a4 4 0 1 0-8 0v3z'/%3E%3C/svg%3E") center/contain no-repeat; }
+
+/* v21.1: orientation / unreadable scan banners, uncertain foot highlight, staff-only engine notes */
+.v21-orient-bad { border-color: rgba(248, 113, 113, .75) !important; box-shadow: 0 0 0 2px rgba(248, 113, 113, .35); }
+.v21-gate-amber { background: rgba(251, 191, 36, .10); border-color: rgba(251, 191, 36, .45); color: #FCD34D; }
+.v21-engine-banner .btn.ghost { min-height: 44px; }
+.v21-staff-notes { margin: 8px 0 10px; font-size: 12px; line-height: 1.4; color: #8CB4C4; }
+.v21-staff-notes p { margin: 0 0 4px; overflow-wrap: break-word; }
+.v21-print-reasons { margin: 8px 0 10px; padding: 10px 12px; border-radius: 10px; background: #0A2230; border: 1px solid rgba(140, 180, 196, .35); color: #EAF6FA; font-size: 13px; line-height: 1.45; }
+.v21-print-reasons-h { margin: 0 0 6px; font-weight: 700; color: #8CB4C4; }
+.v21-print-reasons ul { margin: 0; padding-left: 18px; }
+.v21-print-reasons li { overflow-wrap: break-word; }
+.v21-side-choice { margin-top: 10px; }
+.v21-side-choice p { margin: 0 0 6px; font-weight: 600; }

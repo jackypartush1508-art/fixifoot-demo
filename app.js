@@ -19,7 +19,7 @@ import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './or
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
 import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
-import { fetchAnalysisDiagnostics, kpiEvent } from './analysis21.js'; // v21 analysis diagnostics + KPI
+import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice } from './analysis21.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
@@ -1434,7 +1434,7 @@ function recordOrder(id, by, spec = null, stls = [], pay = null) {
   if (!c) { c = saveCurrentCustomer($('#custName')?.value.trim() || 'Walk-in customer', $('#custPhone')?.value.trim() || '', $('#custEmail')?.value.trim() || ''); return recordOrder(id, by, spec, stls, pay); }
   const p = ensureProduct(), lines = priceLines(currentSpec());
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
-  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_ok: g.printOk } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
+  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_gate: g.gate, print_ok: g.printOk, jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
     payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
     wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
@@ -2115,8 +2115,8 @@ const onEnter = {
   's-catalog': renderCatalog,
   's-design': () => { if (!state.design) return show('s-catalog', false); applyDesign(); requestAnimationFrame(() => renderDesign(false)); if (!engraverReady()) loadEngraver().then(() => { if (designText() && $('#s-design').classList.contains('active')) renderDesign(true); }).catch(e => console.warn('engraver', e)); },
   's-summary': renderSummary,
-  's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); },
-  's-preview': () => { feetStatus(); requestAnimationFrame(renderFoot); },
+  's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); renderLrBanner(); renderOrientBanner(); },
+  's-preview': () => { feetStatus(); renderLrBanner(); renderOrientBanner(); requestAnimationFrame(renderFoot); },
   's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
@@ -2351,13 +2351,44 @@ window.__fixiClearSession = () => { persistReady = false; return clearSession();
 setTimeout(() => restoreSession(), 0);
 
 
-/* ---------------- v21: order gating on the engine print check (guarded until the engine sends print_ok) ---------------- */
+/* ---------------- v21.1: order gating on the engine print check (/run + /jobs/{id}/verify) ----------------
+   Locked unless the latest analysis is 2xx AND every scanned foot has a verified print_ok === true.
+   Legacy engine (2xx /run without any print_ok field): previous behaviour + staff note "Engine print check not available".
+   409 side_mismatch -> amber L/R banner. 422 orientation_uncertain -> dark rescan banner. Other 422 -> dark "couldn't read" banner.
+   Any other non-2xx / network error -> "We can't reach the fitting engine. Your scan is saved." + Try again. */
+const is2xx = st => typeof st === 'number' && st >= 200 && st < 300;
+function errCode(j) { if (!j || typeof j !== 'object') return null; const d = j.detail; return j.error || (d && typeof d === 'object' ? d.error : null) || null; }
+function analysisKind() {
+  const a = window.__fixiV21Analysis; if (!a) return 'none';
+  const j = a.json && typeof a.json === 'object' ? a.json : null;
+  if (is2xx(a.status)) return 'ok';
+  if (a.status === 409) return 'side';
+  if (a.status === 422) return errCode(j) === 'orientation_uncertain' ? 'orientation' : 'unreadable';
+  return 'unreachable';
+}
+function uncertainSlots() {
+  const a = window.__fixiV21Analysis, j = a?.json; if (!j || typeof j !== 'object') return [];
+  const u = j.uncertain_slots || (j.detail && typeof j.detail === 'object' ? j.detail.uncertain_slots : null) || [];
+  return (Array.isArray(u) ? u : []).map(x => String(x).toLowerCase().startsWith('l') ? 'L' : 'R');
+}
 function engineJobInfo() {
   const a = window.__fixiV21Analysis || null;
   const j = a?.json && typeof a.json === 'object' ? a.json : null;
-  const jobId = j ? (j.job_id ?? j.jobId ?? null) : null;
-  const hasPrintOk = !!j && Object.prototype.hasOwnProperty.call(j, 'print_ok');
-  return { a, j, jobId, hasPrintOk, printOk: hasPrintOk ? j.print_ok === true : null, sha: j ? (j.stl_sha256 ?? null) : null, unreachable: !!a && (a.status === 0 || a.status >= 500) };
+  const p = window.__fixiV21Print || null;
+  const feet = p && !p.pending ? (p.feet || {}) : {};
+  const sides = p?.sides || [];
+  const jobs = {};
+  for (const s of sides) { const f = feet[s]; if (f?.job_id) jobs[s] = { job_id: f.job_id, stl_sha256: f.stl_sha256 ?? null, print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null }; }
+  const ids = Object.keys(jobs);
+  const first = ids.length ? jobs[ids[0]] : null;
+  const legacy = !!p && !p.pending && !!p.legacy;
+  const hasPrintOk = !!p && !p.pending && !legacy && sides.length > 0;
+  const printOk = hasPrintOk ? sides.every(s => { const f = feet[s]; return f && is2xx(f.runStatus) && is2xx(f.verifyStatus) && f.verifyPrintOk === true; }) : null;
+  // worst non-2xx status from /run or verify (0 = network)
+  let badStatus = null;
+  for (const s of sides) { const f = feet[s]; if (!f || f.legacy) continue; for (const st of [f.runStatus, f.verifyStatus]) if (st !== undefined && !is2xx(st) && badStatus === null) badStatus = st; }
+  return { a, j, p, jobs, jobId: first ? first.job_id : (j ? (j.job_id ?? j.jobId ?? null) : null), hasPrintOk, printOk, legacy, badStatus,
+    sha: first ? first.stl_sha256 : null, gate: first ? first.print_gate : null, pending: !!p?.pending, unreachable: !!a && !is2xx(a.status) && analysisKind() === 'unreachable' };
 }
 function gateBox() {
   let b = $('#v21OrderGate'); if (b) return b;
@@ -2365,42 +2396,156 @@ function gateBox() {
   $('#orderBtn').insertAdjacentElement('beforebegin', b);
   return b;
 }
+const OFFLINE_BANNER = '<div class="v21-engine-banner" role="alert"><b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
+const ORIENT_MSG = "We couldn't confirm the scan orientation. Please rescan the highlighted foot.";
+const UNREAD_MSG = "We couldn't read this scan. Please rescan.";
+function staffNotesHtml() {
+  const notes = engineStaffNotes();
+  return notes.length ? '<div class="v21-staff-notes staff-only">' + notes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '';
+}
+function footReasons(s) {
+  const f = window.__fixiV21Print?.feet?.[s]; if (!f) return [];
+  const r = f.print_gate?.reasons ?? f.run?.print_gate?.reasons ?? f.verify?.print_gate?.reasons ?? [];
+  return (Array.isArray(r) ? r : []).filter(x => typeof x === 'string' && x.trim());
+}
+function printReasonsHtml() {
+  const p = window.__fixiV21Print; if (!p || p.pending) return '';
+  const items = [];
+  let choice = '';
+  for (const s of p.sides || []) {
+    const rs = footReasons(s), n = s === 'L' ? 'Left' : 'Right';
+    for (const r of rs) items.push('<li><b>' + n + ':</b> ' + esc(r) + '</li>');
+    if (rs.some(r => /staff must choose Left or Right/i.test(r))) {
+      choice += '<div class="v21-side-choice" data-slot="' + s + '"><p>' + n + ' slot: which foot is this scan?</p><div class="v21-lr-acts"><button type="button" class="btn primary" data-choose="L">Left foot</button><button type="button" class="btn primary" data-choose="R">Right foot</button></div></div>';
+    }
+  }
+  if (!items.length && !choice) return '';
+  return '<div class="v21-print-reasons staff-only"><p class="v21-print-reasons-h">Engine print check reasons (staff)</p>' + (items.length ? '<ul>' + items.join('') + '</ul>' : '') + choice + '</div>';
+}
+async function chooseRunSide(slot, side) {
+  if (!state.staff) return;
+  const label = side === 'L' ? 'Left' : 'Right';
+  // Choosing the opposite side of the slot is a deliberate staff override of the engine side check.
+  const override = side !== slot;
+  if (!confirm('Generate the ' + (slot === 'L' ? 'Left' : 'Right') + ' slot insole as a ' + label + ' foot? The print check will run again.')) return;
+  setRunSideChoice(slot, side, override);
+  window.__fixiV21Print = null;
+  try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {}
+  updateOrderGate();
+}
+function engineStaffNotes() {
+  const out = [], add = (label, v) => { if (typeof v === 'string' && v.trim() && !out.includes(label + v.trim())) out.push(label + v.trim()); };
+  const a = window.__fixiV21Analysis, j = a?.json;
+  if (j && typeof j === 'object' && is2xx(a.status)) {
+    add('Side check: ', j.side_warning ?? j.diagnostics?.side_warning);
+    add('Orientation check: ', j.orientation_warning ?? j.diagnostics?.orientation_warning);
+    for (const k of ['left', 'right']) { const x = j[k]; if (x && typeof x === 'object') { add((k === 'left' ? 'Left' : 'Right') + ' side check: ', x.side_warning ?? x.metrics?.side_warning); add((k === 'left' ? 'Left' : 'Right') + ' orientation check: ', x.orientation_warning ?? x.metrics?.orientation_warning); } }
+  }
+  const p = window.__fixiV21Print;
+  if (p && !p.pending) for (const s of p.sides || []) { const f = p.feet?.[s], r = f?.run; if (r && typeof r === 'object' && is2xx(f.runStatus)) { const n = s === 'L' ? 'Left' : 'Right'; add(n + ' side check: ', r.side_warning ?? r.diagnostics?.side_warning); add(n + ' orientation check: ', r.orientation_warning ?? r.diagnostics?.orientation_warning); } }
+  return out;
+}
 async function updateOrderGate() {
   const btn = $('#orderBtn'); if (!btn) return;
   const box = gateBox();
   const scanned = ['L', 'R'].some(s => state.feet[s]?.source === 'file');
-  if (!scanned) { btn.disabled = false; box.innerHTML = ''; return; }
+  if (!scanned) { btn.disabled = false; box.innerHTML = ''; const rb0 = $('#v21PrintReasons'); if (rb0) rb0.innerHTML = ''; return; }
   if (!window.__fixiV21Analysis) { btn.disabled = true; box.innerHTML = '<p class="v21-gate-note">Checking the fitting engine…</p>'; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} }
+  const kind = analysisKind();
   const g = engineJobInfo();
-  const banner = '<div class="v21-engine-banner" role="alert"><b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
-  if (g.unreachable || !g.a) {
-    btn.disabled = true; box.innerHTML = banner;
-  } else if (g.hasPrintOk && !g.printOk) {
-    btn.disabled = true; box.innerHTML = '<div class="v21-engine-banner" role="alert"><b>The engine print check did not pass for this pair.</b> Please ask staff to review the fit before ordering.<button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
-  } else if (g.hasPrintOk && g.printOk && !g.jobId) {
-    btn.disabled = true; box.innerHTML = banner;
+  let locked = true, html = '';
+  if (kind === 'none' || (kind === 'ok' && (!g.p || g.pending))) {
+    html = '<p class="v21-gate-note">Checking the fitting engine…</p>';
+  } else if (kind === 'side') {
+    const m = detectSideMismatch();
+    html = '<div class="v21-engine-banner v21-gate-amber" role="alert"><b>' + esc(m || 'Please check the Left and Right scans.') + '</b></div>';
+  } else if (kind === 'orientation') {
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + (state.staff ? '<button type="button" class="btn ghost" id="v21OrientAnyway">Use anyway</button>' : '') + '</div>';
+  } else if (kind === 'unreadable') {
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
+  } else if (kind === 'unreachable') {
+    html = OFFLINE_BANNER;
+  } else if (g.legacy) {
+    locked = false; html = '<p class="v21-gate-note staff-only">Engine print check not available</p>';
+  } else if (g.printOk) {
+    locked = false;
+  } else if (g.badStatus !== null && g.badStatus !== 422) {
+    html = OFFLINE_BANNER;
+  } else if (g.badStatus === 422) {
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
   } else {
-    btn.disabled = false;
-    box.innerHTML = g.hasPrintOk ? '' : '<p class="v21-gate-note staff-only">Engine print check not available</p>';
+    html = '<div class="v21-engine-banner" role="alert"><b>Your insole file needs a staff check before ordering.</b></div>';
   }
-  const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {} updateOrderGate(); };
+  btn.disabled = locked;
+  box.innerHTML = html + staffNotesHtml();
+  let rb = $('#v21PrintReasons');
+  if (!rb) { rb = document.createElement('div'); rb.id = 'v21PrintReasons'; btn.insertAdjacentElement('afterend', rb); }
+  rb.innerHTML = locked && kind === 'ok' && g.p && !g.pending && !g.legacy && !g.printOk ? printReasonsHtml() : '';
+  rb.querySelectorAll('.v21-side-choice').forEach(d => d.querySelectorAll('[data-choose]').forEach(b => { b.onclick = () => chooseRunSide(d.dataset.slot, b.dataset.choose); }));
+  box.dataset.locked = locked ? '1' : '0';
+  const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; window.__fixiV21Print = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {} updateOrderGate(); };
+  const ua = $('#v21OrientAnyway'); if (ua) ua.onclick = () => useOrientationAnyway();
+  box.querySelectorAll('.v21-side-choice').forEach(d => d.querySelectorAll('[data-choose]').forEach(b => { b.onclick = () => chooseRunSide(d.dataset.slot, b.dataset.choose); }));
+  renderOrientBanner();
 }
-window.addEventListener('fixi-analysis', () => { if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
+window.addEventListener('fixi-analysis', () => { renderLrBanner(); renderOrientBanner(); if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
 
-/* ---------------- v21: Left/Right slot safety banner (guarded; engine side-mismatch signal not shipped yet) ----------------
-   Assumed signals: HTTP 409 with { side_mismatch: ... } from /analyze-pair, or a warning text mentioning a side mismatch,
-   or /analyze-pair left/right metrics where side.detection.side (confidence >= 0.8) is the opposite foot for both slots.
-   (8001 today: side.value is the 'given' slot side; side.detection.side is the auto-detected foot, with warning 'auto-detected side X disagrees with given side Y'.) */
+function useOrientationAnyway() {
+  if (!state.staff) return;
+  if (!confirm('Use these scans anyway? The heel-to-toe orientation could not be confirmed. The order stays locked unless the engine print check passes.')) return;
+  setAnalysisOverride('orientation', true);
+  window.__fixiV21Analysis = null; window.__fixiV21Print = null;
+  fetchAnalysisDiagnostics({ state, rawMeshFiles }, true).catch(() => {}).then(() => { renderOrientBanner(); if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
+}
+function markUncertainCards() {
+  $$('.v21-orient-bad').forEach(e => e.classList.remove('v21-orient-bad'));
+  if (analysisKind() !== 'orientation') return;
+  for (const s of uncertainSlots()) {
+    const i = s === 'L' ? 0 : 1;
+    $('#scanFeet')?.children[i]?.classList.add('v21-orient-bad');
+    $('#feetStatus')?.children[i]?.classList.add('v21-orient-bad');
+    const wiz = [...document.querySelectorAll('#s-wiz .wz-foot')]; wiz[i]?.classList.add('v21-orient-bad');
+  }
+}
+function orientBannerHtml() {
+  const kind = analysisKind();
+  if (kind === 'orientation') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + (state.staff ? '<button type="button" class="btn ghost" data-orient="anyway">Use anyway</button>' : '') + '</div>';
+  if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
+  return '';
+}
+function renderOrientBanner() {
+  $$('.v21-orient-banner').forEach(b => b.remove());
+  $$('.v21-staff-notes-screen').forEach(b => b.remove());
+  markUncertainCards();
+  const html = orientBannerHtml();
+  const hosts = [];
+  const sf = $('#scanFeet'); if (sf) hosts.push(sf);
+  const fs = $('#feetStatus'); if (fs) hosts.push(fs);
+  if (html) for (const host of hosts) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; host.insertAdjacentElement('beforebegin', b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); }
+  const sec = $('#s-analysis');
+  if (html && sec) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; sec.querySelector('h2')?.after(b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); }
+  const notes = staffNotesHtml();
+  if (notes && sec) { const t = document.createElement('template'); t.innerHTML = notes; const n = t.content.firstElementChild; n.classList.add('v21-staff-notes-screen'); (sec.querySelector('.v21-orient-banner') || sec.querySelector('h2'))?.after(n); }
+}
+
+/* ---------------- v21: Left/Right slot safety banner (Stage 4b: 409 side_mismatch with suggestion swap | check_sides) ---------------- */
 let lrMismatchKept = false;
+const SWAP_MSG = 'These scans look swapped — the Left slot seems to hold a right foot.';
+const SAME_MSG = 'Both scans look like the same foot. Please check the Left and Right scans.';
+function sideSuggestion() {
+  const a = window.__fixiV21Analysis, j = a?.json; if (a?.status !== 409 || !j || typeof j !== 'object') return null;
+  const d = j.detail && typeof j.detail === 'object' ? j.detail : null;
+  return j.suggestion || d?.suggestion || (errCode(j) === 'side_mismatch' || j.side_mismatch || d?.side_mismatch ? 'swap' : 'swap');
+}
 function detectSideMismatch() {
   const a = window.__fixiV21Analysis; if (!a || lrMismatchKept) return null;
   const j = a.json && typeof a.json === 'object' ? a.json : null;
-  if (a.status === 409 && j && (j.side_mismatch || j.detail?.side_mismatch)) return 'These scans look swapped — the Left slot seems to hold a right foot.';
-  if (!j) return null;
+  if (a.status === 409) return sideSuggestion() === 'check_sides' ? SAME_MSG : SWAP_MSG;
+  if (!j || !is2xx(a.status)) return null;
   const warns = [].concat(j.warnings || [], j.left?.warnings || [], j.right?.warnings || [], j.metrics?.warnings || []).filter(w => typeof w === 'string');
-  if (warns.some(w => /side[ _-]?mismatch|swapped|wrong slot/i.test(w) || (/side_detected|side_confidence/i.test(w) && /mismatch|opposite/i.test(w)))) return 'These scans look swapped — the Left slot seems to hold a right foot.';
+  if (warns.some(w => /side[ _-]?mismatch|swapped|wrong slot/i.test(w) || (/side_detected|side_confidence/i.test(w) && /mismatch|opposite/i.test(w)))) return SWAP_MSG;
   const det = x => { const s = x?.metrics?.side || x?.side; const d = typeof s === 'object' ? s?.detection : null; if (!d || (d.side !== 'L' && d.side !== 'R')) return null; if (typeof d.confidence === 'number' && d.confidence < 0.8) return null; return d.side; };
-  if (j.left && j.right && det(j.left) === 'R' && det(j.right) === 'L') return 'These scans look swapped — the Left slot seems to hold a right foot.';
+  if (j.left && j.right && det(j.left) === 'R' && det(j.right) === 'L') return SWAP_MSG;
   return null;
 }
 function swapFeetData() {
@@ -2409,13 +2554,28 @@ function swapFeetData() {
   const fl = scanFiles.L; scanFiles.L = scanFiles.R; scanFiles.R = fl;
   scanStore.all().then(all => { if (all.R) scanStore.put('L', all.R); else scanStore.del('L'); if (all.L) scanStore.put('R', all.L); else scanStore.del('R'); }).catch(() => {});
   for (const s of ['L', 'R']) { delete modelCache?.[s]; }
-  window.__fixiV21Analysis = null; lrMismatchKept = false;
+  window.__fixiV21Analysis = null; window.__fixiV21Print = null; lrMismatchKept = false; resetAnalysisOverrides();
   try { recompute(); } catch (e) {}
   try { renderScanFeet(); syncSideSeg(); } catch (e) {}
   fetchAnalysisDiagnostics({ state, rawMeshFiles }, true).catch(() => {});
   const scr = $('.screen.active')?.id; if (scr) show(scr, false);
   try { if (scr === 's-wiz') window.FixiWizard?.enter?.(); } catch (e) {}
   renderLrBanner();
+}
+function keepSidesAsIs() {
+  if (!confirm('Keep the scans as they are? Please check that the Left slot holds the left foot.')) return;
+  setAnalysisOverride('side', true);
+  window.__fixiV21Analysis = null; window.__fixiV21Print = null;
+  renderLrBanner();
+  fetchAnalysisDiagnostics({ state, rawMeshFiles }, true).catch(() => {});
+}
+function lrBannerHtml(msg) {
+  const same = msg === SAME_MSG;
+  return '<p>' + esc(msg) + '</p>' + (same ? '' : '<div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>');
+}
+function wireLr(b) {
+  const sw = b.querySelector('[data-lr="swap"]'); if (sw) sw.onclick = () => swapFeetData();
+  const kp = b.querySelector('[data-lr="keep"]'); if (kp) kp.onclick = () => keepSidesAsIs();
 }
 function renderLrBanner() {
   const msg = detectSideMismatch();
@@ -2429,25 +2589,24 @@ function renderLrBanner() {
   if (!msg) return;
   for (const host of hosts) {
     const b = document.createElement('div'); b.className = 'v21-lr-banner'; b.setAttribute('role', 'alert');
-    b.innerHTML = '<p>' + esc(msg) + '</p><div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>';
+    b.innerHTML = lrBannerHtml(msg);
     host.insertAdjacentElement(host.id === 'scanFeet' || host.id === 'feetStatus' ? 'beforebegin' : 'afterend', b);
-    b.querySelector('[data-lr="swap"]').onclick = () => swapFeetData();
-    b.querySelector('[data-lr="keep"]').onclick = () => { if (confirm('Keep the scans as they are? Please check that the Left slot holds the left foot.')) { lrMismatchKept = true; renderLrBanner(); } };
+    wireLr(b);
   }
   renderAnalysisLrBanner();
 }
-window.addEventListener('fixi-analysis', () => renderLrBanner());
 
 // Keep the warning visible on the analysis screen, where the pair analysis is requested.
 function renderAnalysisLrBanner() {
   $('#s-analysis > .v21-lr-analysis')?.remove();
   const source = $('#scanFeet')?.previousElementSibling;
   const sec = $('#s-analysis');
-  if (!sec || !source?.classList.contains('v21-lr-banner')) return;
-  const b = source.cloneNode(true); b.classList.add('v21-lr-analysis');
+  let src = source;
+  while (src && !src.classList.contains('v21-lr-banner')) src = src.previousElementSibling;
+  if (!sec || !src) return;
+  const b = src.cloneNode(true); b.classList.add('v21-lr-analysis');
   sec.querySelector('h2')?.after(b);
-  b.querySelector('[data-lr="swap"]').onclick = () => swapFeetData();
-  b.querySelector('[data-lr="keep"]').onclick = () => source.querySelector('[data-lr="keep"]').click();
+  wireLr(b);
 }
 
 
