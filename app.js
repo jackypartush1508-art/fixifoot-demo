@@ -19,7 +19,7 @@ import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './or
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
 import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
-import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice } from './analysis21.js'; // v21 analysis diagnostics + KPI
+import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice } from './analysis21.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
@@ -2403,10 +2403,14 @@ function staffNotesHtml() {
   const notes = engineStaffNotes();
   return notes.length ? '<div class="v21-staff-notes staff-only">' + notes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '';
 }
+// Never show API parameter names (allow_side_override=true, side=auto, ...) in UI text.
+function cleanEngineText(t) {
+  return String(t).replace(/[,;]?\s*(?:but\s+)?[^.;,()]*\b(?:allow_[a-z_]+|side|scan_url|scan_b64|patient_info)\s*=\s*[^\s,;)]+/gi, '').replace(/\b[a-z]+_[a-z_]+\b/g, m => m.replace(/_/g, ' ')).replace(/\s+([.,;])/g, '$1').replace(/\(\s*\)/g, '').trim();
+}
 function footReasons(s) {
   const f = window.__fixiV21Print?.feet?.[s]; if (!f) return [];
   const r = f.print_gate?.reasons ?? f.run?.print_gate?.reasons ?? f.verify?.print_gate?.reasons ?? [];
-  return (Array.isArray(r) ? r : []).filter(x => typeof x === 'string' && x.trim());
+  return (Array.isArray(r) ? r : []).filter(x => typeof x === 'string' && x.trim()).map(cleanEngineText);
 }
 function printReasonsHtml() {
   const p = window.__fixiV21Print; if (!p || p.pending) return '';
@@ -2416,7 +2420,8 @@ function printReasonsHtml() {
     const rs = footReasons(s), n = s === 'L' ? 'Left' : 'Right';
     for (const r of rs) items.push('<li><b>' + n + ':</b> ' + esc(r) + '</li>');
     if (rs.some(r => /staff must choose Left or Right/i.test(r))) {
-      choice += '<div class="v21-side-choice" data-slot="' + s + '"><p>' + n + ' slot: which foot is this scan?</p><div class="v21-lr-acts"><button type="button" class="btn primary" data-choose="L">Left foot</button><button type="button" class="btn primary" data-choose="R">Right foot</button></div></div>';
+      const chosen = runSideChoice(s);
+      choice += '<div class="v21-side-choice" data-slot="' + s + '"><p>' + n + ' slot: which foot is this scan?</p><div class="v21-side-row" role="group" aria-label="' + n + ' slot: which foot is this scan?">' + ['L', 'R'].map(c => '<button type="button" class="btn v21-side-btn' + (chosen === c ? ' selected' : '') + '" data-choose="' + c + '" aria-pressed="' + (chosen === c) + '">' + (c === 'L' ? 'Left foot' : 'Right foot') + '</button>').join('') + '</div></div>';
     }
   }
   if (!items.length && !choice) return '';
@@ -2458,11 +2463,11 @@ async function updateOrderGate() {
     html = '<p class="v21-gate-note">Checking the fitting engine…</p>';
   } else if (kind === 'side') {
     const m = detectSideMismatch();
-    html = '<div class="v21-engine-banner v21-gate-amber" role="alert"><b>' + esc(m || 'Please check the Left and Right scans.') + '</b></div>';
+    html = '<div class="v21-engine-banner v21-gate-amber" role="alert"><b>' + esc(m || 'Please check the Left and Right scans.') + '</b>' + (m === SAME_MSG ? rescanButtonsHtml([]) : '') + '</div>';
   } else if (kind === 'orientation') {
-    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + (state.staff ? '<button type="button" class="btn ghost" id="v21OrientAnyway">Use anyway</button>' : '') + '</div>';
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" id="v21OrientAnyway">Use anyway</button>' : '') + '</div>';
   } else if (kind === 'unreadable') {
-    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
   } else if (kind === 'unreachable') {
     html = OFFLINE_BANNER;
   } else if (g.legacy) {
@@ -2472,12 +2477,12 @@ async function updateOrderGate() {
   } else if (g.badStatus !== null && g.badStatus !== 422) {
     html = OFFLINE_BANNER;
   } else if (g.badStatus === 422) {
-    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
   } else {
     html = '<div class="v21-engine-banner" role="alert"><b>Your insole file needs a staff check before ordering.</b></div>';
   }
   btn.disabled = locked;
-  box.innerHTML = html + staffNotesHtml();
+  box.innerHTML = html;
   let rb = $('#v21PrintReasons');
   if (!rb) { rb = document.createElement('div'); rb.id = 'v21PrintReasons'; btn.insertAdjacentElement('afterend', rb); }
   rb.innerHTML = locked && kind === 'ok' && g.p && !g.pending && !g.legacy && !g.printOk ? printReasonsHtml() : '';
@@ -2485,6 +2490,7 @@ async function updateOrderGate() {
   box.dataset.locked = locked ? '1' : '0';
   const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; window.__fixiV21Print = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {} updateOrderGate(); };
   const ua = $('#v21OrientAnyway'); if (ua) ua.onclick = () => useOrientationAnyway();
+  wireRescan(box);
   box.querySelectorAll('.v21-side-choice').forEach(d => d.querySelectorAll('[data-choose]').forEach(b => { b.onclick = () => chooseRunSide(d.dataset.slot, b.dataset.choose); }));
   renderOrientBanner();
 }
@@ -2507,25 +2513,59 @@ function markUncertainCards() {
     const wiz = [...document.querySelectorAll('#s-wiz .wz-foot')]; wiz[i]?.classList.add('v21-orient-bad');
   }
 }
+function rescanButtonsHtml(slots) {
+  const list = ['L', 'R'].filter(s => slots.includes(s));
+  const btns = list.length ? list.map(s => '<button type="button" class="btn primary" data-rescan="' + s + '">Rescan ' + (s === 'L' ? 'left' : 'right') + ' foot</button>') : ['<button type="button" class="btn primary" data-rescan="both">Rescan</button>'];
+  return '<div class="v21-rescan-acts">' + btns.join('') + '</div>';
+}
 function orientBannerHtml() {
   const kind = analysisKind();
-  if (kind === 'orientation') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + (state.staff ? '<button type="button" class="btn ghost" data-orient="anyway">Use anyway</button>' : '') + '</div>';
-  if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b></div>';
+  if (kind === 'orientation') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" data-orient="anyway">Use anyway</button>' : '') + '</div>';
+  if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
   return '';
+}
+// Clear a slot so a new upload is needed, go to the scan screen and highlight that slot.
+function rescanSlot(which) {
+  const slots = which === 'both' ? ['L', 'R'] : [which];
+  for (const s of slots) {
+    delete state.feet[s]; delete state.uploaded?.[s]; delete state.rawScans?.[s]; delete scanFiles[s];
+    if (state.nudge) delete state.nudge[s];
+    scanStore.del(s);
+    delete modelCache?.[s];
+  }
+  state.side = slots[0];
+  window.__fixiV21Analysis = null; window.__fixiV21Print = null; lrMismatchKept = false; resetAnalysisOverrides();
+  try { recompute(); } catch (e) {}
+  show('s-scan');
+  try { syncSideSeg(); } catch (e) {}
+  renderLrBanner(); renderOrientBanner(); updateContinueDemotion();
+  const card = $('#scanFeet')?.children[slots[0] === 'L' ? 0 : 1];
+  if (card) { card.classList.add('v21-rescan-focus'); card.setAttribute('tabindex', '-1'); try { card.focus({ preventScroll: true }); } catch (e) {} card.scrollIntoView({ block: 'center' }); }
+  try { $('#uploadLbl')?.focus({ preventScroll: true }); } catch (e) {}
+}
+function wireRescan(root) {
+  (root || document).querySelectorAll('[data-rescan]').forEach(b => { b.onclick = () => rescanSlot(b.dataset.rescan); });
+}
+function rescanBannerActive() {
+  const k = analysisKind();
+  if (k === 'orientation' || k === 'unreadable') return true;
+  return detectSideMismatch() === SAME_MSG;
+}
+function updateContinueDemotion() {
+  const b = $('#s-analysis .bottom-actions [data-go="s-health"]'); if (!b) return;
+  b.classList.toggle('v21-demoted', rescanBannerActive());
 }
 function renderOrientBanner() {
   $$('.v21-orient-banner').forEach(b => b.remove());
-  $$('.v21-staff-notes-screen').forEach(b => b.remove());
   markUncertainCards();
   const html = orientBannerHtml();
+  setTimeout(updateContinueDemotion, 0);
   const hosts = [];
   const sf = $('#scanFeet'); if (sf) hosts.push(sf);
   const fs = $('#feetStatus'); if (fs) hosts.push(fs);
-  if (html) for (const host of hosts) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; host.insertAdjacentElement('beforebegin', b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); }
+  if (html) for (const host of hosts) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; host.insertAdjacentElement('beforebegin', b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
   const sec = $('#s-analysis');
-  if (html && sec) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; sec.querySelector('h2')?.after(b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); }
-  const notes = staffNotesHtml();
-  if (notes && sec) { const t = document.createElement('template'); t.innerHTML = notes; const n = t.content.firstElementChild; n.classList.add('v21-staff-notes-screen'); (sec.querySelector('.v21-orient-banner') || sec.querySelector('h2'))?.after(n); }
+  if (html && sec) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; sec.querySelector('h2')?.after(b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
 }
 
 /* ---------------- v21: Left/Right slot safety banner (Stage 4b: 409 side_mismatch with suggestion swap | check_sides) ---------------- */
@@ -2571,11 +2611,12 @@ function keepSidesAsIs() {
 }
 function lrBannerHtml(msg) {
   const same = msg === SAME_MSG;
-  return '<p>' + esc(msg) + '</p>' + (same ? '' : '<div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>');
+  return '<p>' + esc(msg) + '</p>' + (same ? rescanButtonsHtml([]) : '<div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>');
 }
 function wireLr(b) {
   const sw = b.querySelector('[data-lr="swap"]'); if (sw) sw.onclick = () => swapFeetData();
   const kp = b.querySelector('[data-lr="keep"]'); if (kp) kp.onclick = () => keepSidesAsIs();
+  wireRescan(b);
 }
 function renderLrBanner() {
   const msg = detectSideMismatch();
@@ -2586,6 +2627,7 @@ function renderLrBanner() {
   const wiz = $('#s-wiz'); if (wiz && wiz.classList.contains('active')) { const h = [...wiz.querySelectorAll('h2')].find(x => /foot scan/i.test(x.textContent)); if (h) hosts.push(h.nextElementSibling || h); }
   $$('.v21-lr-banner').forEach(b => b.remove());
   document.body.classList.toggle('v21-lr-mismatch', !!msg);
+  setTimeout(updateContinueDemotion, 0);
   if (!msg) return;
   for (const host of hosts) {
     const b = document.createElement('div'); b.className = 'v21-lr-banner'; b.setAttribute('role', 'alert');

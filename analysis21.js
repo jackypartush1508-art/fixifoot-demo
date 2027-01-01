@@ -11,6 +11,7 @@ let overrides = { side: false, orientation: false };
 let sideChoice = {};
 export function setRunSideChoice(slot, side, override = false) { if (side) sideChoice[slot] = { side, override: !!override }; else delete sideChoice[slot]; lastKey = null; }
 export function resetRunSideChoices() { sideChoice = {}; }
+export function runSideChoice(slot) { return sideChoice[slot] ? sideChoice[slot].side : null; }
 
 // Engine 8001 (Stage 4b) accepts these event types (api/kpi.py VALID_EVENTS). scan_done is not accepted and stays off.
 const KPI_ALLOWED = new Set(['scan_started', 'analysis_viewed', 'order_placed', 'reprint_requested', 'model_chosen', 'pdf_downloaded', 'shared']);
