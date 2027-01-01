@@ -723,6 +723,10 @@ export async function approveGcode(jobId, by) {
         target.gcodeApprovalError='Staff key missing or wrong';
         return {ok:false,needsStaffKey:true,error:target.gcodeApprovalError};
       }
+      if(r.status===503){
+        target.gcodeApprovalError='G-code approval is not set up on the engine yet. Ask the engine admin to configure the staff key.';
+        return {ok:false,error:target.gcodeApprovalError};
+      }
       if(r.status===404){
         target.gcodeApprovalError='G-code approval failed: the job was not found on the engine. Run the print check again.';
         return {ok:false,error:target.gcodeApprovalError};
