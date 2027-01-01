@@ -252,3 +252,6 @@
 #s-analysis .v20-choose-other { appearance: none; flex: 0 0 auto; background: transparent !important; border: 0 !important; box-shadow: none !important; color: #38BDF8 !important; font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 8px 4px; margin: 0; min-height: 36px; cursor: pointer; }
 #s-analysis .v20-choose-other:hover { color: #22D3EE !important; }
 #s-analysis .v20-choose-other:focus-visible { outline: 2px solid #22D3EE; outline-offset: 2px; }
+
+/* center helper text under dock CTA (designer) */
+#s-analysis .bottom-actions p.center{text-align:center!important;width:100%;align-self:center}
