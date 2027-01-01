@@ -76,3 +76,5 @@
 }
 /* v19.14 — keep the FIXIFOOT logo in the header on the welcome screen (no hero logo there anymore) */
 .on-welcome .brand-logo { visibility: visible !important; }
+/* v19.15 — single Staff/Customer switch on every viewport (topbar button stays) */
+body.staff #modeBanner #mbCust { display: none !important; }
