@@ -677,7 +677,7 @@ function doneHtml() {
     '<button class="btn primary big wz-wide" id="wzAgain">＋ Next customer</button><button class="btn ghost big wz-wide" id="wzFiles">⬇ Print files (' + d.stls.length + ')</button><button class="btn ghost big wz-wide" id="wzOrders">Go to orders</button></div>';
 }
 function bindDone() {
-  $('#wzAgain').onclick = () => { reset(); freshState(); render(); };
+  $('#wzAgain').onclick = async () => { reset(); freshState(); try { await window.__fixiClearSession?.(); } catch (e) {} render(); }; // v21: next customer clears the saved session
   $('#wzFiles').onclick = () => (W.stls || []).forEach((s, i) => setTimeout(() => A.download(s.name, s.data, 'model/stl'), i * 400));
   $('#wzOrders').onclick = () => { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=board]')?.click(), 50); };
 }

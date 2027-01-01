@@ -185,7 +185,8 @@ function show(id, push = true) {
   const step = SCREENS.indexOf(id);
   $('#stepsFill').style.width = (step < 0 ? 100 : step / (SCREENS.length - 1) * 100) + '%';
   const STAGE_MAP = { 's-catalog': [1, 'Choose'], 's-products': [1, 'Choose'], 's-design': [2, 'Design'], 's-summary': [2, 'Design'], 's-scan': [3, 'Scan'], 's-preview': [3, 'Scan'], 's-analysis': [4, 'Assessment'], 's-health': [4, 'Assessment'], 's-result': [5, 'Your pair'], 's-order': [5, 'Your pair'] };
-  const st = STAGE_MAP[id];
+  let st = STAGE_MAP[id];
+  if (id === 's-products' && Object.keys(state.feet).length) st = [5, 'Your pair']; // v21: model choice after the assessment
   const rail = $('#stepRail'), lbl = $('#stepLabel');
   if (rail) {
     rail.classList.toggle('hidden', !st || state.staff);
@@ -2329,5 +2330,11 @@ const _showPersist = show;
 const _obsScreens = new MutationObserver(scheduleSave);
 $$('.screen').forEach(sc => _obsScreens.observe(sc, { attributes: true, attributeFilter: ['class'] }));
 async function startNewOrder() { persistReady = false; await clearSession(); location.reload(); }
-$('#restartBtn').onclick = () => startNewOrder();
+$('#restartBtn').onclick = () => {
+  sheet(`<h3>Start a new order?</h3><p class="muted">The current scan and choices will be cleared.</p><div class="v21-confirm"><button type="button" class="btn primary big" id="v21NewCancel">Cancel</button><button type="button" class="btn big v21-danger" id="v21NewClear">Clear &amp; start new</button></div>`);
+  $('#v21NewCancel').onclick = () => $('#sheet').classList.add('hidden');
+  $('#v21NewClear').onclick = () => startNewOrder();
+  setTimeout(() => $('#v21NewCancel')?.focus(), 50);
+};
+window.__fixiClearSession = () => { persistReady = false; return clearSession(); };
 setTimeout(() => restoreSession(), 0);
