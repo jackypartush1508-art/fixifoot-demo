@@ -232,11 +232,137 @@ function setDockModel(sec, model) {
   }
 }
 
+// Customer-facing explanations stay tied to the engine finding. Raw engine wording remains available to staff.
+function customerSummary(d) {
+  const raw = sentenceOf(d);
+  if (!raw) return '';
+  const score = num(d.foot_health_score);
+  const band = String(d.score_band || (score != null ? scoreBandByRange(score) : ''));
+  const single = /^Your (left|right) foot scores/i.test(raw);
+  const feet = single ? 'Your ' + raw.match(/^Your (left|right) foot/i)[1].toLowerCase() + ' foot' : 'Your feet';
+  const pair = single ? 'Your custom insole' : 'Your custom pair';
+  if (/supination/i.test(raw)) return (single ? feet + ' has a high arch, which puts more pressure on the outer edge.' : 'Your high arches put more pressure on the outer edges of your feet.') + ' ' + pair + ' will add cushioning and spread that pressure more evenly.';
+  if (/overpronat|pronat/i.test(raw)) {
+    if (/needs support|higher strain|critical/i.test(band) || (score != null && score < 60)) return single ? feet + ' needs extra support. Your custom insole will help keep each step stable and balanced.' : 'Your feet need extra support. Your custom pair will help keep each step stable and balanced.';
+    return feet + (single ? ' rolls' : ' roll') + ' slightly inward. ' + pair + ' will help support your ' + (single ? 'arch.' : 'arches.');
+  }
+  if (/left-to-right|asymmetr/i.test(raw)) return 'Your left and right feet are different. Each custom insole will be shaped to fit its own foot.';
+  if (/cushioning will unload|heel/i.test(raw) && /heel/i.test(raw)) return 'Your scan shows extra pressure on your heel. ' + pair + ' will add cushioning there.';
+  if (/unload.*metatarsal|forefoot/i.test(raw)) return 'Your scan shows extra pressure on the ball of your foot. ' + pair + ' will add cushioning there.';
+  if (/midfoot/i.test(raw)) return 'Your scan shows extra pressure in the middle of your foot. ' + pair + ' will help support your arch.';
+  if (/needs support|support/i.test(band) || (score != null && score < 60)) return feet + (single ? ' needs' : ' need') + ' extra support. ' + pair + ' will be made to fit your scan.';
+  if (/fair/i.test(band)) return feet + (single ? ' is' : ' are') + ' in a fair range. ' + pair + ' will be made to fit your scan.';
+  if (/optimal|good/i.test(band) || (score != null && score >= 60)) return feet + (single ? ' is' : ' are') + ' well aligned. ' + pair + ' will be made to fit your scan.';
+  return pair + ' will be made to fit your scan.';
+}
+function customerFinding(f) {
+  const id = String(f.id || '').toLowerCase();
+  const title = String(f.title || ''), value = String(f.value || ''), note = String(f.note || '');
+  const out = { title, value, note };
+  if (id === 'alignment' || /arch.*alignment/i.test(title)) {
+    if (/overpronat|pronat/i.test(value + ' ' + note)) {
+      out.value = /mild/i.test(value) ? 'Mild Inward Roll' : 'Inward Roll';
+      out.note = /mild/i.test(value) ? 'Your foot rolls slightly inward as you walk. Your insole will add gentle support under your arch.' : 'Your arch flattens inward when you stand or walk. Your insole will support your arch and help keep your step steady.';
+    } else if (/supinat|high.*arch/i.test(value + ' ' + note)) {
+      out.value = 'High Arch'; out.note = 'Your high arch puts more pressure on the outer edge of your foot. Your insole will add cushioning to spread that pressure.';
+    } else if (/neutral/i.test(value)) {
+      out.value = 'Balanced Arch'; out.note = 'Your arch is well aligned. Your insole will cushion your foot while keeping this natural alignment.';
+    } else { out.value = title === 'Arch & Alignment' ? 'See your arch results' : value; out.note = 'Your insole will support your arch based on your scan.'; if (out.value === 'See your arch results') out.value = 'Arch support'; }
+  } else if (id === 'load' || /load point/i.test(title)) {
+    out.title = 'Where Your Foot Takes Pressure';
+    if (/heel/i.test(value + ' ' + note)) {
+      out.value = value.replace(/Heel Impact Zone/i, 'Heel');
+      out.note = /concentrated|high/i.test(note) ? 'Your heel takes a lot of pressure. Your insole will cushion your heel to soften each step.' : /even/i.test(note) ? 'Pressure on your heel is even.' : 'Your insole will cushion and support your heel.';
+    } else if (/forefoot|metatarsal/i.test(value + ' ' + note)) {
+      out.value = value.replace(/Forefoot Ball Zone/i, 'Ball of Foot');
+      out.note = /elevated|high/i.test(note) ? 'The ball of your foot takes extra pressure. Your insole will help spread this pressure across your foot.' : /balanced/i.test(note) ? 'Weight is balanced across the ball of your foot.' : 'Your insole will support the ball of your foot for more comfortable steps.';
+    } else if (/midfoot|arch/i.test(value + ' ' + note)) {
+      out.value = value.replace(/Midfoot Arch Support/i, 'Middle of Foot');
+      out.note = /collapse/i.test(note) ? 'The middle of your foot flattens under your weight. Your insole will support this area.' : /healthy/i.test(note) ? 'The middle of your foot takes a healthy share of your weight.' : 'Your insole will support the middle of your foot and spread your weight more evenly.';
+    } else { out.value = 'See pressure results'; out.note = 'Your insole will spread pressure based on your scan.'; }
+  } else if (id === 'asymmetry' || /left vs right/i.test(title)) {
+    out.value = value.replace(/Notable Asymmetry/i, 'Noticeable Difference').replace(/Mild Asymmetry/i, 'Slight Difference').replace(/Balanced L\/R/i, 'Similar Feet');
+    const arch = note.match(/^(left|right) arch sits ([\d.]+) mm lower/i);
+    const len = note.match(/^(left|right) foot measures ([\d.]+) mm longer/i);
+    if (arch) out.note = 'Your ' + arch[1].toLowerCase() + ' arch is ' + arch[2] + ' mm lower. Each insole is shaped for its own foot.';
+    else if (len) out.note = 'Your ' + len[1].toLowerCase() + ' foot is ' + len[2] + ' mm longer. Each insole is sized for its own foot.';
+    else if (/closely matched/i.test(note)) out.note = 'Your left and right feet are very similar.';
+    else if (/load balance/i.test(note)) out.note = 'Your left and right feet carry weight differently. Each insole is shaped for its own foot.';
+    else out.note = /asymmetr/i.test(value) ? 'Your left and right feet are different. Each insole is shaped for its own foot.' : 'Each insole is shaped for its own foot.';
+    if (!/^(Noticeable Difference|Slight Difference|Similar Feet)$/.test(out.value)) out.value = 'Difference between feet';
+  } else if (id === 'support_fit') {
+    out.title = 'Expected Arch Contact';
+    out.value = value.replace(' -> ', ' to ').replace(/Arch Contact/i, 'of arch supported');
+    out.note = note ? 'Your custom insole will support more of your arch.' : '';
+  } else {
+    out.title = 'Scan Finding';
+    out.value = 'Custom support';
+    out.note = 'Your insole will be made to fit your scan.';
+  }
+  if (!note) out.note = '';
+  return out;
+}
+function customerOffload(o) {
+  if (o.id.includes('heel')) return 'Heel Cushioning';
+  if (o.id.includes('met')) return 'Ball of Foot Support';
+  return 'Extra Support';
+}
+export function customerRecommendation(rec) {
+  const raw = String(rec?.reason || rec?.why || '').trim();
+  if (!raw) return '';
+  const model = String(rec?.model || rec?.id || '').toLowerCase();
+  if (/long hours of standing/i.test(raw) || (model === 'work' && /heel stabilization/i.test(raw))) return 'This model adds support for your heels and arches during long hours of standing and walking.';
+  if (/dynamic heel cradle/i.test(raw)) return 'This model cushions impact and helps keep your steps steady during active movement.';
+  if (/balanced total-contact/i.test(raw)) return 'This model supports your arches throughout the day and fits everyday shoes.';
+  if (model === 'work') return 'This model is recommended for the support your feet need.';
+  if (model === 'sport') return 'This model is recommended for the cushioning your feet need.';
+  if (model === 'everyday') return 'This model is recommended for everyday comfort based on your scan.';
+  return 'This model is recommended based on your scan.';
+}
+function roleText(tag, cls, customer, raw) {
+  const c = customer == null ? '' : String(customer), r = raw == null ? '' : String(raw);
+  const base = cls ? cls + ' ' : '';
+  if (c === r) return c ? '<' + tag + (cls ? ' class="' + cls + '"' : '') + '>' + esc(c) + '</' + tag + '>' : '';
+  return (c ? '<' + tag + ' class="' + base + 'cust-only">' + esc(c) + '</' + tag + '>' : '') +
+    (r ? '<' + tag + ' class="' + base + 'staff-only">' + esc(r) + '</' + tag + '>' : '');
+}
+
+function assessmentUnavailable() {
+  const st = A()?.state; if (!st) return false;
+  const sides = LR.filter(s => st.feet?.[s]);
+  if (!sides.length) return false;
+  const analysis = window.__fixiV21Analysis;
+  const success = !!analysis && analysis.status >= 200 && analysis.status < 300;
+  const scanned = sides.some(s => st.feet[s]?.source === 'file');
+  if (!scanned) return !!analysis && !success;
+  if ((st.pendingRescan || []).some(s => !st.feet?.[s])) return true;
+  if (!success) return true;
+  const sig = sides.map(s => s + ':' + (st.feet[s]?.source || '') + ':' + (st.feet[s]?.mapId || '') + ':' + (st.feet[s]?.file || '')).join('|');
+  return !!analysis.scanSignature && analysis.scanSignature !== sig;
+}
+
+export function syncAssessmentVisibility() {
+  const sec = $('#s-analysis'); if (!sec || !A()?.state) return false;
+  const unavailable = assessmentUnavailable();
+  sec.classList.toggle('v21-no-results', unavailable);
+  let placeholder = $('#v21ResultsPlaceholder');
+  if (!placeholder && unavailable) {
+    placeholder = document.createElement('p');
+    placeholder.id = 'v21ResultsPlaceholder';
+    placeholder.className = 'muted';
+    placeholder.textContent = 'Results appear after a successful scan';
+    const dock = sec.querySelector(':scope > .bottom-actions');
+    if (dock) dock.before(placeholder); else sec.appendChild(placeholder);
+  }
+  if (placeholder) placeholder.classList.toggle('hidden', !unavailable);
+  return unavailable;
+}
 export function renderV20Analysis() {
   const sec = $('#s-analysis'); if (!sec || !A()?.state) return;
   let host = $('#v20Diag');
   if (!host) { host = document.createElement('div'); host.id = 'v20Diag'; host.className = 'v20-diag'; sec.querySelector('h2')?.after(host); }
-  const D = getDiagnostics();
+  const unavailable = syncAssessmentVisibility();
+  const D = unavailable ? null : getDiagnostics();
   const share = ensureShareBars();
   if (share.analysis) {
     const bar = share.analysis, dock = sec.querySelector(':scope > .bottom-actions');
@@ -271,7 +397,7 @@ export function renderV20Analysis() {
       (score != null ? '<div class="v20-score" role="img" aria-label="Foot Health Score ' + Math.round(score) + ' out of 100">' + ringSvg(score) + '<div class="v20-score-val"><b style="color:' + scoreColor(score) + '">' + Math.round(score) + '</b><small>/100</small></div></div>' : '') +
       '<div class="v20-hero-txt"><span class="v20-kicker">Foot Health Score</span>' +
       (band ? '<h3 class="v20-band"' + (score != null ? ' style="color:' + scoreColor(score) + '"' : '') + '>' + esc(band) + '</h3>' : '') +
-      (sentence ? '<p class="v20-sentence">' + esc(sentence) + '</p>' : '') +
+      (sentence ? roleText('p', 'v20-sentence', customerSummary(d), sentence) : '') +
       '</div>' +
       (sides.length > 1 && (ls != null || rs != null) ? '<div class="v20-sidescore">' + (ls != null ? '<span class="v20-sidechip">Left <b>' + Math.round(ls) + '</b></span>' : '') + (rs != null ? '<span class="v20-sidechip">Right <b>' + Math.round(rs) + '</b></span>' : '') + '</div>' : '') +
       '</div></section>';
@@ -296,8 +422,9 @@ export function renderV20Analysis() {
         if (mm(asym.width_diff_mm)) bits.push('Width difference ' + mm(asym.width_diff_mm));
         if (bits.length) extra += '<p class="v20-f-delta">' + bits.map(esc).join(' · ') + '</p>';
       } else if (isBal && bal) extra += '<p class="v20-f-delta">' + bal.map(esc).join(' · ') + ' <small>(measured from scan)</small></p>';
-      if (isLoad && offs.length) extra += '<div class="v20-pills">' + offs.map(o => '<span class="v20-pill">' + esc(o.label) + '</span>').join('') + '</div>';
-      return '<article class="v20-find st-' + esc(st || 'info') + '"><span class="v20-f-title">' + esc(f.title || '') + '</span><b class="v20-f-value">' + esc(f.value || '') + '</b>' + (f.note ? '<p class="v20-f-note">' + esc(f.note) + '</p>' : '') + extra + '</article>';
+      if (isLoad && offs.length) extra += '<div class="v20-pills">' + offs.map(o => roleText('span', 'v20-pill', customerOffload(o), o.label)).join('') + '</div>';
+      const cf = customerFinding(f);
+      return '<article class="v20-find st-' + esc(st || 'info') + '">' + roleText('span', 'v20-f-title', cf.title, f.title || '') + roleText('b', 'v20-f-value', cf.value, f.value || '') + roleText('p', 'v20-f-note', cf.note, f.note || '') + extra + '</article>';
     }).join('') + '</section>';
   }
 
@@ -308,8 +435,8 @@ export function renderV20Analysis() {
   let recH = '';
   if (model) {
     recH = '<section class="v20-rec" aria-label="Recommended model"><div class="v20-rec-txt"><span class="v20-kicker">Recommended for your feet</span><h3>' + esc(model.label) + '</h3>' +
-      (rec.reason ? '<p>' + esc(rec.reason) + '</p>' : '') +
-      (offs.length ? '<div class="v20-pills">' + offs.map(o => '<span class="v20-pill" title="' + esc(o.reason) + '">+ ' + esc(o.label) + '</span>').join('') + '</div>' : '') +
+      (rec.reason ? roleText('p', '', customerRecommendation(rec), rec.reason) : '') +
+      (offs.length ? '<div class="v20-pills">' + offs.map(o => roleText('span', 'v20-pill', '+ ' + customerOffload(o), '+ ' + o.label)).join('') + '</div>' : '') +
       '</div><button type="button" class="v20-choose-other" data-v20other>Choose a different model</button></section>';
   }
   host.innerHTML = hero + finds + cmp + recH;
@@ -357,9 +484,9 @@ export function summaryText() {
   if (D) {
     const d = D.d, s = num(d.foot_health_score);
     if (s != null) lines.push('Foot Health Score: ' + Math.round(s) + '/100' + (d.score_band ? ' (' + d.score_band + ')' : ''));
-    findingsOf(d.recommendation).forEach(f => lines.push('• ' + [f.title, f.value].filter(Boolean).join(': ')));
+    findingsOf(d.recommendation).map(customerFinding).forEach(f => lines.push('• ' + [f.title, f.value].filter(Boolean).join(': ')));
     const m = modelOf(d.recommendation); if (m) lines.push('Recommended model: ' + m.label);
-    offloadsOf(d.recommendation).forEach(x => lines.push('Suggested: ' + x.label));
+    offloadsOf(d.recommendation).forEach(x => lines.push('Suggested: ' + customerOffload(x)));
   } else {
     const st = A().state, sides = LR.filter(s => st.feet?.[s]);
     sides.forEach(s => { const f = st.feet[s]; lines.push(sideName(s) + ' foot: ' + A().R.ARCH_FRIENDLY[A().archOf(s)] + (isNum(f.length) ? ' · ' + f.length + ' mm' : '')); });
@@ -390,11 +517,11 @@ function pdfHtml() {
     '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment</h1></div>' +
     '<div class="v20p-meta">' + (o.name ? '<div><small>Customer</small><b>' + esc(o.name) + '</b></div>' : '') + '<div><small>Date</small><b>' + g.issued + '</b></div>' + (o.orderId ? '<div><small>Order</small><b>' + esc(o.orderId) + '</b></div>' : '') + '</div></header>' +
     (score != null || findings.length || model ? '<section class="v20p-band">' + (score != null ? '<div class="v20p-scorebox">' + ring + '<div><small>Foot Health Score</small>' + (d.score_band ? '<b class="v20p-bandlbl">' + esc(d.score_band) + '</b>' : '') + (sides.length > 1 && (ls != null || rs != null) ? '<span>' + (ls != null ? 'Left ' + Math.round(ls) : '') + (ls != null && rs != null ? ' · ' : '') + (rs != null ? 'Right ' + Math.round(rs) : '') + '</span>' : '') + '</div></div>' : '') +
-      (findings.length ? '<div class="v20p-finds">' + findings.map(f => '<div><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b>' + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>' : '') +
-      (model ? '<div class="v20p-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (d.recommendation?.reason ? '<p>' + esc(d.recommendation.reason) + '</p>' : '') + (offs.length ? '<div>' + offs.map(x => '<span class="v20p-pill">' + esc(x.label) + '</span>').join('') + '</div>' : '') + '</div>' : '') +
+      (findings.length ? '<div class="v20p-finds">' + findings.map(f => customerFinding(f)).map(f => '<div><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b>' + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>' : '') +
+      (model ? '<div class="v20p-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (d.recommendation?.reason ? '<p>' + esc(customerRecommendation(d.recommendation)) + '</p>' : '') + (offs.length ? '<div>' + offs.map(x => '<span class="v20p-pill">' + esc(customerOffload(x)) + '</span>').join('') + '</div>' : '') + '</div>' : '') +
     '</section>' : '') +
     '<section class="v20p-cmp"><h2>Left &amp; Right comparison</h2><div class="v20p-lrs">' + meas + '</div>' +
-      (asym?.summary ? '<p class="v20p-asym">' + esc(asym.summary) + '</p>' : '') +
+      (asym?.summary ? '<p class="v20p-asym">' + esc(customerFinding({ id: 'asymmetry', note: asym.summary }).note) + '</p>' : '') +
       (d ? comparisonHtml(d, sides, true) : '') + '</section>' +
     '<section class="v20p-guar"><div class="v20p-seal" aria-hidden="true">✓</div><div><h2>30-Day Comfort &amp; Free Reprint Guarantee</h2>' +
       '<p>Your Fixifoot insoles are 3D-printed to your exact foot scan. If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
@@ -461,8 +588,8 @@ export function reportAssessmentHtml() {
   if (score == null && !findings.length && !model) return '';
   return '<section class="rp-c v20-rp-assess"><h3>Foot Assessment</h3><div class="v20-rp-in">' +
     (score != null ? '<div class="v20-rp-score">' + ringSvg(score, 64).replace(/v20-ring/g, 'v20-ring v20-rp-ring') + '<div class="v20-rp-sv"><b>' + Math.round(score) + '</b><small>/100</small></div></div><div class="v20-rp-band">' + (d.score_band ? '<b>' + esc(d.score_band) + '</b>' : '') + (sides.length > 1 && (ls != null || rs != null) ? '<small>' + (ls != null ? 'Left ' + Math.round(ls) : '') + (ls != null && rs != null ? ' · ' : '') + (rs != null ? 'Right ' + Math.round(rs) : '') + '</small>' : '') + '</div>' : '') +
-    findings.map(f => '<div class="v20-rp-f"><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b></div>').join('') +
-    (model ? '<div class="v20-rp-f v20-rp-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (offs.length ? '<span>' + offs.map(x => esc(x.label)).join(' · ') + '</span>' : '') + '</div>' : '') +
+    findings.map(f => customerFinding(f)).map(f => '<div class="v20-rp-f"><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b></div>').join('') +
+    (model ? '<div class="v20-rp-f v20-rp-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (offs.length ? '<span>' + offs.map(x => esc(customerOffload(x))).join(' · ') + '</span>' : '') + '</div>' : '') +
     '</div></section>';
 }
 export function guaranteeHtml() {
@@ -478,3 +605,5 @@ function boot() {
   start();
 }
 boot();
+
+window.addEventListener('fixi-analysis', () => { try { renderV20Analysis(); } catch (e) { console.warn('v20 analysis state', e); } });

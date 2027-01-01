@@ -11,6 +11,7 @@ import { loadEngraver, engraverReady, planText, engraveBodies, cleanText, measur
 import { buildFoot, buildProduct, buildPrintableSole, printableRows, drawFootprint, adaptTemplate, wrapFoot, heatColor } from './geometry.js';
 import { OPENING_PRESETS, HOLE_DIAMETERS, defaultAllow } from './openings.js';
 import { buildTwoMaterial, bodiesToPrint, build3MF, zipStore } from './multi.js';
+import { customerRecommendation, syncAssessmentVisibility } from './v20.js';
 import { Cloud, initCloud, pingCloud, updateOrderPaymentCloud, updateOrderStatusCloud, updateOrderEngineCloud, scanSig, signedUrl, onCloudChange, signIn, signUp, signOut, resetPassword, fetchCustomers, saveCustomerCloud, insertOrderCloud, deleteCustomerCloud, listStaff, setRole, upsertVisitCloud, deleteVisitCloud } from './cloud.js';
 import { buildFittingPdf } from './receipt.js';
 import { PAY_METHODS, bizSettings, saveBizSettings, bizConfigured, buildReceiptPdf, downloadBlob, shareBlob, printBlob, isIOS, isStandalone } from './receipt.js';
@@ -207,7 +208,24 @@ function show(id, push = true) {
 $('#backBtn').onclick = () => { if ($('#s-health').classList.contains('active') && prevQuestion()) return; if (state.history.length > 1) { state.history.pop(); show(state.history[state.history.length - 1], false); } };
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { if (b.dataset.v20model) { const p = R.PRODUCTS.find(x => x.id === b.dataset.v20model); if (p) { if (state.product?.id !== p.id) { state.product = p; state.color = p.colors?.[0]; state.strapColor = p.strapColors?.[0]; } if (state.design) state.design.productId = p.id; } } show(b.dataset.go); }));
 
-function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+function placeToast() {
+  const t = $('#toast'); if (!t) return;
+  let bottom = 0;
+  for (const e of $$('#topbar, #modeBanner, #stepRail, #steps, .screen.active .st-top, .screen.active .scan-steps')) {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') continue;
+    if (r.bottom > 0 && r.top < window.innerHeight) bottom = Math.max(bottom, r.bottom);
+  }
+  t.style.setProperty('--v21-toast-top', Math.ceil(bottom + 12) + 'px');
+}
+function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg;
+  placeToast();
+  t.classList.add('show'); clearTimeout(t._h);
+  requestAnimationFrame(() => { if (t.classList.contains('show')) placeToast(); });
+  t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+['scroll', 'resize'].forEach(ev => window.addEventListener(ev, () => { if ($('#toast')?.classList.contains('show')) placeToast(); }, { passive: true }));
 function sheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').classList.remove('hidden'); }
 $('#sheetClose').onclick = () => $('#sheet').classList.add('hidden');
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').classList.add('hidden'); };
@@ -457,9 +475,16 @@ function updateScanContinue() {
     if (h) { h.textContent = msg; h.classList.toggle('hidden', !msg); }
   }
 }
+function styleUploadForConflict(active) {
+  const u = $('#uploadLbl'); if (!u) return;
+  u.classList.toggle('primary', !active);
+  u.classList.toggle('ghost', active);
+  u.classList.toggle('v21-conflict-upload', active);
+}
 function clearScanConflict() {
   conflictingScan = null;
   $('#scanConflict')?.remove();
+  styleUploadForConflict(false);
   updateScanContinue();
 }
 function showScanConflict(conflict) {
@@ -472,6 +497,7 @@ function showScanConflict(conflict) {
   b.id = 'scanConflict'; b.className = 'v21-lr-banner v21-scan-conflict'; b.setAttribute('role', 'alert'); b.tabIndex = -1;
   b.innerHTML = '<p>This scan looks like another ' + dn + ' foot. Please check which foot you scanned.</p><div class="v21-conflict-acts"><button type="button" class="btn primary" data-conflict="rescan">Rescan ' + dn + ' foot</button><button type="button" class="btn ghost" data-conflict="other">Use as ' + on + ' foot</button></div>';
   $('#scanFeet').insertAdjacentElement('beforebegin', b);
+  styleUploadForConflict(true);
   b.querySelector('[data-conflict="rescan"]').onclick = () => {
     clearScanConflict();
     rescanSlot(detected);
@@ -674,7 +700,7 @@ function renderProducts() {
   const active = R.PRODUCTS.filter(isCustomerInsole);
   const list = [...active.filter(p => p.id === rec.id), ...active.filter(p => p.id !== rec.id && p.line === 'v7'), ...active.filter(p => p.id !== rec.id && p.line !== 'v7')];
   $('#productList').innerHTML = list.map(p => `<div class="product ${state.product?.id === p.id ? 'on' : ''} ${p.id === rec.id ? 'rec' : ''}" data-id="${p.id}">
-    <img src="${p.image}" alt="${p.name}" loading="lazy" class="${p.illustration ? 'p-illus' : ''}">${p.detail ? `<button type="button" class="p-detail" data-swap="${p.detail.image}" data-alt="${p.image}" title="${esc(p.detail.label)}"><img src="${p.detail.image}" alt="${esc(p.detail.label)}" loading="lazy"><span>${esc(p.detail.label)}</span></button>` : ''}${p.illustration ? `<div class="illus-cap">${esc(p.illusCap || 'Illustration – your insole is custom-made from your scan')}</div>` : ''}<div class="p-body">${p.id === rec.id ? `<span class="rec-badge">⭐ Recommended for you</span>` : ''}<b>${p.name}</b>${p.tagline ? `<small class="p-tag">${p.tagline}</small>` : ''}<p>${p.desc}</p>${p.id === rec.id ? `<p class="tiny rec-why">${rec.why}</p>` : ''}
+    <img src="${p.image}" alt="${p.name}" loading="lazy" class="${p.illustration ? 'p-illus' : ''}">${p.detail ? `<button type="button" class="p-detail" data-swap="${p.detail.image}" data-alt="${p.image}" title="${esc(p.detail.label)}"><img src="${p.detail.image}" alt="${esc(p.detail.label)}" loading="lazy"><span>${esc(p.detail.label)}</span></button>` : ''}${p.illustration ? `<div class="illus-cap">${esc(p.illusCap || 'Illustration – your insole is custom-made from your scan')}</div>` : ''}<div class="p-body">${p.id === rec.id ? `<span class="rec-badge">⭐ Recommended for you</span>` : ''}<b>${p.name}</b>${p.tagline ? `<small class="p-tag">${p.tagline}</small>` : ''}<p>${p.desc}</p>${p.id === rec.id ? `<p class="tiny rec-why">${rec.fromEngine ? `<span class="cust-only">${esc(customerRecommendation(rec))}</span><span class="staff-only">${esc(rec.why)}</span>` : rec.why}</p>` : ''}
     <div class="p-meta"><div class="swatches v21-mat-line"><span class="v21-mat-sw" aria-hidden="true"></span>Matte-black TPU</div><span class="tag">${sz ? 'Size EU ' + sz.eu + ' (from scan)' : ''}</span></div></div></div>`).join('');
   $$('#productList .p-detail').forEach(b => b.onclick = e => { e.stopPropagation(); const card = b.closest('.product'), main = card.querySelector('img'), thumb = b.querySelector('img'), a = b.dataset.swap, c = b.dataset.alt; main.src = a; thumb.src = c; b.dataset.swap = c; b.dataset.alt = a; });
   $$('#productList .product').forEach(el => el.onclick = () => {
@@ -1207,6 +1233,13 @@ function buildSpec(id, stlInfos = []) {
     disclaimer: 'Comfort product, not a medical diagnosis. See a podiatrist for diabetes or pain.' };
 }
 $('#sendBtn').onclick = () => {
+  if ($('#sendBtn').disabled || $('#orderBtn')?.disabled) return;
+  if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
+    const g = engineJobInfo();
+    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (!g.legacy && !g.printOk)) {
+      updateOrderGate(); return;
+    }
+  }
   const id = newOrderId(), stls = Object.keys(state.feet).map(s => buildStl(s, id)), spec = buildSpec(id, stls.map(s => s.info));
   download(`${id}-spec.json`, JSON.stringify(spec, null, 2), 'application/json');
   stls.forEach((s, i) => setTimeout(() => download(s.name, s.data, 'model/stl'), 500 * (i + 1)));
@@ -2136,7 +2169,7 @@ function renderSuggestion(p) {
   const rec = recommendNow(), strong = rec.id !== 'everyday' || /Ball-of-foot/.test(rec.why);
   if (!state.design || rec.id === p.id || !strong || state.design.keptSuggestion === rec.id) { el.innerHTML = ''; return; }
   const rp = R.PRODUCTS.find(x => x.id === rec.id);
-  el.innerHTML = `<div class="alert info suggest"><b>💡 A tip from your results</b><p>${esc(rp.name)} may suit you even better – ${esc(rec.why.charAt(0).toLowerCase() + rec.why.slice(1))}. Your choice stays as it is unless you change it.</p>
+  el.innerHTML = `<div class="alert info suggest"><b>💡 A tip from your results</b><p>${rec.fromEngine ? `<span class="cust-only">${esc(rp.name)} may suit you even better. ${esc(customerRecommendation(rec))}</span><span class="staff-only">${esc(rp.name)} may suit you even better – ${esc(rec.why.charAt(0).toLowerCase() + rec.why.slice(1))}.</span>` : `${esc(rp.name)} may suit you even better – ${esc(rec.why.charAt(0).toLowerCase() + rec.why.slice(1))}.`} Your choice stays as it is unless you change it.</p>
     <div class="crm-actions"><button class="btn ghost" id="sgSwitch">Switch to ${esc(rp.name.replace('Fixifoot ', ''))} (keep my design)</button><button class="btn ghost" id="sgKeep">Keep ${esc(p.name.replace('Fixifoot ', ''))}</button></div></div>`;
   $('#sgSwitch').onclick = () => { state.design.productId = rp.id; state.design.switchedFrom = p.id; applyDesign(); toast('Switched to ' + rp.name); renderResult(false); };
   $('#sgKeep').onclick = () => { state.design.keptSuggestion = rec.id; renderResult(); };
@@ -2702,7 +2735,25 @@ function engineStaffNotes() {
   if (p && !p.pending) for (const s of p.sides || []) { const f = p.feet?.[s], r = f?.run; if (r && typeof r === 'object' && is2xx(f.runStatus)) { const n = s === 'L' ? 'Left' : 'Right'; add(n + ' side check: ', r.side_warning ?? r.diagnostics?.side_warning); add(n + ' orientation check: ', r.orientation_warning ?? r.diagnostics?.orientation_warning); } }
   return out;
 }
+function syncProductionButton() {
+  const send = $('#sendBtn'), confirm = $('#orderBtn');
+  if (!send || !confirm) return;
+  let locked = !!confirm.disabled;
+  if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
+    const g = engineJobInfo();
+    locked = locked || !!pendingRescans().length || analysisKind() !== 'ok' || !g.p || !!g.pending || (!g.legacy && !g.printOk);
+  } else if (pendingRescans().length) locked = true;
+  if (send.disabled !== locked) send.disabled = locked;
+}
+if ($('#orderBtn')) {
+  new MutationObserver(syncProductionButton).observe($('#orderBtn'), { attributes: true, attributeFilter: ['disabled'] });
+}
+window.addEventListener('fixi-analysis', syncProductionButton);
+
 async function updateOrderGate() {
+  try { await updateConfirmOrderGate(); } finally { syncProductionButton(); }
+}
+async function updateConfirmOrderGate() {
   const btn = $('#orderBtn'); if (!btn) return;
   const box = gateBox();
   const pending = pendingRescans();
@@ -2822,6 +2873,7 @@ function rescanBannerActive() {
   return detectSideMismatch() === SAME_MSG;
 }
 function updateContinueDemotion() {
+  try { syncAssessmentVisibility(); } catch (e) { console.warn('v20 analysis visibility', e); }
   const b = $('#s-analysis .bottom-actions [data-go="s-health"]'); if (!b) return;
   b.classList.toggle('v21-demoted', rescanBannerActive());
 }
@@ -2867,6 +2919,21 @@ function renderOrientBanner() {
   if (html && sec) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; sec.querySelector('h2')?.after(b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
   const notes = staffNotesHtml();
   if (notes && sec) { const t = document.createElement('template'); t.innerHTML = notes; const n = t.content.firstElementChild; n.classList.add('v21-staff-notes-screen'); (sec.querySelector('.v21-orient-banner') || sec.querySelector('h2'))?.after(n); }
+  $('#v21AnalysisOffline')?.remove();
+  if (sec && !pendingRescans().length && analysisKind() === 'unreachable') {
+    const b = document.createElement('div');
+    b.id = 'v21AnalysisOffline'; b.className = 'v21-engine-banner'; b.setAttribute('role', 'alert');
+    b.innerHTML = '<b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary">Try again</button>';
+    const retry = b.querySelector('button');
+    retry.onclick = async () => {
+      retry.disabled = true; retry.textContent = 'Trying…';
+      window.__fixiV21Analysis = null; window.__fixiV21Print = null;
+      renderLrBanner(); renderOrientBanner();
+      try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {}
+      renderLrBanner(); renderOrientBanner();
+    };
+    sec.querySelector('h2')?.after(b);
+  }
   updateContinueDemotion();
 }
 
