@@ -151,7 +151,7 @@ export async function fitSummary(A, side, customer, order) {
   const src = await engineFor(A, side, customer, order); const prep = prepare(A, side, src.kind === 'app' ? (src.preview = true, src) : src);
   const g = await gapOf(src, prep); return g ? { side, kind: src.kind, m: g.m, grid: g.grid, src, sections: sectionsOf(g) } : null;
 }
-export function sourceLabel(kind) { return kind === 'pair' ? 'Live fit from the Fixifoot engine' : kind === 'engine' ? 'Insole from the Fixifoot engine' : 'Preview (engine offline)'; }
+export function sourceLabel(kind) { return kind === 'pair' ? 'Live fit from the Fixifoot engine' : kind === 'engine' ? 'Insole from the Fixifoot engine' : 'Preview only – engine offline, not for production'; }
 function bandGridXZ(foot, band, G) {
   const P = foot.attributes.position, N = G.nx * G.nz, v = new Uint16Array(N * 4), out = new Int8Array(N).fill(-1);
   for (let i = 0; i < band.length; i++) { const b = band[i]; if (b < 0) continue; const ii = Math.floor((P.getX(i) - G.x0) / G.res), jj = Math.floor((P.getZ(i) - G.z0) / G.res); if (ii < 0 || jj < 0 || ii >= G.nx || jj >= G.nz) continue; v[(jj * G.nx + ii) * 4 + b]++; }

@@ -1104,6 +1104,7 @@ $('#sendBtn').onclick = () => {
   recordOrder(id, 'production', spec, stls);
 };
 $('#orderBtn').onclick = () => {
+  if ($('#orderBtn').disabled) return;
   const name = $('#custName').value.trim(), phone = $('#custPhone').value.trim(), email = $('#custEmail').value.trim();
   if (!name) { toast('Please enter your name'); $('#custName').focus(); return; }
   const cleanPhone = phone.replace(/[\s\-().]/g, '');
@@ -1433,7 +1434,7 @@ function recordOrder(id, by, spec = null, stls = [], pay = null) {
   if (!c) { c = saveCurrentCustomer($('#custName')?.value.trim() || 'Walk-in customer', $('#custPhone')?.value.trim() || '', $('#custEmail')?.value.trim() || ''); return recordOrder(id, by, spec, stls, pay); }
   const p = ensureProduct(), lines = priceLines(currentSpec());
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
-  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
+  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_ok: g.printOk } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
     payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
     wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
@@ -2120,7 +2121,7 @@ const onEnter = {
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
   's-result': () => { if (state.feet.L) state.side = 'L'; recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); }, // v18.1: Left foot first
-  's-order': () => { recompute(); renderOrder(); $('#orderScanNote').classList.toggle('hidden', !needsScanFeet()); },
+  's-order': () => { recompute(); renderOrder(); $('#orderScanNote').classList.toggle('hidden', !needsScanFeet()); updateOrderGate(); },
   's-staff': () => { if (!state.staff) { askPin(); return; } renderStaff(false); },
   's-crm': () => { if (!state.staff) { askPin(); return; } enterCRM(); },
   's-align': () => { if (!state.staff) { askPin(); return; } requestAnimationFrame(() => renderAlign(false)); },
@@ -2348,3 +2349,40 @@ $('#restartBtn').onclick = () => {
 };
 window.__fixiClearSession = () => { persistReady = false; return clearSession(); };
 setTimeout(() => restoreSession(), 0);
+
+
+/* ---------------- v21: order gating on the engine print check (guarded until the engine sends print_ok) ---------------- */
+function engineJobInfo() {
+  const a = window.__fixiV21Analysis || null;
+  const j = a?.json && typeof a.json === 'object' ? a.json : null;
+  const jobId = j ? (j.job_id ?? j.jobId ?? null) : null;
+  const hasPrintOk = !!j && Object.prototype.hasOwnProperty.call(j, 'print_ok');
+  return { a, j, jobId, hasPrintOk, printOk: hasPrintOk ? j.print_ok === true : null, sha: j ? (j.stl_sha256 ?? null) : null, unreachable: !!a && (a.status === 0 || a.status >= 500) };
+}
+function gateBox() {
+  let b = $('#v21OrderGate'); if (b) return b;
+  b = document.createElement('div'); b.id = 'v21OrderGate';
+  $('#orderBtn').insertAdjacentElement('beforebegin', b);
+  return b;
+}
+async function updateOrderGate() {
+  const btn = $('#orderBtn'); if (!btn) return;
+  const box = gateBox();
+  const scanned = ['L', 'R'].some(s => state.feet[s]?.source === 'file');
+  if (!scanned) { btn.disabled = false; box.innerHTML = ''; return; }
+  if (!window.__fixiV21Analysis) { btn.disabled = true; box.innerHTML = '<p class="v21-gate-note">Checking the fitting engine…</p>'; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} }
+  const g = engineJobInfo();
+  const banner = '<div class="v21-engine-banner" role="alert"><b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
+  if (g.unreachable || !g.a) {
+    btn.disabled = true; box.innerHTML = banner;
+  } else if (g.hasPrintOk && !g.printOk) {
+    btn.disabled = true; box.innerHTML = '<div class="v21-engine-banner" role="alert"><b>The engine print check did not pass for this pair.</b> Please ask staff to review the fit before ordering.<button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
+  } else if (g.hasPrintOk && g.printOk && !g.jobId) {
+    btn.disabled = true; box.innerHTML = banner;
+  } else {
+    btn.disabled = false;
+    box.innerHTML = g.hasPrintOk ? '' : '<p class="v21-gate-note staff-only">Engine print check not available</p>';
+  }
+  const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} updateOrderGate(); };
+}
+window.addEventListener('fixi-analysis', () => { if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });

@@ -503,7 +503,7 @@ function renderEngineBanner() {
   const f = fails[sides[0]], [title, msg] = engineErrText(f), auth = sides.some(x => fails[x].status === 401 || fails[x].status === 403);
   const which = sides.length > 1 ? 'both feet' : (sides[0] === 'R' ? 'the right foot' : 'the left foot');
   el.hidden = false; el.dataset.status = String(f.status ?? 0);
-  el.innerHTML = '<span class="fx-engerr-ic" aria-hidden="true">!</span><div class="fx-engerr-tx"><b>' + title + '</b><span>' + msg + ' Showing a <b>Preview</b> for ' + which + ' – not an engine result, so the official PDF is turned off.</span></div>' +
+  el.innerHTML = '<span class="fx-engerr-ic" aria-hidden="true">!</span><div class="fx-engerr-tx"><b>' + title + '</b><span>' + msg + ' Showing a <b>Preview</b> for ' + which + ' – preview only, not an engine result and not for production, so the official PDF is turned off.</span></div>' +
     '<div class="fx-engerr-btns"><button type="button" class="btn primary" data-eng-retry>↻ Retry</button>' + (auth || !A.state.staff ? '' : '') + (auth ? '<button type="button" class="btn ghost" data-eng-key>🔑 Set API Key</button>' : '') + '</div>';
   el.querySelector('[data-eng-retry]').onclick = () => retryEngine();
   const kb = el.querySelector('[data-eng-key]'); if (kb) kb.onclick = () => openEngineKeyModal();
