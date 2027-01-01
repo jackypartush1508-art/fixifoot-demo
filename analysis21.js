@@ -71,7 +71,7 @@ async function runPrintChecks(files, sides, seq, analysis) {
       const r = await post('/run', fd, RUN_TIMEOUT_MS);
       foot.runStatus = r.status; foot.run = r.json;
       const j = r.json;
-      if (r.status >= 200 && r.status < 300 && has(j, 'print_ok')) {
+      if (r.status >= 200 && r.status < 300 && (has(j, 'print_ok') || has(j, 'order_ok'))) {
         foot.job_id = j.job_id ?? j.jobId ?? null;
         foot.stl_sha256 = j.stl_sha256 ?? null;
         foot.print_gate = j.print_gate ?? null;
@@ -95,98 +95,92 @@ async function runPrintChecks(files, sides, seq, analysis) {
   return out;
 }
 
-// Default: the order unlocks only after slicing is done and the engine verifies print_ok.
-// Set to false to allow ordering once the STL itself passes; slicing then continues in the background.
-export const GATE_REQUIRE_SLICE = true;
-const SLICE_POLL_MS = 3000, SLICE_WAIT_MS = 240000;
+// Orders depend on order_ok, or print_ok for engines that do not return order_ok.
+// Slicing continues in the background and does not control the order gate.
+const SLICE_POLL_MS = 4000, SLICE_WAIT_MS = 600000;
 const ok2 = st => typeof st === 'number' && st >= 200 && st < 300;
-export function sliceStatus(f) { return f?.verify?.slice_status ?? f?.verify?.print_gate?.slice_status ?? null; }
+export function sliceStatus(f) { return f?.verify?.slice_status ?? f?.verify?.print_gate?.slice_status ?? f?.run?.slice_status ?? null; }
 export function sliceFields(f) {
-  const v = f?.verify && typeof f.verify === 'object' ? f.verify : {};
+  const v = f?.verify && typeof f.verify === 'object' ? f.verify : (f?.run && typeof f.run === 'object' ? f.run : {});
   return {
-    slice_status: sliceStatus(f) ?? f?.run?.slice_status ?? null,
+    slice_status: sliceStatus(f) ?? null,
     print_time_min: typeof v.print_time_min === 'number' && Number.isFinite(v.print_time_min) ? v.print_time_min : null,
     filament_g: typeof v.filament_g === 'number' && Number.isFinite(v.filament_g) ? v.filament_g : null,
     gcode_url: typeof v.gcode_url === 'string' && v.gcode_url ? v.gcode_url : null
   };
 }
+export function isSlicingReason(r) {
+  return typeof r === 'string' && (
+    /^slicing (in progress|failed|timeout)$/i.test(r.trim()) ||
+    /^G-code check failed:/i.test(r.trim()) ||
+    /^Slicing not requested/i.test(r.trim()) ||
+    /^slicing status unknown/i.test(r.trim())
+  );
+}
 export function footGateOk(f) {
   if (!f || !ok2(f.runStatus) || !ok2(f.verifyStatus) || !f.verify || typeof f.verify !== 'object') return false;
   const v = f.verify;
-  if (GATE_REQUIRE_SLICE) return f.verifyPrintOk === true && v.print_ok === true && sliceStatus(f) === 'done';
-  if (v.stl_print_ok !== true) return false;
-  if (f.stl_sha256 && v.stl_sha256 && f.stl_sha256 !== v.stl_sha256) return false;
-  const reasons = Array.isArray(v.print_gate?.reasons) ? v.print_gate.reasons : [];
-  const sliceOnly = r => typeof r === 'string' && (/^slicing (in progress|failed|timeout)$/i.test(r.trim()) || /^G-code check failed:/i.test(r.trim()));
-  if (reasons.some(r => !sliceOnly(r))) return false;
-  if (v.print_ok === true) return true;
-  // Print verification can be false solely because slicing is pending or its G-code check failed.
-  return reasons.length > 0;
+  const resp = has(v, 'order_ok') ? v : (has(f.run, 'order_ok') ? f.run : v);
+  if (has(resp, 'order_ok')) {
+    if (resp.order_ok !== true) return false;
+    const reasons = Array.isArray(v.print_gate?.reasons) ? v.print_gate.reasons : [];
+    return !reasons.some(r => !isSlicingReason(r));
+  }
+  return v.print_ok === true;
 }
 function slicingPending(f) {
   if (!f || f.legacy || !f.job_id || !ok2(f.verifyStatus)) return false;
-  const v = f.verify;
-  if (!v || typeof v !== 'object') return false;
   const status = sliceStatus(f);
-  if (status !== null) return status === 'pending';
-  const reasons = v.print_gate?.reasons;
-  return Array.isArray(reasons) && reasons.some(r => typeof r === 'string' && /^slicing in progress$/i.test(r.trim()));
+  return status === 'pending' || status === 'queued';
 }
-async function waitForSlicing(p, seq) {
-  p.pollTimeout = false;
+async function pollSlicing(p, seq) {
+  delete p.pollTimeout;
+  p.backgroundSlicing = true;
   const deadline = Date.now() + SLICE_WAIT_MS;
-  while (seq === window.__fixiV21Seq) {
-    const waiting = (p.sides || []).map(s => p.feet[s]).filter(slicingPending);
-    if (!waiting.length) break;
-    if (Date.now() >= deadline) { p.pollTimeout = true; break; }
-    await new Promise(r => setTimeout(r, Math.min(SLICE_POLL_MS, deadline - Date.now())));
-    for (const f of waiting) {
-      if (seq !== window.__fixiV21Seq) return p;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      try {
-        const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', Math.min(15000, remaining));
-        if (seq !== window.__fixiV21Seq) return p;
-        f.verifyStatus = v.status; f.verify = v.json;
-        f.verifyPrintOk = ok2(v.status) && !!v.json && typeof v.json === 'object' && v.json.print_ok === true;
-        if (ok2(v.status) && v.json && typeof v.json === 'object') {
-          if (v.json.stl_sha256) f.stl_sha256 = v.json.stl_sha256;
-          if (v.json.print_gate && typeof v.json.print_gate === 'object') f.print_gate = v.json.print_gate;
-        }
-      } catch (e) {
-        if (seq !== window.__fixiV21Seq) return p;
-        if (Date.now() >= deadline) { p.pollTimeout = true; break; }
-        f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false;
+  const active = () => seq === window.__fixiV21Seq && window.__fixiV21Print === p;
+  try {
+    while (active()) {
+      const waiting = (p.sides || []).map(s => p.feet[s]).filter(slicingPending);
+      if (!waiting.length) break;
+      if (Date.now() >= deadline) break;
+      await new Promise(r => setTimeout(r, Math.min(SLICE_POLL_MS, deadline - Date.now())));
+      if (!active()) break;
+      if (Date.now() >= deadline) break;
+      for (const f of waiting) {
+        if (!active()) break;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        try {
+          const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', Math.min(15000, remaining));
+          if (!active()) break;
+          if (ok2(v.status) && v.json && typeof v.json === 'object') {
+            // Merge only printer-file information; background checks never change the order gate.
+            const next = { ...f.verify };
+            for (const k of ['slice_status','queue_position','gcode_ok','print_time_min','filament_g','gcode_url','gcode_warnings','gcode_reasons','print_ok']) {
+              if (has(v.json, k)) next[k] = v.json[k];
+            }
+            f.verify = next;
+            if (has(v.json, 'print_ok')) f.verifyPrintOk = v.json.print_ok === true;
+          }
+        } catch (e) { /* Retry background update until the time limit; keep the order gate unchanged. */ }
       }
+      if (active()) window.dispatchEvent(new CustomEvent('fixi-slices-updated', { detail: p }));
     }
-    window.dispatchEvent(new CustomEvent('fixi-slices-updated', { detail: p }));
-    if (p.pollTimeout) break;
+  } finally {
+    p.backgroundSlicing = false;
+    if (active()) window.dispatchEvent(new CustomEvent('fixi-slices-updated', { detail: p }));
   }
-  return p;
 }
 async function finishPrintChecks(p, seq) {
   if (seq !== window.__fixiV21Seq) return;
-  const waiting = (p.sides || []).some(s => slicingPending(p.feet[s]));
-  if (waiting && !GATE_REQUIRE_SLICE) {
-    restoredPreviousPrint = null;
-    window.__fixiV21Print = p;
-    fire();
-    waitForSlicing(p, seq).then(() => {
-      if (seq === window.__fixiV21Seq && window.__fixiV21Print === p) fire();
-    }).catch(() => {});
-    return;
-  }
-  if (waiting) {
-    // Save existing jobs so a refresh during slicing verifies them again instead of rerunning.
-    restoredPreviousPrint = p;
-    window.__fixiV21Print = { ...window.__fixiV21Print, pending: true, slicing: true, sides: p.sides, seq };
-    fire();
-    await waitForSlicing(p, seq);
-    if (seq !== window.__fixiV21Seq) return;
-  }
+  delete p.pollTimeout;
+  delete p.slicing;
   restoredPreviousPrint = null;
   window.__fixiV21Print = p;
   fire();
+  if ((p.sides || []).some(s => slicingPending(p.feet[s]))) {
+    pollSlicing(p, seq).catch(e => console.warn('background slicing update', e));
+  }
 }
 
 export async function fetchAnalysisDiagnostics(A, force = false) {
@@ -251,7 +245,7 @@ function cacheKey(st, sides) {
 function compactRun(j) {
   if (!j || typeof j !== 'object') return null;
   const out = {};
-  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'gcode_reasons']) if (has(j, k)) out[k] = j[k];
+  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'order_ok', 'queue_position', 'gcode_warnings', 'gcode_reasons']) if (has(j, k)) out[k] = j[k];
   if (j.diagnostics && typeof j.diagnostics === 'object') out.diagnostics = { side_warning: j.diagnostics.side_warning ?? null, orientation_warning: j.diagnostics.orientation_warning ?? null };
   return out;
 }
@@ -272,6 +266,7 @@ export function snapshotEngineSession(st) {
       print.feet[s] = { ...f, run: compactRun(f.run), verify: compactRun(f.verify) };
       // Preserve the field's presence for legacy detection.
       if (has(f.run, 'print_ok')) print.feet[s].run.print_ok = f.run.print_ok;
+      if (has(f.run, 'order_ok')) print.feet[s].run.order_ok = f.run.order_ok;
     }
   }
   return JSON.parse(JSON.stringify({
@@ -307,8 +302,7 @@ export function restoreEngineSession(A, saved) {
   if (!ok) { window.__fixiV21Print = null; inflight = Promise.resolve(null); return true; }
 
   const previous = saved.print;
-  window.__fixiV21Print = { pending: true, sides, feet: {}, seq,
-    slicing: GATE_REQUIRE_SLICE && !!(saved.print && !saved.print.pending && Object.values(saved.print.feet || {}).some(slicingPending)) };
+  window.__fixiV21Print = { pending: true, sides, feet: {}, seq };
   restoredPreviousPrint = previous && !previous.pending ? previous : null;
   inflight = (async () => {
     try {
@@ -346,11 +340,4 @@ export function restoreEngineSession(A, saved) {
     return d;
   })();
   return true;
-}
-
-export function retrySliceVerification(A) {
-  const p = window.__fixiV21Print;
-  const a = window.__fixiV21Analysis;
-  if (!p || p.pending || !p.pollTimeout || !a) return null;
-  return restoreEngineSession(A, snapshotEngineSession(A.state));
 }
