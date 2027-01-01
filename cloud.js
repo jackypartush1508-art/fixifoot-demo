@@ -82,7 +82,7 @@ export async function fetchCustomers() {
     const p = c.profile || {}, sig = {}; for (const sd in feet) sig[sd] = scanSig(feet[sd]);
     return { id: c.id, cloud: true, scanSig: sig, name: c.name, phone: c.phone || '', email: c.email || '', notes: c.notes || '', tags: c.tags || [], scanPending: !!c.scan_pending, scanHistory, visits: V.filter(v => v.customer_id === c.id).map(visitFromRow), createdAt: c.created_at, updatedAt: c.updated_at,
       feet, scanIds, archOverride: p.archOverride || {}, qa: p.qa || {}, lld: p.lld, staffAdds: p.staffAdds || [], staffRemoves: p.staffRemoves || [], conditions: p.conditions || [], settings: p.settings || {},
-      orders: O.filter(o => o.customer_id === c.id).map(o => ({ id: o.order_no, uuid: o.id, date: o.created_at, productId: o.settings?.productId || null, product: o.product, color: o.color, base: o.settings?.base || 'parametric', sides: o.settings?.sides || [], total: o.price_php ?? o.settings?.total ?? 0, by: o.settings?.by || 'staff', status: o.status, stlPaths: o.stl_paths || [], design: o.design || null, size: o.size || null, feetInfo: o.settings?.feetInfo || null,
+      orders: O.filter(o => o.customer_id === c.id).map(o => ({ ...(o.settings?.engineJob ? { engineJob: o.settings.engineJob } : {}), id: o.order_no, uuid: o.id, date: o.created_at, productId: o.settings?.productId || null, product: o.product, color: o.color, base: o.settings?.base || 'parametric', sides: o.settings?.sides || [], total: o.price_php ?? o.settings?.total ?? 0, by: o.settings?.by || 'staff', status: o.status, stlPaths: o.stl_paths || [], design: o.design || null, size: o.size || null, feetInfo: o.settings?.feetInfo || null,
         statusHistory: o.status_history || [], statusAt: o.status_updated_at || null, scanPending: !!o.scan_pending, wf: o.workflow && Object.keys(o.workflow).length ? { ...o.workflow, stage: o.stage || o.workflow.stage } : (o.stage ? { stage: o.stage } : undefined),
         payment: { method: o.payment_method || null, paid: !!o.paid, discount: +(o.discount || 0), receiptNo: o.receipt_no || null, notes: o.settings?.receipt?.notes || null, staffName: o.settings?.receipt?.staffName || null } })) };
   });
@@ -109,7 +109,7 @@ export async function insertOrderCloud(c, o, spec, stls = []) {
   const sb = Cloud.client, paths = [];
   for (const s of stls) { const path = `${c.id}/${o.id}/${s.name}`; must(await sb.storage.from('stl').upload(path, new Blob([s.data], { type: 'model/stl' }), { contentType: 'model/stl', upsert: true })); paths.push(path); }
   const row = { order_no: o.id, scan_pending: !!o.scanPending, customer_id: c.id, product: o.product, color: o.color, size: spec?.size ? 'EU ' + spec.size.eu : null, problems: spec?.conditions || [],
-    settings: { productId: o.productId, base: o.base, sides: o.sides, total: o.total, by: o.by, feetInfo: o.feetInfo || null, receipt: { notes: o.payment?.notes || null, staffName: o.payment?.staffName || null } }, spec: spec || null, stl_paths: paths,
+    settings: { ...(o.engineJob ? { engineJob: JSON.parse(JSON.stringify(o.engineJob)) } : {}), productId: o.productId, base: o.base, sides: o.sides, total: o.total, by: o.by, feetInfo: o.feetInfo || null, receipt: { notes: o.payment?.notes || null, staffName: o.payment?.staffName || null } }, spec: spec || null, stl_paths: paths,
     // v10: payment + receipt (migration 20261004180000_orders_payment)
     payment_method: o.payment?.method || null, paid: !!o.payment?.paid, discount: o.payment?.discount || 0, receipt_no: o.payment?.receiptNo || o.id,
     // v9: design chosen before the scan (migration 20261004160000_orders_design)
@@ -120,6 +120,13 @@ export async function insertOrderCloud(c, o, spec, stls = []) {
   if (up.error && row.workflow && /column|stage|workflow|branch_id/i.test(up.error.message || '')) { wfCols = false; delete row.workflow; delete row.stage; delete row.branch_id; must(await sb.from('orders').upsert(row, { onConflict: 'order_no' })); }
   else must(up);
   return paths;
+}
+// Slicing details live in the existing orders.settings JSON; no database migration is required.
+export async function updateOrderEngineCloud(orderNo, engineJob) {
+  const sb = Cloud.client, cur = must(await sb.from('orders').select('settings').eq('order_no', orderNo).maybeSingle());
+  if (!cur) return null;
+  const settings = { ...(cur.settings || {}), engineJob };
+  return must(await sb.from('orders').update({ settings }).eq('order_no', orderNo).select('id'));
 }
 // v10: payment fields of an existing order (staff update policy); notes / staff name are merged into settings.receipt
 export async function updateOrderPaymentCloud(orderNo, p) {

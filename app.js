@@ -11,7 +11,7 @@ import { loadEngraver, engraverReady, planText, engraveBodies, cleanText, measur
 import { buildFoot, buildProduct, buildPrintableSole, printableRows, drawFootprint, adaptTemplate, wrapFoot, heatColor } from './geometry.js';
 import { OPENING_PRESETS, HOLE_DIAMETERS, defaultAllow } from './openings.js';
 import { buildTwoMaterial, bodiesToPrint, build3MF, zipStore } from './multi.js';
-import { Cloud, initCloud, pingCloud, updateOrderPaymentCloud, updateOrderStatusCloud, scanSig, signedUrl, onCloudChange, signIn, signUp, signOut, resetPassword, fetchCustomers, saveCustomerCloud, insertOrderCloud, deleteCustomerCloud, listStaff, setRole, upsertVisitCloud, deleteVisitCloud } from './cloud.js';
+import { Cloud, initCloud, pingCloud, updateOrderPaymentCloud, updateOrderStatusCloud, updateOrderEngineCloud, scanSig, signedUrl, onCloudChange, signIn, signUp, signOut, resetPassword, fetchCustomers, saveCustomerCloud, insertOrderCloud, deleteCustomerCloud, listStaff, setRole, upsertVisitCloud, deleteVisitCloud } from './cloud.js';
 import { buildFittingPdf } from './receipt.js';
 import { PAY_METHODS, bizSettings, saveBizSettings, bizConfigured, buildReceiptPdf, downloadBlob, shareBlob, printBlob, isIOS, isStandalone } from './receipt.js';
 import { SCAN_ACCEPT, MAX_TRIS, loadScanFile, decimateGeometry, triangleCount, disposeObject } from './scanio.js';
@@ -2577,7 +2577,7 @@ function syncOrderSlices(p = window.__fixiV21Print) {
     const byJob = new Map();
     for (const f of Object.values(print.feet)) if (f?.job_id && f.verify) byJob.set(f.job_id, f);
     if (!byJob.size) return;
-    const list = crmAll(); let changed = false;
+    const list = crmAll(); let changed = false; const cloudUpdates = [];
     for (const c of list || []) for (const o of c.orders || []) {
       const e = o.engineJob; if (!e?.jobs) continue;
       let updated = false;
@@ -2596,9 +2596,16 @@ function syncOrderSlices(p = window.__fixiV21Print) {
           e.print_ok = modern ? Object.values(e.jobs).every(j => j.print_ok === true) : g.printOk;
         }
         changed = true;
+        cloudUpdates.push(o);
       }
     }
-    if (changed) crmSave(list);
+    if (changed) {
+      crmSave(list);
+      if (cloudOn()) for (const o of cloudUpdates) {
+        const orderNo = o.id;
+        cloudJob('print details', () => updateOrderEngineCloud(orderNo, JSON.parse(JSON.stringify(o.engineJob))));
+      }
+    }
   } catch (e) { console.warn('save slicing details', e); }
 }
 
