@@ -480,3 +480,10 @@
 .v21-engine-banner .btn { min-height: 44px; }
 .v21-gate-note { margin: 0 0 8px; font-size: 12px; color: #8cb4c4; text-align: center; }
 #orderBtn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* v21 F: L/R mismatch banner */
+.v21-lr-banner { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: rgba(251, 191, 36, .10); border: 1px solid rgba(251, 191, 36, .45); color: #FCD34D; }
+.v21-lr-banner p { margin: 0 0 10px; font-weight: 600; }
+.v21-lr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.v21-lr-acts .btn { min-height: 44px; }
+body.v21-lr-mismatch #scanFeet .sf, body.v21-lr-mismatch #s-wiz .wz-foot { border-color: rgba(251, 191, 36, .7) !important; }

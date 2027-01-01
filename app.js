@@ -2386,3 +2386,51 @@ async function updateOrderGate() {
   const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} updateOrderGate(); };
 }
 window.addEventListener('fixi-analysis', () => { if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
+
+/* ---------------- v21: Left/Right slot safety banner (guarded; engine side-mismatch signal not shipped yet) ----------------
+   Assumed signals: HTTP 409 with { side_mismatch: ... } from /analyze-pair, or a warning text mentioning a side mismatch,
+   or /analyze-pair left/right metrics where side.detection.side (confidence >= 0.8) is the opposite foot for both slots.
+   (8001 today: side.value is the 'given' slot side; side.detection.side is the auto-detected foot, with warning 'auto-detected side X disagrees with given side Y'.) */
+let lrMismatchKept = false;
+function detectSideMismatch() {
+  const a = window.__fixiV21Analysis; if (!a || lrMismatchKept) return null;
+  const j = a.json && typeof a.json === 'object' ? a.json : null;
+  if (a.status === 409 && j && (j.side_mismatch || j.detail?.side_mismatch)) return 'These scans look swapped — the Left slot seems to hold a right foot.';
+  if (!j) return null;
+  const warns = [].concat(j.warnings || [], j.left?.warnings || [], j.right?.warnings || [], j.metrics?.warnings || []).filter(w => typeof w === 'string');
+  if (warns.some(w => /side[ _-]?mismatch|swapped|wrong slot/i.test(w) || (/side_detected|side_confidence/i.test(w) && /mismatch|opposite/i.test(w)))) return 'These scans look swapped — the Left slot seems to hold a right foot.';
+  const det = x => { const s = x?.metrics?.side || x?.side; const d = typeof s === 'object' ? s?.detection : null; if (!d || (d.side !== 'L' && d.side !== 'R')) return null; if (typeof d.confidence === 'number' && d.confidence < 0.8) return null; return d.side; };
+  if (j.left && j.right && det(j.left) === 'R' && det(j.right) === 'L') return 'These scans look swapped — the Left slot seems to hold a right foot.';
+  return null;
+}
+function swapFeetData() {
+  for (const k of ['feet', 'rawScans', 'uploaded', 'nudge', 'archOverride']) { const o = state[k]; if (!o) continue; const l = o.L; if (o.R !== undefined) o.L = o.R; else delete o.L; if (l !== undefined) o.R = l; else delete o.R; }
+  if (state.feet.L) state.feet.L.side = 'L'; if (state.feet.R) state.feet.R.side = 'R';
+  const fl = scanFiles.L; scanFiles.L = scanFiles.R; scanFiles.R = fl;
+  scanStore.all().then(all => { if (all.R) scanStore.put('L', all.R); else scanStore.del('L'); if (all.L) scanStore.put('R', all.L); else scanStore.del('R'); }).catch(() => {});
+  for (const s of ['L', 'R']) { delete modelCache?.[s]; }
+  window.__fixiV21Analysis = null; lrMismatchKept = false;
+  try { recompute(); } catch (e) {}
+  try { renderScanFeet(); syncSideSeg(); } catch (e) {}
+  fetchAnalysisDiagnostics({ state, rawMeshFiles }).catch(() => {});
+  const scr = $('.screen.active')?.id; if (scr) show(scr, false);
+  try { if (scr === 's-wiz') window.FixiWizard?.enter?.(); } catch (e) {}
+  renderLrBanner();
+}
+function renderLrBanner() {
+  const msg = detectSideMismatch();
+  const hosts = [];
+  const sf = $('#scanFeet'); if (sf) hosts.push(sf);
+  const wiz = $('#s-wiz'); if (wiz && wiz.classList.contains('active')) { const h = [...wiz.querySelectorAll('h2')].find(x => /foot scan/i.test(x.textContent)); if (h) hosts.push(h.nextElementSibling || h); }
+  $$('.v21-lr-banner').forEach(b => b.remove());
+  document.body.classList.toggle('v21-lr-mismatch', !!msg);
+  if (!msg) return;
+  for (const host of hosts) {
+    const b = document.createElement('div'); b.className = 'v21-lr-banner'; b.setAttribute('role', 'alert');
+    b.innerHTML = '<p>' + esc(msg) + '</p><div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>';
+    host.insertAdjacentElement(host.id === 'scanFeet' ? 'beforebegin' : 'afterend', b);
+    b.querySelector('[data-lr="swap"]').onclick = () => swapFeetData();
+    b.querySelector('[data-lr="keep"]').onclick = () => { if (confirm('Keep the scans as they are? Please check that the Left slot holds the left foot.')) { lrMismatchKept = true; renderLrBanner(); } };
+  }
+}
+window.addEventListener('fixi-analysis', () => renderLrBanner());

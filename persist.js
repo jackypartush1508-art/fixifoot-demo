@@ -23,6 +23,7 @@ async function idbOp(mode, fn) {
 export const scanStore = {
   put: (side, rec) => idbOp('readwrite', st => st.put(rec, side)).catch(e => console.warn('scan store', e)),
   all: async () => { const out = {}; for (const s of ['L', 'R']) { const v = await idbOp('readonly', st => st.get(s)).catch(() => null); if (v) out[s] = v; } return out; },
+  del: side => idbOp('readwrite', st => st.delete(side)).catch(e => console.warn('scan store', e)),
   clear: () => idbOp('readwrite', st => st.clear()).catch(() => {}),
 };
 
