@@ -19,6 +19,7 @@ import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './or
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
 import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
+import { fetchAnalysisDiagnostics, kpiEvent } from './analysis21.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
@@ -246,7 +247,7 @@ function afterCapture(side) {
     if (!$('#s-scan').classList.contains('active')) show('s-scan');
     state.side = other; syncSideSeg(); window.scrollTo({ top: 0, behavior: 'smooth' });
     toast(`${sideName(side)} foot ✓ – now upload your ${sideName(other).toLowerCase()} foot`, 3200);
-  } else { state.side = 'L'; toast('Both feet ready 🎉'); show('s-preview'); }
+  } else { state.side = 'L'; toast('Both feet ready 🎉'); kpiEvent('scan_done', { feet: Object.keys(state.feet).length }); show('s-preview'); }
 }
 // staff test tool only (Settings → Test tools): plausible sample feet, clearly marked "sample" everywhere
 function makeSampleFoot(side) {
@@ -558,7 +559,12 @@ $('#lldSide').onchange = e => { state.answers.lldSide = e.target.value; };
 // Legacy products remain defined in rules.js for existing orders, but are not offered for new selection.
 const isCustomerInsole = p => !!p && p.kind === 'insole' && ['everyday', 'sport', 'work'].includes(p.id);
 // v7: rule engine picks the best model for this customer (diabetes -> Diabetic Care, 8+ h standing -> Work, sporty -> Sport, small foot -> Kids)
-function recommendNow() { const f = longestFoot(); return R.recommendProduct([...state.conditions], state.answers, f ? f.length : null); }
+function recommendNow() {
+  const f = longestFoot(), base = R.recommendProduct([...state.conditions], state.answers, f ? f.length : null);
+  // v21: engine diagnostics recommendation wins when present
+  try { let g = null; try { g = window.__fixiV20?.getDiagnostics?.(); } catch (e) {} const rec = g?.recommendation?.model ? g.recommendation : state.diagnostics?.recommendation; const m = rec?.model; if (m && ['everyday', 'sport', 'work'].includes(m)) return { ...base, id: m, why: rec.reason || base.why, fromEngine: true }; } catch (e) {}
+  return base;
+}
 function renderProducts() {
   const f = longestFoot(), sz = f ? sizeFromLength(f.length) : null, rec = recommendNow();
   const active = R.PRODUCTS.filter(isCustomerInsole);
@@ -571,6 +577,7 @@ function renderProducts() {
     const p = R.PRODUCTS.find(x => x.id === el.dataset.id);
     if (!isCustomerInsole(p)) return;
     if (state.product?.id !== p.id) { state.product = p; state.color = p.colors[0]; state.strapColor = p.strapColors?.[0]; }
+    kpiEvent('model_chosen', { model: p.id });
     if (state.design && state.design.productId !== p.id) { state.design.productId = p.id; delete state.design.snapshot; applyDesign(); }
     renderProducts(); $('#toResultBtn').disabled = false;
   });
@@ -2109,7 +2116,7 @@ const onEnter = {
   's-summary': renderSummary,
   's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); },
   's-preview': () => { feetStatus(); requestAnimationFrame(renderFoot); },
-  's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); }, // v18.1: Left foot first (Left on left)
+  's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
   's-result': () => { if (state.feet.L) state.side = 'L'; recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); }, // v18.1: Left foot first
@@ -2141,7 +2148,7 @@ if (qp.get('demo') && testHooks) {
 window.__fixiFit = { alignScan, rasterizePlantar, deriveModel, buildContactSole, morphTemplate, toPrintable, fitCheck, buildFoot, STLLoader, OBJLoader, PLYLoader, STLExporter, THREE, loadTemplate, templateCache, footModel, fitFor, buildStl, state, objToGeo, currentSpec, fittingFor, productObject, scanModel, renderStaff, applyAligned, objToGeo, manualFoot, dualFor, dualPrint, build3mfFor, bodyStls, shoeData, startDesign, R, show: id => show(id), renderDesign, ingestScan, loadScanFile, decimateGeometry, triangleCount, downloadBlob, isIOS, isStandalone, SCAN_ACCEPT, MAX_TRIS, Cloud, Viewers, resizeAllViewers };
 seedCRM();
 // v15: production workflow (orders board, prescription, validation + total-contact check, printers, reports) – production.js
-window.__fixiApp = { saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
+window.__fixiApp = { rawMeshFiles, saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
 $('#prodBtn') && ($('#prodBtn').onclick = () => show('s-prod'));
 window.__fixiApp.askPin = askPin;
 import('./production.js').then(m => m.init(window.__fixiApp)).catch(e => console.warn('production module', e));

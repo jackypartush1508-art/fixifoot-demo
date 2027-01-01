@@ -1,3 +1,4 @@
+import { kpiEvent } from './analysis21.js'; // v21 KPI
 // Fixifoot v20 – customer diagnosis screen (#s-analysis), portrait assessment PDF + share bar.
 // Data rule: every number shown comes from the engine "diagnostics" object (contract: foot_health_score, score_band,
 // left_score, right_score, asymmetry, pronation, hotspots, recommendation, before_after) or from measurements already
@@ -429,6 +430,7 @@ async function shareAction(kind, btn) {
   try { pdf = await buildAssessmentPdf(); } catch (e) { console.warn('v20 pdf', e); }
   btn.disabled = false; btn.textContent = old;
   const text = summaryText();
+  kpiEvent(kind === 'pdf' ? 'pdf_downloaded' : 'shared', { channel: kind });
   if (kind === 'pdf') { if (pdf) { saveBlob(pdf.blob, pdf.name); toast('Assessment PDF downloaded'); } else toast('Could not create the PDF', 4000); return; }
   if (kind === 'wa') {
     if (pdf && navigator.canShare && navigator.share) {
