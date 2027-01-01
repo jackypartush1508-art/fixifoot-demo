@@ -7,8 +7,8 @@ import { engineUrl, engineKeyHeaders } from './engine.js';
 import { fetchEngineWithRetry } from './engine-retry.js';
 import { gcodeReviewBlocked, GCODE_REVIEW_REASON, latestValue, canApproveGcode, getStaffKey, clearStaffKey } from './engine-warnings.js';
 
-const TIMEOUT_MS = 60000;
-const RUN_TIMEOUT_MS = 180000;
+const TIMEOUT_MS = 120000;
+const RUN_TIMEOUT_MS = 300000;
 let lastKey = null, inflight = null;
 let overrides = { side: false, orientation: false };
 // Staff choices for /run side per slot: { L: { side: 'L'|'R', override: bool } }
@@ -105,9 +105,10 @@ async function runPrintChecks(files, sides, seq, analysis, cfg = null, incomplet
   if (cfg) out.config = cfg;
   runAbort = new AbortController();
   const signal = runAbort.signal;
-  for (const s of sides) {
-    if (seq !== window.__fixiV21Seq || signal.aborted) break;
-    if (retained[s]) continue;
+  const completed = new Array(sides.length);
+  await Promise.allSettled(sides.map(async (s, index) => {
+    if (seq !== window.__fixiV21Seq || signal.aborted) return;
+    if (retained[s]) return;
     const foot = { side: s };
     try {
       const fd = new FormData(); fd.append('file', files[s], s.toLowerCase() + '.stl');
@@ -132,7 +133,7 @@ async function runPrintChecks(files, sides, seq, analysis, cfg = null, incomplet
         foot.rx = q.rx;
       }
       const r = await post('/run', fd, RUN_TIMEOUT_MS, signal);
-      if (seq !== window.__fixiV21Seq || signal.aborted) break;
+      if (seq !== window.__fixiV21Seq || signal.aborted) return;
       foot.runStatus = r.status; foot.run = r.json;
       const j = r.json;
       if (r.status >= 200 && r.status < 300 && (has(j, 'print_ok') || has(j, 'order_ok'))) {
@@ -147,7 +148,7 @@ async function runPrintChecks(files, sides, seq, analysis, cfg = null, incomplet
           foot.verifyPrintOk = j.print_ok === true;
         } else if (foot.job_id) {
           const v = await get('/jobs/' + encodeURIComponent(foot.job_id) + '/verify', TIMEOUT_MS, signal);
-          if (seq !== window.__fixiV21Seq || signal.aborted) break;
+          if (seq !== window.__fixiV21Seq || signal.aborted) return;
           foot.verifyStatus = v.status; foot.verify = v.json;
           if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
             foot.verifyPrintOk = v.json.print_ok === true;
@@ -159,10 +160,18 @@ async function runPrintChecks(files, sides, seq, analysis, cfg = null, incomplet
         foot.legacy = true; // 2xx /run without a print_ok field: older engine
       }
     } catch (e) { foot.runStatus = 0; foot.error = String(e?.name || e); }
-    if (seq !== window.__fixiV21Seq || signal.aborted) break;
+    if (seq !== window.__fixiV21Seq || signal.aborted) return;
     captureModelFields(foot);
-    out.feet[s] = foot;
+    completed[index] = { s, foot };
+  })).then(results => {
+    const failed = results.find(r => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  });
+  if (seq !== window.__fixiV21Seq || signal.aborted) {
+    out.feet = { ...retained };
+    return out;
   }
+  for (const item of completed) if (item) out.feet[item.s] = item.foot;
   out.legacy = sides.length > 0 && sides.every(s => out.feet[s]?.legacy);
   return out;
 }
