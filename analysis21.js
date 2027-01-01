@@ -103,6 +103,7 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
   const key = sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl() + '|o' + (overrides.side ? 1 : 0) + (overrides.orientation ? 1 : 0) + '|c' + JSON.stringify(sideChoice);
   if (key === lastKey && !force) return inflight;
   lastKey = key;
+  const initialSignature = scanSignature(st);
   const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
   inflight = (async () => {
     let d = null;
@@ -118,7 +119,8 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
         res = await post('/analyze', fd);
       }
       if (seq !== window.__fixiV21Seq) return null;
-      window.__fixiV21Analysis = { status: res?.status ?? 0, json: res?.json ?? null, sides, overrides: { ...overrides }, seq };
+      restoredPreviousPrint = null;
+      window.__fixiV21Analysis = { status: res?.status ?? 0, json: res?.json ?? null, sides, overrides: { ...overrides }, seq, scanSignature: initialSignature };
       const ok = res?.status >= 200 && res?.status < 300;
       window.__fixiV21Print = ok ? { pending: true, sides, feet: {}, seq } : null;
       fire();
@@ -139,8 +141,114 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
       return d && typeof d === 'object' ? d : null;
     } catch (e) {
       if (seq !== window.__fixiV21Seq) return null;
-      window.__fixiV21Analysis = { status: 0, error: String(e?.name || e), sides, seq }; window.__fixiV21Print = null; fire(); return null;
+      window.__fixiV21Analysis = { status: 0, error: String(e?.name || e), sides, seq, scanSignature: initialSignature }; window.__fixiV21Print = null; fire(); return null;
     }
   })();
   return inflight;
+}
+
+/* ---------------- v21.2: persist engine analysis and print gate across refresh ---------------- */
+function scanSignature(st) {
+  return ['L', 'R'].filter(s => st.feet?.[s]).map(s => s + ':' + (st.feet[s].source || '') + ':' + (st.feet[s].mapId || '') + ':' + (st.feet[s].file || '')).join('|');
+}
+function cacheKey(st, sides) {
+  return sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl() + '|o' + (overrides.side ? 1 : 0) + (overrides.orientation ? 1 : 0) + '|c' + JSON.stringify(sideChoice);
+}
+function compactRun(j) {
+  if (!j || typeof j !== 'object') return null;
+  const out = {};
+  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning', 'error', 'status']) if (has(j, k)) out[k] = j[k];
+  if (j.diagnostics && typeof j.diagnostics === 'object') out.diagnostics = { side_warning: j.diagnostics.side_warning ?? null, orientation_warning: j.diagnostics.orientation_warning ?? null };
+  return out;
+}
+let restoredPreviousPrint = null;
+export function snapshotEngineSession(st) {
+  const a = window.__fixiV21Analysis;
+  if (!a || (st.pendingRescan || []).some(s => !st.feet?.[s])) return null;
+  const signature = scanSignature(st);
+  if (a.scanSignature && a.scanSignature !== signature) return null;
+  let p = window.__fixiV21Print;
+  let interrupted = !!p?.pending;
+  if (interrupted && restoredPreviousPrint) { p = restoredPreviousPrint; interrupted = false; }
+  let print = null;
+  if (p) {
+    print = { pending: interrupted, sides: p.sides || [], legacy: !!p.legacy, feet: {} };
+    if (!interrupted) for (const s of p.sides || []) {
+      const f = p.feet?.[s]; if (!f) continue;
+      print.feet[s] = { ...f, run: compactRun(f.run), verify: compactRun(f.verify) };
+      // Preserve the field's presence for legacy detection.
+      if (has(f.run, 'print_ok')) print.feet[s].run.print_ok = f.run.print_ok;
+    }
+  }
+  return JSON.parse(JSON.stringify({
+    signature, engine: engineUrl(),
+    analysis: { ...a, seq: 0 },
+    diagnostics: st.diagnostics || null,
+    analysisJobId: st.analysisJobId || null,
+    overrides, sideChoice, print
+  }));
+}
+export function restoreEngineSession(A, saved) {
+  const st = A.state;
+  if (!saved || !saved.analysis || saved.engine !== engineUrl() || saved.signature !== scanSignature(st)) return false;
+  if ((st.pendingRescan || []).some(s => !st.feet?.[s])) return false;
+  const files = A.rawMeshFiles ? A.rawMeshFiles() : {};
+  const sides = ['L', 'R'].filter(s => files[s]);
+  if (!sides.length) return false;
+  overrides = { side: !!saved.overrides?.side, orientation: !!saved.overrides?.orientation };
+  sideChoice = saved.sideChoice && typeof saved.sideChoice === 'object' ? saved.sideChoice : {};
+  const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
+  const a = { ...saved.analysis, seq };
+  window.__fixiV21Analysis = a;
+  const ok = a.status >= 200 && a.status < 300;
+  const d = ok ? (saved.diagnostics || a.json?.diagnostics || a.json?.analysis?.diagnostics || null) : null;
+  if (d) {
+    st.diagnostics = d;
+    if (saved.analysisJobId) st.analysisJobId = saved.analysisJobId;
+    try { window.__fixiV20?.captureEngineDiagnostics(sides.length === 2 ? null : sides[0], { diagnostics: d }); } catch {}
+  }
+  lastKey = cacheKey(st, sides);
+  if (!ok) { window.__fixiV21Print = null; inflight = Promise.resolve(null); return true; }
+
+  const previous = saved.print;
+  window.__fixiV21Print = { pending: true, sides, feet: {}, seq };
+  restoredPreviousPrint = previous && !previous.pending ? previous : null;
+  inflight = (async () => {
+    try {
+      let p;
+      if (previous && !previous.pending && previous.sides && sides.every(s => previous.feet?.[s])) {
+        p = { ...previous, pending: false, seq, feet: {} };
+        for (const s of sides) {
+          const f = { ...previous.feet[s] };
+          if (!f.legacy && f.runStatus >= 200 && f.runStatus < 300 && f.job_id) {
+            try {
+              const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify');
+              if (seq !== window.__fixiV21Seq) return d;
+              f.verifyStatus = v.status; f.verify = v.json;
+              f.verifyPrintOk = v.status >= 200 && v.status < 300 && !!v.json && typeof v.json === 'object' && v.json.print_ok === true;
+              if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
+                if (v.json.stl_sha256) f.stl_sha256 = v.json.stl_sha256;
+                if (v.json.print_gate && typeof v.json.print_gate === 'object') f.print_gate = v.json.print_gate;
+              }
+            } catch (e) { f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false; }
+          }
+          p.feet[s] = f;
+        }
+      } else {
+        restoredPreviousPrint = null;
+        p = await runPrintChecks(files, sides, seq, a);
+      }
+      if (seq !== window.__fixiV21Seq) return d;
+      restoredPreviousPrint = null;
+      window.__fixiV21Print = p;
+      fire();
+    } catch (e) {
+      if (seq !== window.__fixiV21Seq) return d;
+      restoredPreviousPrint = null;
+      window.__fixiV21Print = { pending: false, sides, legacy: false, seq, feet: Object.fromEntries(sides.map(s => [s, { side: s, runStatus: 0, verifyPrintOk: false }])) };
+      fire();
+    }
+    return d;
+  })();
+  return true;
 }

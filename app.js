@@ -19,7 +19,7 @@ import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './or
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
 import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
-import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice } from './analysis21.js'; // v21 analysis diagnostics + KPI
+import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice, snapshotEngineSession, restoreEngineSession } from './analysis21.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
@@ -380,8 +380,8 @@ function heightColored(geo) {
   for (let i = 0; i < P.count; i++) { const y = P.getY(i), c = y < 16 ? heatColor(Math.max(0, 1 - y / 14)).lerp(skin, THREE.MathUtils.smoothstep(y, 10, 16)) : skin; col.set([c.r, c.g, c.b], 3 * i); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true }));
 }
-function applyAligned(res, name, raw) {
-  const md = res.model, side = md.side, archType = archFromCSI(md.csi);
+function applyAligned(res, name, raw, slot = null) {
+  const md = res.model, side = slot === 'L' || slot === 'R' ? slot : md.side, archType = archFromCSI(md.csi);
   state.uploaded[side] = heightColored(res.geo);
   state.rawScans[side] = { geo: raw, name, info: res.info };
   if (lastScanFile) { scanFiles[side] = lastScanFile; if (!restoringSession) scanStore.put(side, { blob: lastScanFile, name: lastScanFile.name || name, kind: 'file' }); }
@@ -2283,7 +2283,7 @@ function snapshotSession() {
     design: state.design, productId: state.product?.id || null, answers: state.answers, qa: state.qa, qIndex: state.qIndex,
     conditions: state.conditions, sources: state.sources, archOverride: state.archOverride, relief: state.relief, side: state.side,
     customerId: state.customerId, sizeMode: state.sizeMode,
-    feet: state.feet, nudge: state.nudge, pendingRescan: pendingRescans(),
+    feet: state.feet, nudge: state.nudge, pendingRescan: pendingRescans(), engineSession: snapshotEngineSession(state),
     form: { name: $('#custName')?.value || '', phone: $('#custPhone')?.value || '', email: $('#custEmail')?.value || '' },
     wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done } : null,
   });
@@ -2323,17 +2323,22 @@ async function restoreSession() {
         if (rec?.kind === 'file' && rec.blob) {
           const f = new File([rec.blob], rec.name || 'scan.stl'); f.__fxRestored = true;
           const r = await ingestScan(f);
-          const got = applyAligned(r.res, r.name || rec.name, r.raw);
+          const got = applyAligned(r.res, r.name || rec.name, r.raw, sd);
           scanFiles[got] = f;
         } else if (rec?.kind === 'geo' && rec.buf) {
           const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rec.buf), 3));
           const res = alignScan(g, rec.name || 'scan.stl', s.nudge?.[sd]);
-          applyAligned(res, rec.name || 'scan.stl', g);
+          applyAligned(res, rec.name || 'scan.stl', g, sd);
         } else if (meta && meta.source !== 'file') {
           state.feet[sd] = meta;
         }
       } catch (e) { console.warn('restore scan', sd, e); if (meta) state.feet[sd] = meta; }
     }
+    for (const sd of ['L', 'R']) {
+      const meta = s.feet?.[sd];
+      if (meta?.source === 'file' && state.feet[sd]?.source === 'file') state.feet[sd] = { ...state.feet[sd], ...meta, side: sd };
+    }
+    const engineRestored = restoreEngineSession({ state, rawMeshFiles }, s.engineSession);
     // keep staff arch overrides / manual edits saved with the feet metadata
     for (const sd of ['L', 'R']) if (state.feet[sd] && s.feet?.[sd] && s.feet[sd].archType && state.feet[sd].source !== 'file') state.feet[sd] = s.feet[sd];
     try { recompute(); } catch (e) { console.warn('restore recompute', e); }
@@ -2349,12 +2354,22 @@ async function restoreSession() {
       show(target, false);
       if (target === 's-wiz') { try { window.FixiWizard?.enter?.(); } catch (e) { console.warn('restore wizard', e); } }
       if (s.form) { if ($('#custName') && s.form.name) $('#custName').value = s.form.name; if ($('#custPhone') && s.form.phone) $('#custPhone').value = s.form.phone; if ($('#custEmail') && s.form.email) $('#custEmail').value = s.form.email; }
+      if (engineRestored) {
+        renderLrBanner(); renderOrientBanner();
+        try { window.__fixiV20?.renderV20Analysis(); } catch (e) { console.warn('restore diagnosis', e); }
+      } else if (Object.values(state.feet).some(f => f.source === 'file') && ['s-analysis', 's-preview', 's-health', 's-products', 's-result', 's-order'].includes(target)) {
+        fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => {
+          if ($('#s-analysis')?.classList.contains('active')) renderAnalysis();
+          renderLrBanner(); renderOrientBanner();
+        }).catch(() => {});
+      }
       toast('Welcome back – your progress was restored', 2600);
     }
   } catch (e) { console.warn('restore session', e); }
   finally { restoringSession = false; persistReady = true; }
 }
 ['click', 'change', 'input'].forEach(ev => document.addEventListener(ev, scheduleSave, true));
+window.addEventListener('fixi-analysis', scheduleSave);
 window.addEventListener('pagehide', saveSessionNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveSessionNow(); });
 const _showPersist = show;
