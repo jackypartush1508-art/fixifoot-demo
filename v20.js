@@ -219,6 +219,18 @@ function moveOldCard(into) {
   }
 }
 
+function setDockModel(sec, model) {
+  const dock = $('.bottom-actions [data-go="s-health"]', sec);
+  if (!dock) return;
+  if (model) {
+    dock.textContent = 'Continue with ' + model.label;
+    dock.dataset.v20model = model.id;
+  } else if ('v20model' in dock.dataset) {
+    dock.textContent = 'Continue to questions';
+    delete dock.dataset.v20model;
+  }
+}
+
 export function renderV20Analysis() {
   const sec = $('#s-analysis'); if (!sec || !A()?.state) return;
   let host = $('#v20Diag');
@@ -226,7 +238,8 @@ export function renderV20Analysis() {
   const D = getDiagnostics();
   const share = ensureShareBars();
   if (!D) { // live engine has no diagnostics yet: keep the v19.6 screen exactly as it was
-    host.innerHTML = ''; host.classList.add('hidden'); sec.classList.remove('v20-on', 'v20-single-cta'); moveOldCard(false);
+    host.innerHTML = ''; host.classList.add('hidden'); sec.classList.remove('v20-on');
+    setDockModel(sec, null); moveOldCard(false);
     
     return;
   }
@@ -284,16 +297,12 @@ export function renderV20Analysis() {
     recH = '<section class="v20-rec" aria-label="Recommended model"><div class="v20-rec-txt"><span class="v20-kicker">Recommended for your feet</span><h3>' + esc(model.label) + '</h3>' +
       (rec.reason ? '<p>' + esc(rec.reason) + '</p>' : '') +
       (offs.length ? '<div class="v20-pills">' + offs.map(o => '<span class="v20-pill" title="' + esc(o.reason) + '">+ ' + esc(o.label) + '</span>').join('') + '</div>' : '') +
-      '</div><button type="button" class="btn primary big v20-cta" data-v20model="' + model.id + '">Continue with ' + esc(model.label) + '</button></section>';
+      '</div><button type="button" class="v20-choose-other" data-v20other>Choose a different model</button></section>';
   }
   host.innerHTML = hero + finds + cmp + recH;
-  sec.classList.toggle('v20-single-cta', !!recH);
-  const cta = $('[data-v20model]', host);
-  if (cta) cta.onclick = () => {
-    const p = A().R.PRODUCTS.find(x => x.id === cta.dataset.v20model);
-    if (p) { const s = A().state; if (s.product?.id !== p.id) { s.product = p; s.color = p.colors?.[0]; s.strapColor = p.strapColors?.[0]; } if (s.design) s.design.productId = p.id; }
-    A().show('s-health'); // continues the existing flow (questions -> products, where the chosen model stays selected)
-  };
+  setDockModel(sec, model);
+  const other = $('[data-v20other]', host);
+  if (other) other.onclick = () => A().show('s-products'); // existing model picker; don't preselect the recommendation
 }
 
 /* ---------------- share bars ---------------- */

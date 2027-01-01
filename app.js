@@ -198,7 +198,7 @@ function show(id, push = true) {
   onEnter[id]?.(); syncTestMode();
 }
 $('#backBtn').onclick = () => { if ($('#s-health').classList.contains('active') && prevQuestion()) return; if (state.history.length > 1) { state.history.pop(); show(state.history[state.history.length - 1], false); } };
-$$('[data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
+$$('[data-go]').forEach(b => b.addEventListener('click', () => { if (b.dataset.v20model) { const p = R.PRODUCTS.find(x => x.id === b.dataset.v20model); if (p) { if (state.product?.id !== p.id) { state.product = p; state.color = p.colors?.[0]; state.strapColor = p.strapColors?.[0]; } if (state.design) state.design.productId = p.id; } } show(b.dataset.go); }));
 
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
 function sheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').classList.remove('hidden'); }

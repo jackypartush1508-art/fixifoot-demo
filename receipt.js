@@ -108,7 +108,7 @@ export async function buildFittingPdf(d) {
   const font = (st = 'normal', size = 10, col = ink) => { doc.setFont('FX', st); doc.setFontSize(size); doc.setTextColor(...col); };
   let y = 14, page = 1;
   const footer = () => { const fy = 286; doc.setDrawColor(226, 233, 241); doc.setLineWidth(0.3); doc.line(M, fy - 5, R, fy - 5);
-    font('bold', 7.8, red); doc.text('Starting prescription generated from the scan – must be reviewed and signed off by a licensed orthotist / podiatrist.', M, fy);
+    font('bold', 7.8, red); doc.text('Starting recommendation generated from the scan – must be reviewed and signed off by a licensed orthotist / podiatrist.', M, fy);
     font('normal', 7.4, grey); doc.text(`Fixifoot fitting report · page ${page}`, R, fy + 4, { align: 'right' }); doc.text('Comfort product, not a medical device.', M, fy + 4); };
   const need = h => { if (y + h > 274) { footer(); doc.addPage(); page++; y = 16; } };
   if (d.logo) { const h = 12, w = h * (d.logoAspect || 640 / 184); try { doc.addImage(d.logo, 'PNG', M, y, w, h); } catch { } }
