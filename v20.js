@@ -76,6 +76,7 @@ function findingsOf(rec) {
   return (Array.isArray(rec?.top_findings) ? rec.top_findings : []).filter(f => f && (f.title || f.value)).slice(0, 3);
 }
 function sentenceOf(d) {
+  if (typeof d.score_summary === 'string' && d.score_summary.trim()) return d.score_summary.trim();
   const notes = findingsOf(d.recommendation).map(f => String(f.note || '').trim()).filter(Boolean);
   for (const t of [d.score_summary, d.summary]) {
     if (typeof t === 'string' && t.trim() && !notes.includes(t.trim())) return t.trim();
@@ -107,8 +108,7 @@ function metricsOf(ba) {
   };
   pair('Arch contact', ba.arch_contact_before_pct, ba.arch_contact_after_pct);
   const h = num(ba.heel_peak_reduction_pct);
-  // Only a relative reduction is reported for the heel: the grey bar is the without-support baseline (100%).
-  if (h != null) rows.push({ label: 'Heel peak', before: 100, after: 100 - h, text: (h < 0 ? '+' : '−') + pct(Math.abs(h)), title: 'Estimated heel peak pressure change. Bars are relative to the heel without support.' });
+  if (h != null) rows.push({ label: 'Heel pressure relief', before: null, after: Math.max(0, h), text: pct(h) });
   pair('Stability', ba.alignment_stability_before_pct, ba.alignment_stability_after_pct);
   return rows;
 }
@@ -226,7 +226,7 @@ export function renderV20Analysis() {
   const D = getDiagnostics();
   const share = ensureShareBars();
   if (!D) { // live engine has no diagnostics yet: keep the v19.6 screen exactly as it was
-    host.innerHTML = ''; host.classList.add('hidden'); sec.classList.remove('v20-on'); moveOldCard(false);
+    host.innerHTML = ''; host.classList.add('hidden'); sec.classList.remove('v20-on', 'v20-single-cta'); moveOldCard(false);
     
     return;
   }
@@ -254,11 +254,13 @@ export function renderV20Analysis() {
   // B. exactly the engine's top findings (max 3)
   let finds = '';
   if (findings.length) {
+    let loadIndex = findings.findIndex(f => String(f.id || '').toLowerCase() === 'load');
+    if (loadIndex < 0) loadIndex = findings.findIndex(f => f.id !== 'asymmetry' && f.id !== 'alignment' && /^(primary load point|peak pressure zone)$/i.test(String(f.title || '').trim()));
     const asym = d.asymmetry && typeof d.asymmetry === 'object' ? d.asymmetry : null;
     const bal = !asym ? measuredBalance(sides) : null;
     finds = '<section class="v20-findings" aria-label="Key findings">' + findings.map((f, i) => {
       const st = String(f.status || '').toLowerCase();
-      const isLoad = f.id === 'load' || i === findings.length - 1;
+      const isLoad = i === loadIndex;
       const isBal = f.id === 'asymmetry';
       let extra = '';
       if (isBal && asym) {
@@ -285,6 +287,7 @@ export function renderV20Analysis() {
       '</div><button type="button" class="btn primary big v20-cta" data-v20model="' + model.id + '">Continue with ' + esc(model.label) + '</button></section>';
   }
   host.innerHTML = hero + finds + cmp + recH;
+  sec.classList.toggle('v20-single-cta', !!recH);
   const cta = $('[data-v20model]', host);
   if (cta) cta.onclick = () => {
     const p = A().R.PRODUCTS.find(x => x.id === cta.dataset.v20model);
@@ -362,7 +365,7 @@ function pdfHtml() {
     (isNum(f.width) ? '<span>Width ' + f.width + ' mm</span>' : '') +
     '<span>Arch: ' + esc(A().R.ARCH_FRIENDLY[A().archOf(s)]) + '</span></div>'; }).join('');
   return '<div class="v20p">' +
-    '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment &amp; Prescription</h1></div>' +
+    '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment</h1></div>' +
     '<div class="v20p-meta">' + (o.name ? '<div><small>Customer</small><b>' + esc(o.name) + '</b></div>' : '') + '<div><small>Date</small><b>' + g.issued + '</b></div>' + (o.orderId ? '<div><small>Order</small><b>' + esc(o.orderId) + '</b></div>' : '') + '</div></header>' +
     (score != null || findings.length || model ? '<section class="v20p-band">' + (score != null ? '<div class="v20p-scorebox">' + ring + '<div><small>Foot Health Score</small>' + (d.score_band ? '<b class="v20p-bandlbl">' + esc(d.score_band) + '</b>' : '') + (sides.length > 1 && (ls != null || rs != null) ? '<span>' + (ls != null ? 'Left ' + Math.round(ls) : '') + (ls != null && rs != null ? ' · ' : '') + (rs != null ? 'Right ' + Math.round(rs) : '') + '</span>' : '') + '</div></div>' : '') +
       (findings.length ? '<div class="v20p-finds">' + findings.map(f => '<div><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b>' + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>' : '') +

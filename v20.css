@@ -233,3 +233,19 @@
 #v20PdfHost .v20-est-note { margin-top: 5px; }
 #v20PdfHost .v20p-guar { padding: 10px 14px; }
 #v20PdfHost .v20p-foot { padding-top: 5px; }
+
+/* ---- QA round ---- */
+#s-analysis.v20-single-cta > .bottom-actions { display: none !important; }
+
+@media screen and (max-width: 600px) {
+  #s-analysis .v20-rec { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: stretch; gap: 12px; min-height: 0; height: auto; }
+  #s-analysis .v20-rec-txt { flex: 0 0 auto; min-height: 0; height: auto; justify-content: flex-start; margin: 0; }
+  #s-analysis .v20-rec-txt .v20-pills { margin: 0; }
+  #s-analysis .v20-rec .v20-cta { flex: 0 0 auto; width: 100% !important; margin: 0; }
+}
+
+@media screen and (min-width: 601px) {
+  #s-analysis .v20-silhouettes { max-width: 560px; width: 100%; margin-left: auto; margin-right: auto; }
+  #s-analysis .v20-silhouette { width: 117px; height: 213px; }
+  #s-analysis .v20-silhouette.labeled { width: 273px; }
+}
