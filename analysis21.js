@@ -96,6 +96,7 @@ async function runPrintChecks(files, sides, seq, analysis) {
 }
 
 export async function fetchAnalysisDiagnostics(A, force = false) {
+  if ((A.state.pendingRescan || []).some(s => !A.state.feet[s])) return null;
   const st = A.state, files = A.rawMeshFiles ? A.rawMeshFiles() : {};
   const sides = ['L', 'R'].filter(s => files[s]);
   if (!sides.length) return null;

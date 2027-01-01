@@ -239,6 +239,7 @@ function renderScanFeet() {
   const el = $('#scanFeet'); if (!el) return;
   el.innerHTML = ['L', 'R'].map(sd => { const f = state.feet[sd], cur = sd === state.side && !f;
     return `<div class="sf ${f ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="sf-ic">${f ? '✓' : sd === 'L' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${f ? `${esc(SRC_LABEL[f.source] || f.source)}${f.file ? ' · ' + esc(f.file) : ''} · ${f.length} mm` : cur ? 'Upload this scan now' : 'Waiting'}</small></div></div>`; }).join('');
+  for (const sd of pendingRescans()) el.children[sd === 'L' ? 0 : 1]?.classList.add('v21-rescan-focus');
 }
 // after a foot is captured: right -> "now your left foot" -> both feet preview
 function afterCapture(side) {
@@ -386,6 +387,7 @@ function applyAligned(res, name, raw) {
   const rf = rearfootFromMesh(res.geo, md); if (rf != null) state.feet[side].rearfootDeg = rf;
   try { state.feet[side].upper = measureUpper(res.geo, md); } catch (e) { console.warn('upper envelope', e); } // v13: top-of-foot envelope for straps / clog upper // v12 orthotist: heel valgus/varus from the 3D heel
   delete state.archOverride[side]; delete modelCache[side]; if (state.fitOver) delete state.fitOver[side];
+  if (state.pendingRescan) state.pendingRescan = state.pendingRescan.filter(x => x !== side);
   return side;
 }
 function realign(side, nudge) {
@@ -2117,7 +2119,7 @@ const onEnter = {
   's-summary': renderSummary,
   's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); renderLrBanner(); renderOrientBanner(); },
   's-preview': () => { feetStatus(); renderLrBanner(); renderOrientBanner(); requestAnimationFrame(renderFoot); },
-  's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
+  's-analysis': () => { updateContinueDemotion(); if (state.feet.L) state.side = 'L'; renderAnalysis(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
   's-result': () => { if (state.feet.L) state.side = 'L'; recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); }, // v18.1: Left foot first
@@ -2263,7 +2265,7 @@ function snapshotSession() {
     design: state.design, productId: state.product?.id || null, answers: state.answers, qa: state.qa, qIndex: state.qIndex,
     conditions: state.conditions, sources: state.sources, archOverride: state.archOverride, relief: state.relief, side: state.side,
     customerId: state.customerId, sizeMode: state.sizeMode,
-    feet: state.feet, nudge: state.nudge,
+    feet: state.feet, nudge: state.nudge, pendingRescan: pendingRescans(),
     form: { name: $('#custName')?.value || '', phone: $('#custPhone')?.value || '', email: $('#custEmail')?.value || '' },
     wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done } : null,
   });
@@ -2294,6 +2296,7 @@ async function restoreSession() {
     if (s.customerId) state.customerId = s.customerId;
     if (s.side) state.side = s.side;
     if (s.nudge) state.nudge = s.nudge;
+    if (Array.isArray(s.pendingRescan)) state.pendingRescan = s.pendingRescan.filter(x => x === 'L' || x === 'R');
     if (state.design) applyDesign();
     const scans = await scanStore.all();
     for (const sd of ['L', 'R']) {
@@ -2403,9 +2406,14 @@ function staffNotesHtml() {
   const notes = engineStaffNotes();
   return notes.length ? '<div class="v21-staff-notes staff-only">' + notes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '';
 }
-// Never show API parameter names (allow_side_override=true, side=auto, ...) in UI text.
+// Never show API parameter names in UI text.
 function cleanEngineText(t) {
-  return String(t).replace(/[,;]?\s*(?:but\s+)?[^.;,()]*\b(?:allow_[a-z_]+|side|scan_url|scan_b64|patient_info)\s*=\s*[^\s,;)]+/gi, '').replace(/\b[a-z]+_[a-z_]+\b/g, m => m.replace(/_/g, ' ')).replace(/\s+([.,;])/g, '$1').replace(/\(\s*\)/g, '').trim();
+  return String(t)
+    .replace(/\s*\(\s*(?:[a-z][a-z0-9_]*|side)\s*=\s*[^)]*\)/gi, '')
+    .replace(/\b[a-z][a-z0-9]*_[a-z0-9_]+\s*=\s*[^\s,;.)]+/gi, '')
+    .replace(/\bside\s*=\s*[^\s,;.)]+/gi, '')
+    .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, m => m.replace(/_/g, ' '))
+    .replace(/[ \t]+([.,;])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
 }
 function footReasons(s) {
   const f = window.__fixiV21Print?.feet?.[s]; if (!f) return [];
@@ -2419,7 +2427,7 @@ function printReasonsHtml() {
   for (const s of p.sides || []) {
     const rs = footReasons(s), n = s === 'L' ? 'Left' : 'Right';
     for (const r of rs) items.push('<li><b>' + n + ':</b> ' + esc(r) + '</li>');
-    if (rs.some(r => /staff must choose Left or Right/i.test(r))) {
+    if (rs.some(r => /staff must choose Left or Right/i.test(r)) || runSideChoice(s)) {
       const chosen = runSideChoice(s);
       choice += '<div class="v21-side-choice" data-slot="' + s + '"><p>' + n + ' slot: which foot is this scan?</p><div class="v21-side-row" role="group" aria-label="' + n + ' slot: which foot is this scan?">' + ['L', 'R'].map(c => '<button type="button" class="btn v21-side-btn' + (chosen === c ? ' selected' : '') + '" data-choose="' + c + '" aria-pressed="' + (chosen === c) + '">' + (c === 'L' ? 'Left foot' : 'Right foot') + '</button>').join('') + '</div></div>';
     }
@@ -2434,12 +2442,15 @@ async function chooseRunSide(slot, side) {
   const override = side !== slot;
   if (!confirm('Generate the ' + (slot === 'L' ? 'Left' : 'Right') + ' slot insole as a ' + label + ' foot? The print check will run again.')) return;
   setRunSideChoice(slot, side, override);
+  $$('.v21-side-choice').forEach(d => { if (d.dataset.slot === slot) d.querySelectorAll('[data-choose]').forEach(b => { const on = b.dataset.choose === side; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', String(on)); }); });
+  $$('.v21-side-choice [data-choose]').forEach(b => { b.disabled = true; });
+  $('#orderBtn').disabled = true;
   window.__fixiV21Print = null;
   try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {}
   updateOrderGate();
 }
 function engineStaffNotes() {
-  const out = [], add = (label, v) => { if (typeof v === 'string' && v.trim() && !out.includes(label + v.trim())) out.push(label + v.trim()); };
+  const out = [], add = (label, v) => { if (typeof v === 'string' && v.trim()) { const n = label + cleanEngineText(v); if (!out.includes(n)) out.push(n); } };
   const a = window.__fixiV21Analysis, j = a?.json;
   if (j && typeof j === 'object' && is2xx(a.status)) {
     add('Side check: ', j.side_warning ?? j.diagnostics?.side_warning);
@@ -2453,6 +2464,15 @@ function engineStaffNotes() {
 async function updateOrderGate() {
   const btn = $('#orderBtn'); if (!btn) return;
   const box = gateBox();
+  const pending = pendingRescans();
+  if (pending.length) {
+    btn.disabled = true;
+    box.innerHTML = '<div class="v21-engine-banner" role="alert"><b>Please upload a new scan to continue.</b>' + rescanButtonsHtml(pending.length === 2 ? [] : pending) + '</div>';
+    box.dataset.locked = '1';
+    const rb0 = $('#v21PrintReasons'); if (rb0) rb0.innerHTML = '';
+    wireRescan(box); renderOrientBanner();
+    return;
+  }
   const scanned = ['L', 'R'].some(s => state.feet[s]?.source === 'file');
   if (!scanned) { btn.disabled = false; box.innerHTML = ''; const rb0 = $('#v21PrintReasons'); if (rb0) rb0.innerHTML = ''; return; }
   if (!window.__fixiV21Analysis) { btn.disabled = true; box.innerHTML = '<p class="v21-gate-note">Checking the fitting engine…</p>'; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} }
@@ -2467,7 +2487,7 @@ async function updateOrderGate() {
   } else if (kind === 'orientation') {
     html = '<div class="v21-engine-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" id="v21OrientAnyway">Use anyway</button>' : '') + '</div>';
   } else if (kind === 'unreadable') {
-    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml(errorSlots()) + '</div>';
   } else if (kind === 'unreachable') {
     html = OFFLINE_BANNER;
   } else if (g.legacy) {
@@ -2477,7 +2497,7 @@ async function updateOrderGate() {
   } else if (g.badStatus !== null && g.badStatus !== 422) {
     html = OFFLINE_BANNER;
   } else if (g.badStatus === 422) {
-    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
+    html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml((g.p?.sides || []).filter(x => [g.p.feet?.[x]?.runStatus, g.p.feet?.[x]?.verifyStatus].includes(422))) + '</div>';
   } else {
     html = '<div class="v21-engine-banner" role="alert"><b>Your insole file needs a staff check before ordering.</b></div>';
   }
@@ -2519,53 +2539,73 @@ function rescanButtonsHtml(slots) {
   return '<div class="v21-rescan-acts">' + btns.join('') + '</div>';
 }
 function orientBannerHtml() {
+  const pending = pendingRescans();
+  if (pending.length) return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>Please upload a new scan to continue.</b>' + rescanButtonsHtml(pending.length === 2 ? [] : pending) + '</div>';
   const kind = analysisKind();
   if (kind === 'orientation') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" data-orient="anyway">Use anyway</button>' : '') + '</div>';
-  if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml([]) + '</div>';
+  if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml(errorSlots()) + '</div>';
   return '';
 }
-// Clear a slot so a new upload is needed, go to the scan screen and highlight that slot.
-function rescanSlot(which) {
-  const slots = which === 'both' ? ['L', 'R'] : [which];
-  for (const s of slots) {
-    delete state.feet[s]; delete state.uploaded?.[s]; delete state.rawScans?.[s]; delete scanFiles[s];
-    if (state.nudge) delete state.nudge[s];
-    scanStore.del(s);
-    delete modelCache?.[s];
-  }
-  state.side = slots[0];
-  window.__fixiV21Analysis = null; window.__fixiV21Print = null; lrMismatchKept = false; resetAnalysisOverrides();
-  try { recompute(); } catch (e) {}
-  show('s-scan');
-  try { syncSideSeg(); } catch (e) {}
-  renderLrBanner(); renderOrientBanner(); updateContinueDemotion();
-  const card = $('#scanFeet')?.children[slots[0] === 'L' ? 0 : 1];
-  if (card) { card.classList.add('v21-rescan-focus'); card.setAttribute('tabindex', '-1'); try { card.focus({ preventScroll: true }); } catch (e) {} card.scrollIntoView({ block: 'center' }); }
-  try { $('#uploadLbl')?.focus({ preventScroll: true }); } catch (e) {}
+function errorSlots() {
+  const j = window.__fixiV21Analysis?.json; if (!j || typeof j !== 'object') return [];
+  const d = j.detail && typeof j.detail === 'object' && !Array.isArray(j.detail) ? j.detail : {};
+  const u = j.uncertain_slots || d.uncertain_slots || j.slots || d.slots || j.slot || d.slot || [];
+  return (Array.isArray(u) ? u : [u]).map(x => { const v = String(x).toLowerCase(); return v === 'l' || v === 'left' ? 'L' : v === 'r' || v === 'right' ? 'R' : null; }).filter(Boolean);
 }
-function wireRescan(root) {
-  (root || document).querySelectorAll('[data-rescan]').forEach(b => { b.onclick = () => rescanSlot(b.dataset.rescan); });
-}
+function pendingRescans() { return (state.pendingRescan || []).filter(s => !state.feet[s]); }
 function rescanBannerActive() {
+  if (pendingRescans().length) return true;
   const k = analysisKind();
   if (k === 'orientation' || k === 'unreadable') return true;
+  if (k === 'ok' && window.__fixiV21Print?.feet && (window.__fixiV21Print.sides || []).some(x => { const f = window.__fixiV21Print.feet[x]; return f && (f.runStatus === 422 || f.verifyStatus === 422); })) return true;
   return detectSideMismatch() === SAME_MSG;
 }
 function updateContinueDemotion() {
   const b = $('#s-analysis .bottom-actions [data-go="s-health"]'); if (!b) return;
   b.classList.toggle('v21-demoted', rescanBannerActive());
 }
+// Clear the requested slot(s), then go to the scan screen and focus the first one.
+function rescanSlot(which) {
+  const slots = which === 'both' ? ['L', 'R'] : ['L', 'R'].filter(s => s === which);
+  if (!slots.length) return;
+  for (const s of slots) {
+    delete state.feet[s];
+    for (const o of [state.uploaded, state.rawScans, scanFiles, state.nudge, state.archOverride, state.fitOver, modelCache]) if (o) delete o[s];
+    scanStore.del(s);
+  }
+  state.pendingRescan = [...new Set([...pendingRescans(), ...slots])];
+  state.side = slots[0];
+  window.__fixiV21Analysis = null; window.__fixiV21Print = null; lrMismatchKept = false; resetAnalysisOverrides();
+  window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1;
+  try { recompute(); } catch (e) {}
+  show('s-scan');
+  state.side = pendingRescans()[0] || slots[0];
+  try { syncSideSeg(); } catch (e) {}
+  renderLrBanner(); renderOrientBanner(); updateContinueDemotion();
+  const cards = [];
+  for (const s of pendingRescans()) { const c = $('#scanFeet')?.children[s === 'L' ? 0 : 1]; if (c) { c.classList.add('v21-rescan-focus'); cards.push(c); } }
+  const card = cards[0];
+  if (card) { card.setAttribute('tabindex', '-1'); card.focus({ preventScroll: true }); card.scrollIntoView({ block: 'center' }); }
+  saveSessionNow();
+}
+function wireRescan(root) {
+  (root || document).querySelectorAll('[data-rescan]').forEach(b => { b.onclick = () => rescanSlot(b.dataset.rescan); });
+}
 function renderOrientBanner() {
   $$('.v21-orient-banner').forEach(b => b.remove());
+  $$('.v21-staff-notes-screen').forEach(b => b.remove());
   markUncertainCards();
   const html = orientBannerHtml();
-  setTimeout(updateContinueDemotion, 0);
   const hosts = [];
   const sf = $('#scanFeet'); if (sf) hosts.push(sf);
   const fs = $('#feetStatus'); if (fs) hosts.push(fs);
-  if (html) for (const host of hosts) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; host.insertAdjacentElement('beforebegin', b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
+  if (html) for (const host of hosts) {
+    if (host.id === 'scanFeet' && pendingRescans().length) continue; const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; host.insertAdjacentElement('beforebegin', b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
   const sec = $('#s-analysis');
   if (html && sec) { const t = document.createElement('template'); t.innerHTML = html; const b = t.content.firstElementChild; sec.querySelector('h2')?.after(b); const u = b.querySelector('[data-orient="anyway"]'); if (u) u.onclick = () => useOrientationAnyway(); wireRescan(b); }
+  const notes = staffNotesHtml();
+  if (notes && sec) { const t = document.createElement('template'); t.innerHTML = notes; const n = t.content.firstElementChild; n.classList.add('v21-staff-notes-screen'); (sec.querySelector('.v21-orient-banner') || sec.querySelector('h2'))?.after(n); }
+  updateContinueDemotion();
 }
 
 /* ---------------- v21: Left/Right slot safety banner (Stage 4b: 409 side_mismatch with suggestion swap | check_sides) ---------------- */
