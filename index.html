@@ -144,6 +144,8 @@
     <div class="bottom-actions">
       <label class="btn primary big file-btn" id="uploadLbl"><span id="uploadTxt">Upload left foot scan</span><input type="file" id="fileInput" accept=".stl,.obj,.ply,.zip,application/zip,application/octet-stream,*/*"></label>
       <p class="tiny muted center" id="uploadHint">STL, OBJ, PLY or ZIP · up to 100 MB</p>
+      <button type="button" class="btn primary big" id="scanContinueBtn" disabled aria-describedby="scanContinueHint">Continue</button>
+      <p class="tiny center v21-missing-hint" id="scanContinueHint">Add your left and right foot scans to continue</p>
     </div>
     <div class="card noscan-card" id="noScanCard">
       <h3>No 3D scan yet?</h3>
@@ -185,6 +187,7 @@
     <div class="feet-status" id="feetStatus"></div>
     <div class="bottom-actions">
       <button class="btn primary big" data-go="s-analysis">See foot analysis</button>
+      <p class="tiny center v21-missing-hint hidden" id="previewContinueHint"></p>
       <button class="btn ghost" id="rescanBtn">Scan again</button>
     </div>
   </section>

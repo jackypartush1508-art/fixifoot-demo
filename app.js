@@ -244,6 +244,7 @@ function renderScanFeet() {
   el.innerHTML = ['L', 'R'].map(sd => { const f = state.feet[sd], cur = sd === state.side && !f;
     return `<div class="sf ${f ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="sf-ic">${f ? '✓' : sd === 'L' ? '①' : '②'}</div><div><b>${sideName(sd)} foot</b><small>${f ? `${esc(SRC_LABEL[f.source] || f.source)}${f.file ? ' · ' + esc(f.file) : ''} · ${f.length} mm` : cur ? 'Upload this scan now' : 'Waiting'}</small></div></div>`; }).join('');
   for (const sd of pendingRescans()) el.children[sd === 'L' ? 0 : 1]?.classList.add('v21-rescan-focus');
+  updateScanContinue();
 }
 // after a foot is captured: right -> "now your left foot" -> both feet preview
 function afterCapture(side) {
@@ -381,6 +382,12 @@ function heightColored(geo) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true }));
 }
 function applyAligned(res, name, raw, slot = null) {
+  if (!restoringSession) {
+    window.__fixiV21Analysis = null; window.__fixiV21Print = null;
+    window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1;
+    delete state.diagnostics;
+    resetAnalysisOverrides();
+  }
   const md = res.model, side = slot === 'L' || slot === 'R' ? slot : md.side, archType = archFromCSI(md.csi);
   state.uploaded[side] = heightColored(res.geo);
   state.rawScans[side] = { geo: raw, name, info: res.info };
@@ -398,21 +405,104 @@ function realign(side, nudge) {
   const r = state.rawScans[side]; if (!r) return side;
   const res = alignScan(r.geo, r.name, nudge);
   const ns = res.model.side;
+  lastScanFile = scanFiles[side] || null;
+  if (ns !== side && state.feet[ns]) {
+    toast('The ' + sideName(ns).toLowerCase() + ' foot already has a scan. This scan stays in the ' + sideName(side).toLowerCase() + ' foot slot.', 5000);
+    return applyAligned(res, r.name, r.raw, side);
+  }
   if (ns !== side) { delete state.feet[side]; delete state.uploaded[side]; delete state.rawScans[side]; state.nudge[ns] = nudge; delete state.nudge[side]; }
   return applyAligned(res, r.name, r.geo);
 }
 bindScanInput($('#fileInput'));
 $('#fileInput').onchange = async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  if (scanUploadBusy) { toast('Please wait for the current scan to finish uploading.'); return; }
+  scanUploadBusy = true;
+  const chosen = ['L', 'R'].includes(state.side) ? state.side : 'L';
   try {
     const { raw, res, name } = await ingestScan(f, { progress: toast });
-    const side = applyAligned(res, name, raw);
+    clearScanConflict();
+    const detected = res.model.side;
+    let slot = detected === 'L' || detected === 'R' ? detected : chosen;
+    if (detected !== 'L' && detected !== 'R' && state.feet[slot]) slot = ['L', 'R'].find(x => !state.feet[x]) || slot;
+    if (state.feet[slot]?.source === 'file') {
+      showScanConflict({ raw, res, name, file: f, detected: slot });
+      return;
+    }
+    lastScanFile = f;
+    const side = applyAligned(res, name, raw, slot);
     state.nudge[side] = {};
     toast(`${name}: ${sideName(side)} foot detected · ${res.info.units} → mm · ${Math.round(res.model.L)} mm long`, 3600);
     if (state.staff) { state.alignSide = side; state.alignThen = true; show('s-align'); }
     else afterCapture(side);
   } catch (err) { console.warn(err); toast("We couldn't read this 3D scan file. Please check that it's a valid STL file and try again.", 5000); } /* v17.0 L3 */
-  finally { hideLoadProg(); }
+  finally { scanUploadBusy = false; hideLoadProg(); syncSideSeg(); }
+};
+
+
+// v21.2: an upload never silently replaces a scan that is already saved.
+let conflictingScan = null, scanUploadBusy = false;
+function missingScanText() {
+  const missing = ['L', 'R'].filter(s => !state.feet[s]);
+  if (!missing.length) return conflictingScan ? 'Choose what to do with the new scan to continue' : '';
+  if (missing.length === 2) return 'Add your left and right foot scans to continue';
+  return 'Add your ' + sideName(missing[0]).toLowerCase() + ' foot scan to continue';
+}
+function updateScanContinue() {
+  const btn = $('#scanContinueBtn'); if (!btn) return;
+  const msg = missingScanText();
+  btn.disabled = !!msg;
+  for (const [b, h] of [[btn, $('#scanContinueHint')], [$('#s-preview .bottom-actions [data-go="s-analysis"]'), $('#previewContinueHint')]]) {
+    if (b) b.disabled = !!msg;
+    if (h) { h.textContent = msg; h.classList.toggle('hidden', !msg); }
+  }
+}
+function clearScanConflict() {
+  conflictingScan = null;
+  $('#scanConflict')?.remove();
+  updateScanContinue();
+}
+function showScanConflict(conflict) {
+  conflictingScan = conflict;
+  $('#scanConflict')?.remove();
+  const detected = conflict.detected, other = detected === 'L' ? 'R' : 'L';
+  const dn = sideName(detected).toLowerCase(), on = sideName(other).toLowerCase();
+  if (!$('#s-scan').classList.contains('active')) show('s-scan');
+  const b = document.createElement('div');
+  b.id = 'scanConflict'; b.className = 'v21-lr-banner v21-scan-conflict'; b.setAttribute('role', 'alert'); b.tabIndex = -1;
+  b.innerHTML = '<p>This scan looks like another ' + dn + ' foot. Please check which foot you scanned.</p><div class="v21-conflict-acts"><button type="button" class="btn primary" data-conflict="rescan">Rescan ' + dn + ' foot</button><button type="button" class="btn ghost" data-conflict="other">Use as ' + on + ' foot</button></div>';
+  $('#scanFeet').insertAdjacentElement('beforebegin', b);
+  b.querySelector('[data-conflict="rescan"]').onclick = () => {
+    clearScanConflict();
+    rescanSlot(detected);
+    toast('Upload a new scan for the ' + dn + ' foot.');
+  };
+  b.querySelector('[data-conflict="other"]').onclick = () => {
+    const c = conflictingScan; if (!c) return;
+    if (state.feet[other]?.source === 'file' && !confirm('Replace the scan already saved for the ' + on + ' foot?')) return;
+    try {
+      lastScanFile = c.file;
+      applyAligned(c.res, c.name, c.raw, other);
+      state.nudge[other] = {};
+      clearScanConflict();
+      syncSideSeg();
+      try { recompute(); } catch (e) {}
+      saveSessionNow();
+      if (state.feet.L && state.feet.R) show('s-analysis');
+      else afterCapture(other);
+    } catch (err) {
+      console.warn(err);
+      toast("We couldn't save this 3D scan. Please try uploading it again.", 5000);
+    }
+  };
+  $('#toast')?.classList.remove('show');
+  syncSideSeg();
+  b.focus({ preventScroll: true });
+  b.scrollIntoView({ block: 'center' });
+}
+$('#scanContinueBtn').onclick = () => {
+  if (missingScanText()) { updateScanContinue(); return; }
+  show('s-preview');
 };
 
 /* ---------------- preview: both feet side by side ---------------- */
@@ -457,6 +547,7 @@ $$('#pvLook button').forEach(b => b.onclick = () => {
   $('#pvLegend').classList.toggle('hidden', !state.look.heat);
 });
 function feetStatus() {
+  updateScanContinue();
   $('#feetStatus').innerHTML = ['L', 'R'].map(s => { const f = state.feet[s]; return `<span class="tag ${f ? '' : 'warn'}">${sideName(s)}: ${f ? (state.staff ? R.ARCH_TYPES[archOf(s)].short : R.ARCH_FRIENDLY[archOf(s)]) + ' · EU ' + sizeFromLength(f.length).eu : 'not scanned'}</span>`; }).join('');
 }
 $('#rescanBtn').onclick = () => { state.feet = {}; state.uploaded = {}; state.side = 'L'; show('s-scan'); };
@@ -2154,6 +2245,9 @@ const onEnter = {
 const guard = id => SCREENS.indexOf(id) >= SCREENS.indexOf('s-preview') && !Object.keys(state.feet).length;
 const _show = show;
 window.fixiGo = id => _show(id); // debug helper
+$$('#s-preview [data-go="s-analysis"]').forEach(b => b.addEventListener('click', e => {
+  if (missingScanText()) { e.preventDefault(); e.stopImmediatePropagation(); updateScanContinue(); }
+}, true));
 $$('[data-go]').forEach(b => b.addEventListener('click', e => { if (guard(b.dataset.go)) { e.stopImmediatePropagation(); toast('Please scan a foot first'); show('s-scan'); } }, true));
 // demo shortcut: ?demo=flat jumps to a ready-made profile (useful for sales demos / screenshots)
 const qp = new URLSearchParams(location.search);
@@ -2613,6 +2707,7 @@ function updateContinueDemotion() {
 function rescanSlot(which) {
   const slots = which === 'both' ? ['L', 'R'] : ['L', 'R'].filter(s => s === which);
   if (!slots.length) return;
+  if (conflictingScan) clearScanConflict();
   for (const s of slots) {
     delete state.feet[s];
     for (const o of [state.uploaded, state.rawScans, scanFiles, state.nudge, state.archOverride, state.fitOver, modelCache]) if (o) delete o[s];
