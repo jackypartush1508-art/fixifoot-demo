@@ -858,7 +858,10 @@ function forceMatteBlack(root, p) {
     if (!o.isMesh || !o.material || o.userData.zone || o.userData.fxZone) return;
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!m || !m.color || m.transparent || m.isMeshBasicMaterial) continue;
-      m.color.set(MATTE_BLACK); if ('roughness' in m) m.roughness = Math.max(m.roughness ?? 0, 0.85); if ('metalness' in m) m.metalness = 0; if (m.sheen) m.sheen = Math.min(m.sheen, 0.08); m.needsUpdate = true;
+      m.color.set('#0b0b0c'); if ('roughness' in m) m.roughness = 0.9; if ('metalness' in m) m.metalness = 0;
+      if ('envMapIntensity' in m) m.envMapIntensity = 0.12; if ('sheen' in m) m.sheen = 0; if ('clearcoat' in m) m.clearcoat = 0;
+      if ('specularIntensity' in m) m.specularIntensity = 0.2; if (m.bumpScale) m.bumpScale = Math.min(m.bumpScale, 0.12);
+      m.needsUpdate = true;
     }
   });
   return root;
