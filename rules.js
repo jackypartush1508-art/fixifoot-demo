@@ -517,7 +517,7 @@
         zones: [{ zone: 'Upper', infill: 'solid 2.8 mm shell', why: 'keeps the toe box shape' }, { zone: 'Vents', infill: '~13 round Ø9.5 mm top vents + 2 elongated side vents per side, real through-holes', why: 'airflow' }],
         nozzleC: '225-235', bedC: '45-50', speed: '25-35 mm/s', notes: 'Sole flat on the bed (2-material 3MF). Upper upright, rim down, organic supports under the roof only; bond the upper rim around the sole side wall. Heel strap on edge, press onto the two pins.' } },
     { id: 'fullcontact', name: 'Full-contact TPU insole', kind: 'insole', image: 'assets/insole-fullcontact.jpg',
-      desc: 'Full-length TPU insole with sculpted arch support.', colors: ['#c8784a', '#d9a066', '#1f2a30', '#0099ff'], examplePrice: 2790 },
+      desc: 'Full-length TPU insole with sculpted arch support.', colors: ['#c8784a', '#d9a066', '#1f2a30', '#0099ff'], examplePrice: 39900 },
     /* v7 insole line – every model is built on the smooth-toe (v6.1) scan surface. `model` = real geometry differences (used by fit.js /
        geometry.js for preview + STL); `params` = forced clinical settings; `print` = TPU print settings (spec JSON + staff mode). */
     { id: 'sport', name: 'Fixifoot Sport', kind: 'insole', line: 'v7', image: 'catalog/sport-hero.jpg', illustration: true, preview: 'catalog/sport.png', actual: 'catalog/sport-actual.png',
@@ -603,6 +603,6 @@
     dress: { parts: ['Body', 'Ball-of-foot pad'], def: ['black', 'black'], text: 'top' }, kids: { parts: ['Base', 'Top layer'], def: ['black', 'black'], text: 'top' },
     flipflop: { parts: ['Sole', 'Strap'], def: ['olive', 'beige'], text: 'top' }, flipflop_scan: { parts: ['Sole', 'Strap'], def: ['orange', 'orange'], text: 'top' },
     slide: { parts: ['Sole', 'Lattice upper'], def: ['orange', 'orange'], text: 'top' }, twostrap: { parts: ['Sole (95A)', 'Footbed top & straps (85A)'], def: ['black', 'beige'], text: 'top' }, clog: { parts: ['Sole & shell (95A)', 'Footbed top & heel strap (85A)'], def: ['blue', 'white'], text: 'top' }, perforated: { parts: ['Insole', '–'], def: ['black', 'black'], text: 'top' }, fullcontact: { parts: ['Insole', '–'], def: ['black', 'black'], text: 'top' } };
-  const DEFAULT_PRICE = 2790; // PHP, every product for now – override per product in config.js (window.FIXI_PRICES) or staff settings
+  const DEFAULT_PRICE = 39900; // PHP, every product for now – override per product in config.js (window.FIXI_PRICES) or staff settings
   global.FixiRules = { PALETTE, CATALOG, DESIGN, DEFAULT_PRICE, rationale, REFS, FRIENDLY, ARCH_FRIENDLY, ARCH_FRIENDLY_TEXT, QUESTIONS, conditionsFromQA, benefits, ARCH_TYPES, ZONES, CONDITIONS, PRODUCTS, recommendProduct, ADDON_EXAMPLE_PRICE, SHORE_ORDER, combine, autoConditionsFromAnswers, suggestFromScan };
 })(window);
