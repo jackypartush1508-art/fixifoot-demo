@@ -2626,7 +2626,7 @@ function staffSliceHtml() {
       parts.push(num(q) && q > 0 ? 'Slicing · queue #' + q : 'Slicing');
     } else if (v.slice_status === 'done') {
       if (num(v.print_time_min)) parts.push('Print time ~' + fmt(v.print_time_min / 60) + ' h');
-      if (num(v.filament_g)) parts.push('TPU ' + fmt(v.filament_g) + ' g');
+      if (num(v.filament_g)) parts.push('Filament ~' + fmt(v.filament_g) + ' g (est.)');
       if (!parts.length) parts.push('Slicing done');
     } else if (v.slice_status === 'failed') parts.push('Slicing failed');
     else if (v.slice_status === 'timeout') parts.push('Slicing timed out');
