@@ -1215,6 +1215,12 @@ $('#sendBtn').onclick = () => {
 };
 $('#orderBtn').onclick = () => {
   if ($('#orderBtn').disabled) return;
+  if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
+    const g = engineJobInfo();
+    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (!g.legacy && !g.printOk)) {
+      updateOrderGate(); return;
+    }
+  }
   const name = $('#custName').value.trim(), phone = $('#custPhone').value.trim(), email = $('#custEmail').value.trim();
   if (!name) { toast('Please enter your name'); $('#custName').focus(); return; }
   const cleanPhone = phone.replace(/[\s\-().]/g, '');

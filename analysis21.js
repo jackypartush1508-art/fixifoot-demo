@@ -95,6 +95,38 @@ async function runPrintChecks(files, sides, seq, analysis) {
   return out;
 }
 
+// The engine may finish slicing after the first verification. Keep the order pending and locked
+// until verification completes; only an explicit print_ok === true can unlock it.
+const SLICE_POLL_MS = 1500, SLICE_WAIT_MS = 180000;
+function slicingPending(f) {
+  if (!f || f.legacy || !f.job_id || !(f.verifyStatus >= 200 && f.verifyStatus < 300)) return false;
+  const v = f.verify;
+  if (!v || typeof v !== 'object' || v.print_ok === true) return false;
+  const reasons = v.print_gate?.reasons;
+  return Array.isArray(reasons) && reasons.some(r => typeof r === 'string' && /^slicing in progress$/i.test(r.trim()));
+}
+async function waitForSlicing(p, seq) {
+  const deadline = Date.now() + SLICE_WAIT_MS;
+  while (seq === window.__fixiV21Seq) {
+    const waiting = (p.sides || []).map(s => p.feet[s]).filter(slicingPending);
+    if (!waiting.length || Date.now() >= deadline) break;
+    await new Promise(r => setTimeout(r, SLICE_POLL_MS));
+    for (const f of waiting) {
+      if (seq !== window.__fixiV21Seq) return p;
+      try {
+        const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', 15000);
+        f.verifyStatus = v.status; f.verify = v.json;
+        f.verifyPrintOk = v.status >= 200 && v.status < 300 && !!v.json && typeof v.json === 'object' && v.json.print_ok === true;
+        if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
+          if (v.json.stl_sha256) f.stl_sha256 = v.json.stl_sha256;
+          if (v.json.print_gate && typeof v.json.print_gate === 'object') f.print_gate = v.json.print_gate;
+        }
+      } catch (e) { f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false; }
+    }
+  }
+  return p;
+}
+
 export async function fetchAnalysisDiagnostics(A, force = false) {
   if ((A.state.pendingRescan || []).some(s => !A.state.feet[s])) return null;
   const st = A.state, files = A.rawMeshFiles ? A.rawMeshFiles() : {};
@@ -135,6 +167,14 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
       if (ok) {
         const p = await runPrintChecks(files, sides, seq, window.__fixiV21Analysis);
         if (seq !== window.__fixiV21Seq) return d;
+        if ((p.sides || []).some(s => slicingPending(p.feet[s]))) {
+          // Save the existing jobs so a refresh during slicing verifies them again instead of rerunning.
+          restoredPreviousPrint = p;
+          fire();
+          await waitForSlicing(p, seq);
+          if (seq !== window.__fixiV21Seq) return d;
+          restoredPreviousPrint = null;
+        }
         window.__fixiV21Print = p;
         fire();
       }
@@ -200,6 +240,8 @@ export function restoreEngineSession(A, saved) {
   const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
   const a = { ...saved.analysis, seq };
   window.__fixiV21Analysis = a;
+  const orderButton = document.querySelector('#orderBtn');
+  if (orderButton) orderButton.disabled = true;
   const ok = a.status >= 200 && a.status < 300;
   const d = ok ? (saved.diagnostics || a.json?.diagnostics || a.json?.analysis?.diagnostics || null) : null;
   if (d) {
@@ -238,6 +280,8 @@ export function restoreEngineSession(A, saved) {
         restoredPreviousPrint = null;
         p = await runPrintChecks(files, sides, seq, a);
       }
+      if (seq !== window.__fixiV21Seq) return d;
+      await waitForSlicing(p, seq);
       if (seq !== window.__fixiV21Seq) return d;
       restoredPreviousPrint = null;
       window.__fixiV21Print = p;
