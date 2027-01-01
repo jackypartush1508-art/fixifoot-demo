@@ -487,3 +487,76 @@
 .v21-lr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .v21-lr-acts .btn { min-height: 44px; }
 body.v21-lr-mismatch #scanFeet .sf, body.v21-lr-mismatch #s-wiz .wz-foot { border-color: rgba(251, 191, 36, .7) !important; }
+
+/* v21 final visual check */
+@media screen {
+  html body #fxReport .rp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 16px; width: 100%; }
+  html body #fxReport .rp-brand { grid-column: 1; grid-row: 1; }
+  html body #fxReport .rp-title { grid-column: 2; grid-row: 1; min-width: 0; order: 0; text-align: left; }
+  html body #fxReport .rp-title p { white-space: normal; }
+  html body #fxReport .rp-chips { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  html body #fxReport .rp-acts { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; margin: 0; }
+  html body #fxReport .rp-acts .v20-share { display: contents; }
+  html body #fxReport .rp-acts button, html body #fxReport .rp-acts .btn {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto !important;
+    width: auto !important; min-width: 44px !important; max-width: 100% !important; height: auto !important;
+    min-height: 44px !important; margin: 0 !important; padding: 6px 12px !important; white-space: nowrap;
+  }
+  html body #fxReport .rp-acts [data-rp="close"] { margin-left: auto !important; }
+  html body #fxReport .rp-sides button { min-height: 44px; white-space: nowrap; padding: 4px 10px; }
+}
+@media screen and (max-width: 700px) {
+  html body #fxReport .rp-head { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; }
+  html body #fxReport .rp-brand { grid-column: 1; grid-row: 1; }
+  html body #fxReport .rp-chips { grid-column: 2; grid-row: 1; gap: 4px; }
+  html body #fxReport .rp-chip { padding: 5px 7px; }
+  html body #fxReport .rp-title { grid-column: 1 / -1; grid-row: 2; }
+  html body #fxReport .rp-title h1 { font-size: 19px; }
+  html body #fxReport .rp-acts { display: grid; grid-column: 1 / -1; grid-row: 3; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  html body #fxReport .rp-acts button, html body #fxReport .rp-acts .btn { width: 100% !important; min-width: 0 !important; padding: 6px 6px !important; font-size: 12px !important; }
+  html body #fxReport .rp-acts .rp-pdf-note { grid-column: 1 / -1; }
+  html body #fxReport .rp-acts [data-rp="close"] { margin-left: 0 !important; }
+}
+@media screen and (max-width: 600px) {
+  html body #s-result .rx-stat { min-width: 0; }
+  html body #s-result #rxSize { white-space: normal !important; overflow-wrap: normal !important; word-break: normal !important; hyphens: none; overflow: visible; text-overflow: clip; }
+}
+
+html body .zones-toggle, html body .viewer-toolbar .zones-toggle { background: #0A2230 !important; border: 1px solid rgba(34, 211, 238, .35) !important; color: #EAF6FA !important; min-height: 44px; }
+html body .zones-toggle.on, html body .viewer-toolbar .zones-toggle.on { background: #22D3EE !important; border-color: #22D3EE !important; color: #04141A !important; }
+html body #resultSideSeg .seg-btn:not(.active) { color: #B8D3DC !important; opacity: 1; }
+html body #pvSide .seg-btn:not(.active), html body #analysisSideSeg .seg-btn:not(.active) { color: #B8D3DC !important; }
+
+@media screen {
+  html body .v20-choose-other,
+  html body #s-wiz .fs-side,
+  html body #s-wiz .df-rep,
+  html body #s-wiz .d-car-dots button { min-height: 44px !important; height: auto !important; box-sizing: border-box; }
+  html body #s-wiz .d-car-btn { flex: 0 0 44px !important; width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; }
+  body.v21-lr-mismatch #feetStatus > * { border-color: rgba(251, 191, 36, .7) !important; }
+}
+
+@media screen and (max-width: 600px) {
+  html body #s-wiz .dh-top .fs-sides { flex: 0 0 auto; min-width: max-content; gap: 4px; overflow: visible; }
+  html body #s-wiz .dh-top .fs-side { flex: 0 0 auto; min-width: max-content; max-width: none; padding: 4px 6px !important; gap: 3px; font-size: 11px; white-space: nowrap !important; }
+}
+
+@media screen and (max-width: 700px) {
+  html body #fxReport .rp-head { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  html body #fxReport .rp-brand { order: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  html body #fxReport .rp-brand b { font-size: 18px; }
+  html body #fxReport .rp-brand small { margin: 0; font-size: 9px; letter-spacing: .06em; }
+  html body #fxReport .rp-chips { order: 3; flex: 0 0 100%; justify-content: flex-start; gap: 6px; }
+  html body #fxReport .rp-chip { flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 4px 8px; }
+  html body #fxReport .rp-title { order: 2; flex: 0 0 100%; }
+  html body #fxReport .rp-acts { order: 4; display: grid; flex: 0 0 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  html body #fxReport .rp-acts .v20-sh-pdf { grid-column: 1 / 4; }
+  html body #fxReport .rp-acts [data-rp="pdf"] { grid-column: auto; }
+  html body #fxReport .rp-acts button, html body #fxReport .rp-acts .btn { grid-column: span 2; }
+  html body #fxReport .rp-acts button.v20-sh-pdf { grid-column: 1 / span 2; grid-row: 1; }
+  html body #fxReport .rp-acts button.v20-sh-wa { grid-column: 3 / span 2; grid-row: 1; }
+  html body #fxReport .rp-acts button.rp-close-unused { display: none; }
+  html body #fxReport .rp-acts button[data-rp="close"] { grid-column: 5; grid-row: 1 / span 2; align-self: stretch; height: 100% !important; }
+  html body #fxReport .rp-acts button[data-rp="pdf"] { grid-column: 1 / span 2; grid-row: 2; }
+  html body #fxReport .rp-acts button.v20-sh-mail { grid-column: 3 / span 2; grid-row: 2; }
+}

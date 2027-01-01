@@ -25,12 +25,12 @@ async function post(path, fd) {
   } finally { clearTimeout(t); }
 }
 
-export async function fetchAnalysisDiagnostics(A) {
+export async function fetchAnalysisDiagnostics(A, force = false) {
   const st = A.state, files = A.rawMeshFiles ? A.rawMeshFiles() : {};
   const sides = ['L', 'R'].filter(s => files[s]);
   if (!sides.length) return null;
   const key = sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl();
-  if (key === lastKey) return inflight;
+  if (key === lastKey && !force) return inflight;
   lastKey = key;
   inflight = (async () => {
     try {

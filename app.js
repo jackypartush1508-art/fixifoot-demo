@@ -2383,7 +2383,7 @@ async function updateOrderGate() {
     btn.disabled = false;
     box.innerHTML = g.hasPrintOk ? '' : '<p class="v21-gate-note staff-only">Engine print check not available</p>';
   }
-  const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }); } catch (e) {} updateOrderGate(); };
+  const rt = $('#v21EngineRetry'); if (rt) rt.onclick = async () => { rt.disabled = true; rt.textContent = 'Trying…'; window.__fixiV21Analysis = null; try { await fetchAnalysisDiagnostics({ state, rawMeshFiles }, true); } catch (e) {} updateOrderGate(); };
 }
 window.addEventListener('fixi-analysis', () => { if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
 
@@ -2412,15 +2412,17 @@ function swapFeetData() {
   window.__fixiV21Analysis = null; lrMismatchKept = false;
   try { recompute(); } catch (e) {}
   try { renderScanFeet(); syncSideSeg(); } catch (e) {}
-  fetchAnalysisDiagnostics({ state, rawMeshFiles }).catch(() => {});
+  fetchAnalysisDiagnostics({ state, rawMeshFiles }, true).catch(() => {});
   const scr = $('.screen.active')?.id; if (scr) show(scr, false);
   try { if (scr === 's-wiz') window.FixiWizard?.enter?.(); } catch (e) {}
   renderLrBanner();
 }
 function renderLrBanner() {
   const msg = detectSideMismatch();
+  $('#s-analysis > .v21-lr-analysis')?.remove();
   const hosts = [];
   const sf = $('#scanFeet'); if (sf) hosts.push(sf);
+  const fs = $('#feetStatus'); if (fs) hosts.push(fs);
   const wiz = $('#s-wiz'); if (wiz && wiz.classList.contains('active')) { const h = [...wiz.querySelectorAll('h2')].find(x => /foot scan/i.test(x.textContent)); if (h) hosts.push(h.nextElementSibling || h); }
   $$('.v21-lr-banner').forEach(b => b.remove());
   document.body.classList.toggle('v21-lr-mismatch', !!msg);
@@ -2428,9 +2430,24 @@ function renderLrBanner() {
   for (const host of hosts) {
     const b = document.createElement('div'); b.className = 'v21-lr-banner'; b.setAttribute('role', 'alert');
     b.innerHTML = '<p>' + esc(msg) + '</p><div class="v21-lr-acts"><button type="button" class="btn primary" data-lr="swap">Swap Left &amp; Right</button><button type="button" class="btn ghost" data-lr="keep">Keep as is</button></div>';
-    host.insertAdjacentElement(host.id === 'scanFeet' ? 'beforebegin' : 'afterend', b);
+    host.insertAdjacentElement(host.id === 'scanFeet' || host.id === 'feetStatus' ? 'beforebegin' : 'afterend', b);
     b.querySelector('[data-lr="swap"]').onclick = () => swapFeetData();
     b.querySelector('[data-lr="keep"]').onclick = () => { if (confirm('Keep the scans as they are? Please check that the Left slot holds the left foot.')) { lrMismatchKept = true; renderLrBanner(); } };
   }
+  renderAnalysisLrBanner();
 }
 window.addEventListener('fixi-analysis', () => renderLrBanner());
+
+// Keep the warning visible on the analysis screen, where the pair analysis is requested.
+function renderAnalysisLrBanner() {
+  $('#s-analysis > .v21-lr-analysis')?.remove();
+  const source = $('#scanFeet')?.previousElementSibling;
+  const sec = $('#s-analysis');
+  if (!sec || !source?.classList.contains('v21-lr-banner')) return;
+  const b = source.cloneNode(true); b.classList.add('v21-lr-analysis');
+  sec.querySelector('h2')?.after(b);
+  b.querySelector('[data-lr="swap"]').onclick = () => swapFeetData();
+  b.querySelector('[data-lr="keep"]').onclick = () => source.querySelector('[data-lr="keep"]').click();
+}
+
+
