@@ -1,3 +1,4 @@
+import { reportAssessmentHtml, guaranteeHtml, mountReportShare } from './v20.js'; // v20 assessment + guarantee + share
 // Fixifoot v16.0 – customer fit report (ref1): a full-screen report over the studio + "Save as PDF" (browser print, light theme).
 // Every number comes from the measured fit (W.fit[side].m: real foot-to-insole gaps), the scan measurements and the engine metadata.
 import { BANDS, verdictOf } from './gapfit.js';
@@ -36,7 +37,7 @@ function draw() {
   const head = '<header class="rp-head"><div class="rp-brand"><b>FIXIFOOT</b><small>SMART FIT 3D VIEWER</small></div><div class="rp-title"><h1>' + T('Personal insole fit report') + '</h1><p>' + T('3D analysis, contact map, support and recommendations') + '</p></div>' +
     '<div class="rp-chips"><div class="rp-chip"><small>' + T('Patient') + '</small><b>' + esc(cust.name || '–') + '</b>' + (cust.idShort ? '<small>ID ' + esc(cust.idShort) + '</small>' : '') + '</div><div class="rp-chip"><small>' + T('Date') + '</small><b>' + date + '</b></div></div>' +
     '<div class="rp-acts no-print">' + pdfBtnHtml() + '<button class="btn ghost" data-rp="close" aria-label="' + T('Close') + '">✕</button></div></header>';
-  if (!m) { el.innerHTML = '<div class="rp">' + head + '<p class="muted rp-wait">' + T('Measuring the fit…') + '</p></div>'; bind(el); return; }
+  if (!m) { el.innerHTML = '<div class="rp">' + head + reportAssessmentHtml() + '<p class="muted rp-wait">' + T('Measuring the fit…') + '</p></div>'; bind(el); return; }
   const v = verdictOf(m.fitMatch), Z = k => m.callouts.find(c => c.key === k);
   const ePct = ctx.eng?.(sd)?.pct; const rows4 = [['Total Contact Area', typeof ePct === 'number' ? ePct : m.contact], ['Support Coverage', m.support], ['Pressure Balance', sim ? sim.balance : null, sim ? T('Simulated') : ''], ['Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10]];
   const reg = [['heel', 'Heel'], ['latArch', 'Lateral Arch'], ['medArch', 'Medial Arch'], ['met', 'Forefoot'], ['toes', 'Toes']].map(([k, n]) => ({ n, z: Z(k) }));
@@ -48,7 +49,7 @@ function draw() {
   const call = (sn.labels || []).map((L, i) => { const c = m.callouts[i]; if (!c) return ''; const x = Math.max(8, Math.min(92, L.x)), y = Math.max(8, Math.min(92, L.y)); return '<span class="rp-call b' + c.band + '" style="left:' + x + '%;top:' + y + '%"><small>' + T(c.name) + '</small><b>' + f1(c.mm) + ' ' + mmU() + '</b></span>'; }).join('');
   const views = [['side', 'Side'], ['rear', 'Rear'], ['front', 'Front'], ['top', 'Sole map']].map(([k, n]) => '<figure>' + (sn[k] ? '<img alt="" src="' + sn[k] + '">' : '<div class="rp-noimg"></div>') + '<figcaption>' + T(n) + '</figcaption></figure>').join('');
   const gapR = m.gapLo != null ? f1(m.gapLo) + ' – ' + f1(m.gapHi) : '–';
-  el.innerHTML = '<div class="rp">' + head +
+  el.innerHTML = '<div class="rp">' + head + reportAssessmentHtml() +
     '<section class="rp-c rp-map"><h3>' + T('Contact Map') + '</h3><div class="rp-soles">' + lr(sides).map(s => '<figure><canvas data-rpmap="' + s + '" width="260" height="600"></canvas><figcaption>' + T(s === 'L' ? 'Left' : 'Right') + '</figcaption></figure>').join('') + '</div><div class="f3d-legend rp-legend">' + legendHtml(false).replace(/<b>([^<]*)<\/b>/g, (a, t) => '<b>' + T(t) + '</b>').replace(/<small>over 1.5 mm<\/small>/, '<small>' + T('over 1.5 mm') + '</small>') + '</div></section>' +
     '<section class="rp-c rp-views"><h3>' + T('Viewing angles') + '</h3><div class="rp-vgrid">' + views + '</div></section>' +
     '<section class="rp-hero">' + (sides.length > 1 ? '<div class="rp-sides no-print">' + lr(sides).map(s => '<button class="' + (s === sd ? 'on' : '') + '" data-rpside="' + s + '">' + sname(s) + '</button>').join('') + '</div>' : '') + '<div class="rp-print-side">' + sname(sd) + '</div>' + (sn.iso ? '<img class="rp-iso" alt="" src="' + sn.iso + '">' : '<div class="rp-noimg big">' + T('Loading…') + '</div>') + call + (f.kind === 'app' ? '<p class="rp-prev">' + T('Preview (engine offline)') + '</p>' : '') + '</section>' +
@@ -57,13 +58,14 @@ function draw() {
     '<section class="rp-c rp-meas"><h3>' + T('Key measurements') + ' <small>(' + mmU() + ')</small></h3>' + meas.map(([t, val]) => '<div class="rp-kv"><span>' + T(t) + '</span><b>' + f1(val) + ' <small>' + mmU() + '</small></b></div>').join('') + '</section>' +
     '<section class="rp-tiles">' + [['Fit', f1(m.fitMatch) + '%', 'Fit within 1 mm'], ['Support', f1(m.support) + '%', 'supported area'], ['Gap range', gapR + ' <small>' + mmU() + '</small>', 'between foot and insole']].map(([t, b, s]) => '<div class="rp-c rp-tile"><h3>' + T(t) + '</h3><b>' + b + '</b><small>' + T(s) + '</small></div>').join('') + '</section>' +
     '<section class="rp-c rp-recs"><h3>' + T('Recommendations') + '</h3>' + recs.map(([ok, t]) => '<p class="' + (ok === false ? 'warn' : ok == null ? 'na' : 'ok') + '"><i>' + (ok === false ? '!' : ok == null ? '–' : '✓') + '</i>' + esc(t) + '</p>').join('') + (sim ? '<p class="rp-simnote">' + T('Simulated') + ' · ' + sim.weightKg + ' ' + kgU() + '</p>' : '') + '</section>' +
-    '<footer class="rp-foot">ⓘ ' + T('This report is based on a 3D scan and the measured fit of your insole. Skeleton shown in the 3D viewer is a visual overlay for illustration. Comfort product – not a medical diagnosis. See a podiatrist for diabetes or ongoing pain.') + '</footer></div>';
+    guaranteeHtml() + '<footer class="rp-foot">ⓘ ' + T('This report is based on a 3D scan and the measured fit of your insole. Skeleton shown in the 3D viewer is a visual overlay for illustration. Comfort product – not a medical diagnosis. See a podiatrist for diabetes or ongoing pain.') + '</footer></div>';
   sides.forEach(s => { const cv = el.querySelector('[data-rpmap="' + s + '"]'); if (cv) ctx.drawPlantar(cv, s); });
   el.querySelectorAll('.rp-vgrid img').forEach(im => brighten(im));
   bind(el);
 }
 function bind(el) {
   el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => (b.dataset.rp === 'pdf' ? savePdf(b) : close()));
+  mountReportShare(el.querySelector('.rp-acts'));
   el.querySelectorAll('[data-rpside]').forEach(b => b.onclick = () => switchSide(b.dataset.rpside));
   separateReportCalls(el); // v17.0 M8
 }

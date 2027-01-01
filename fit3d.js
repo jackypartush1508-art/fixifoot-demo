@@ -46,6 +46,7 @@ export async function engineFor(A, side, c, o, opts = {}) {
       const req = buildEngineRequest(A, c || {}, o || { id: 'PREVIEW' }, side);
       const r = mockRes() ? JSON.parse(JSON.stringify(mockRes())) : await callEngine(req, { timeoutMs: 90000 });
       try { opts.onEngine?.(side, r); } catch (e) { console.warn(e); }
+      try { window.__fixiV20?.captureEngineDiagnostics(side, r); } catch (e) { console.warn('v20 diagnostics', e); } // v20: keep engine diagnostics (if the engine sends it)
       if (r.status && r.status !== 'ok') throw new Error('engine status ' + r.status);
       const md = A.footModel(side), toApp = A.state.feet[side]?.align?.toApp;
       const pair = alignedPair(r);

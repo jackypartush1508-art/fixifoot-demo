@@ -472,6 +472,7 @@ function renderAnalysis() {
   $('#archExplain').textContent = state.staff ? at.explain : R.ARCH_FRIENDLY_TEXT[a];
   $$('#archScale span').forEach(s => s.classList.toggle('on', s.dataset.a === a));
   $('#archOverride').value = a;
+  try { window.__fixiV20?.renderV20Analysis(); } catch (e) { console.warn('v20 analysis', e); } // v20 diagnosis blocks
   const sug = R.suggestFromScan({ ...f, archType: a });
   $('#scanSuggest').innerHTML = sug.length ? `<div class="alert info"><b>${state.staff ? 'Scan suggests:' : 'We noticed:'}</b> ${sug.map(id => state.staff ? R.CONDITIONS.find(c => c.id === id).name : R.FRIENDLY[id]).join(', ')}. ${state.staff ? 'Pre-selected in the checklist.' : "We'll take care of this in your design."}</div>` : '';
 }
