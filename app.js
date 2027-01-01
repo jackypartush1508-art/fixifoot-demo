@@ -181,6 +181,10 @@ let footViewer, productViewer;
 
 /* ---------------- navigation ---------------- */
 function show(id, push = true) {
+  if ((id === 's-order' || id === 's-analysis') && !['L', 'R'].some(s => state.feet?.[s])) {
+    $('#orderBtn') && ($('#orderBtn').disabled = true);
+    id = 's-scan';
+  }
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   if (push && state.history[state.history.length - 1] !== id) state.history.push(id);
   const step = SCREENS.indexOf(id);
@@ -459,6 +463,13 @@ $('#rescanBtn').onclick = () => { state.feet = {}; state.uploaded = {}; state.si
 
 /* ---------------- analysis ---------------- */
 function renderAnalysis() {
+  if (!['L', 'R'].some(s => state.feet?.[s])) {
+    for (const sel of ['#analysisSideSeg', '#compareRow', '#scanSuggest']) { const e = $(sel); if (e) e.innerHTML = ''; }
+    for (const sel of ['#anSize', '#anArch', '#mLen', '#mWid', '#mAhi', '#mSize', '#metricSource']) { const e = $(sel); if (e) e.textContent = '–'; }
+    if ($('#archTitle')) $('#archTitle').textContent = 'Scan your feet to see your assessment';
+    if ($('#archExplain')) $('#archExplain').textContent = 'Please upload a new scan to continue.';
+    return;
+  }
   const sides = ['L', 'R'].filter(s => state.feet[s]);
   if (!state.feet[state.side]) state.side = sides[0];
   $('#analysisSideSeg').innerHTML = sides.map(s => `<button class="seg-btn ${s === state.side ? 'active' : ''}" data-s="${s}">${sideName(s)} foot</button>`).join('');
@@ -1019,6 +1030,12 @@ function priceLines(spec) {
   return lines;
 }
 function renderOrder() {
+  if (!['L', 'R'].some(s => state.feet?.[s])) {
+    const sc = $('#summaryCard'); if (sc) sc.innerHTML = '<p>Please upload a new scan to continue.</p>';
+    for (const sel of ['#priceTotal', '#priceLines']) { const e = $(sel); if (e) e.innerHTML = ''; }
+    if ($('#orderBtn')) $('#orderBtn').disabled = true;
+    return;
+  }
   const cur = crmAll().find(x => x.id === state.customerId); if (cur) { $('#custName').value ||= cur.name; $('#custPhone').value ||= cur.phone || ''; $('#custEmail').value ||= cur.email || ''; }
   const pm = $('#payMethod'); if (pm.options.length < 2) pm.innerHTML += VISIT_METHODS.map(m => `<option>${m}</option>`).join('');
   const p = state.product, f = mainFoot(), spec = currentSpec(), sz = sizeFromLength(productDims(longestFoot().side).footL), dims = productDims(f.side);
@@ -1145,6 +1162,7 @@ function setStaff(on) {
   if (on) { $('#sheet').classList.add('hidden'); toast('Staff view on'); show(window.FixiWizard ? 's-wiz' : 's-staff'); }
   else { toast('Customer view'); if ($('#s-staff').classList.contains('active')) { state.history = state.history.filter(h => h !== 's-staff'); show(state.history[state.history.length - 1] || 's-welcome', false); } else { const act = document.querySelector('.screen.active'); if (act && onEnter[act.id] && !['s-scan', 's-wiz'].includes(act.id)) onEnter[act.id](); } }
   renderBanner();
+  refreshStaffBanners();
 }
 async function askPin() {
   if (!Cloud.configured) return askPinLocal('Cloud sync is not set up on this device – offline mode. Customers and orders stay on this device.');
@@ -2119,7 +2137,7 @@ const onEnter = {
   's-summary': renderSummary,
   's-scan': () => { state.side = state.feet.L && !state.feet.R ? 'R' : 'L'; syncSideSeg(); renderLrBanner(); renderOrientBanner(); },
   's-preview': () => { feetStatus(); renderLrBanner(); renderOrientBanner(); requestAnimationFrame(renderFoot); },
-  's-analysis': () => { updateContinueDemotion(); if (state.feet.L) state.side = 'L'; renderAnalysis(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
+  's-analysis': () => { if (state.feet.L) state.side = 'L'; renderAnalysis(); renderLrBanner(); renderOrientBanner(); updateContinueDemotion(); kpiEvent('analysis_viewed'); fetchAnalysisDiagnostics({ state, rawMeshFiles }).then(() => { try { renderProducts(); renderLrBanner(); renderOrientBanner(); } catch (e) {} }); }, // v18.1: Left foot first (Left on left)
   's-health': () => { recompute(); renderQuestionnaire(); renderConditions(); },
   's-products': () => { recompute(); renderProducts(); },
   's-result': () => { if (state.feet.L) state.side = 'L'; recompute(); state.highlight = null; requestAnimationFrame(() => renderResult(false)); }, // v18.1: Left foot first
@@ -2514,6 +2532,18 @@ async function updateOrderGate() {
   box.querySelectorAll('.v21-side-choice').forEach(d => d.querySelectorAll('[data-choose]').forEach(b => { b.onclick = () => chooseRunSide(d.dataset.slot, b.dataset.choose); }));
   renderOrientBanner();
 }
+function refreshStaffBanners() {
+  renderLrBanner(); renderOrientBanner(); updateContinueDemotion();
+  if ($('#s-order')?.classList.contains('active')) updateOrderGate();
+}
+// Also refresh when the staff view class changes outside setStaff().
+let lastStaffView = document.body.classList.contains('staff');
+new MutationObserver(() => {
+  const now = document.body.classList.contains('staff');
+  if (now === lastStaffView) return;
+  lastStaffView = now;
+  refreshStaffBanners();
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('fixi-analysis', () => { renderLrBanner(); renderOrientBanner(); if ($('#s-order')?.classList.contains('active')) updateOrderGate(); });
 
 function useOrientationAnyway() {
