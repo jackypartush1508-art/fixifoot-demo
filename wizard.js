@@ -149,7 +149,7 @@ const bottom = (back, next, nextLabel, dis) => '<div class="wz-bottom">' + (back
 function step0() {
   const img = id => A.R.PRODUCTS.find(p => p.id === id)?.image || '';
   return '<h2 class="wz-h">What are we making?</h2><div class="wz-cats">' +
-    [['insole', 'Insoles', 'Custom 3D-printed insoles for shoes', 'fullcontact'], ['sandal', 'Sandals & flip-flops', 'Custom footbed sandals, slides, flip-flops, clogs', 'flipflop']].map(([k, n, d, pid]) => '<button class="wz-cat ' + (W.cat === k ? 'on' : '') + '" data-cat="' + k + '"><img src="' + esc(img(pid)) + '" alt=""><b>' + n + '</b><small>' + d + '</small></button>').join('') + '</div>';
+    [['insole', 'Insoles', 'Custom 3D-printed insoles for shoes', 'everyday']] /* v19.15: insoles only (Everyday / Sport / Work) until 95%+ insole stability; sandals hidden */.map(([k, n, d, pid]) => '<button class="wz-cat ' + (W.cat === k ? 'on' : '') + '" data-cat="' + k + '"><img src="' + esc(img(pid)) + '" alt=""><b>' + n + '</b><small>' + d + '</small></button>').join('') + '</div>';
 }
 function bind0() { $$('[data-cat]').forEach(b => b.onclick = () => { if (W.cat !== b.dataset.cat) { W.cat = b.dataset.cat; W.res = {}; W.sandal = {}; } setDefaultProduct(true); go(2); }); }
 function setDefaultProduct(force) { const s = A.state; if (force || !s.product || catOfP(s.product) !== W.cat) { const p = A.R.PRODUCTS.find(x => x.id === DEFAULT_P[W.cat || 'insole']) || A.R.PRODUCTS.find(x => catOfP(x) === W.cat); s.product = p; s.color = p.colors?.[0]; s.strapColor = p.strapColors?.[0] || null; s.design = null; } }

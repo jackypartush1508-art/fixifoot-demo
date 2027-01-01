@@ -1,0 +1,80 @@
+/* v19.12 — staff wizard + mode banner dark fixes (mobile) */
+/* Mode banner (STAFF VIEW / Customer view / Staff dashboard) */
+.mode-banner, body.staff .mode-banner {
+  background: #0D1926 !important; color: #F1F5F9 !important;
+  border: 1px solid rgba(148,188,224,.14) !important;
+}
+.mode-banner button {
+  background: #112132 !important; color: #F1F5F9 !important;
+  border: 1px solid rgba(148,188,224,.22) !important; box-shadow: none !important;
+}
+.mode-banner button.primary, body.staff .mode-banner button.primary {
+  background: #38BDF8 !important; color: #04101B !important; border-color: #38BDF8 !important;
+}
+
+/* Intake stepper (Customer details › 3D Scan › Fit Analysis › Insole Production) */
+#s-wiz .st-sub span, .scan-steps.st-sub span {
+  background: transparent !important; box-shadow: none !important;
+  color: #94A3B8 !important; flex: 0 0 auto !important;
+}
+#s-wiz .st-sub span.on {
+  background: rgba(34,211,238,.14) !important; color: #F1F5F9 !important;
+  border: 1px solid rgba(34,211,238,.5) !important; border-radius: 999px !important;
+}
+#s-wiz .st-sub span.ok { color: #6EE7B7 !important; }
+#s-wiz .st-sub span em {
+  background: #112132 !important; color: #94A3B8 !important;
+  border: 1px solid rgba(148,188,224,.3) !important;
+}
+#s-wiz .st-sub span.on em { background: #22D3EE !important; color: #04141A !important; border-color: #22D3EE !important; }
+
+@media (max-width: 760px) {
+  #s-wiz .st-top.topbar {
+    display: grid !important; grid-template-columns: minmax(0,1fr) auto !important;
+    align-items: center !important; gap: 8px 10px !important;
+  }
+  #s-wiz .st-top.topbar > .st-brand { grid-column: 1 !important; grid-row: 1 !important; }
+  #s-wiz .st-top.topbar > :not(.st-brand):not(.scan-steps) { grid-column: 2 !important; grid-row: 1 !important; justify-self: end; }
+  #s-wiz .st-top.topbar > .scan-steps {
+    grid-column: 1 / -1 !important; grid-row: 2 !important;
+    display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+    justify-content: space-between !important; align-items: center !important;
+    width: 100% !important; gap: 4px !important; padding: 4px !important; margin: 0 !important;
+    overflow: hidden !important; border-radius: 14px !important;
+  }
+  #s-wiz .st-sub > span {
+    display: inline-flex !important; align-items: center !important; gap: 6px !important;
+    padding: 6px 8px !important; min-height: 36px !important; font-size: 12.5px !important;
+    white-space: nowrap !important; width: auto !important;
+  }
+  /* only the current step shows its label; others show the number/check only */
+  #s-wiz .st-sub > span:not(.on) { font-size: 0 !important; padding: 6px !important; }
+  #s-wiz .st-sub > span:not(.on) em { font-size: 12px !important; }
+  #s-wiz .st-sub > i { flex: 0 0 auto; font-size: 12px; color: #475569; }
+  #s-wiz .wz-nav { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none; padding-right: 8px; }
+  #s-wiz .wz-nav::-webkit-scrollbar { display: none; }
+  #s-wiz .wz-tab { flex: 0 0 auto !important; white-space: nowrap !important; }
+}
+@media (max-width: 760px) {
+  #s-wiz .st-sub > i { display: none !important; }
+  #s-wiz .st-top.topbar > .scan-steps { justify-content: space-between !important; }
+}
+/* Signed-out / auth notice */
+.auth-note {
+  background: rgba(245,158,11,.10) !important; border: 1px solid rgba(245,158,11,.38) !important;
+  color: #FDE68A !important;
+}
+.auth-note b { color: #FCD34D !important; }
+/* v19.13 — Design Director follow-ups (≤480px) */
+@media (max-width: 480px) {
+  body.staff #modeBanner #mbCust { display: none !important; } /* single Staff/Customer switch: topbar button */
+  #s-wiz .st-sub > span:not(.on) em { background: #0A2230 !important; color: #8CB4C4 !important; border-color: rgba(34,211,238,.25) !important; }
+  #s-wiz .wz-nav {
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+            mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+}
+/* v19.14 — keep the FIXIFOOT logo in the header on the welcome screen (no hero logo there anymore) */
+.on-welcome .brand-logo { visibility: visible !important; }
+/* v19.15 — single Staff/Customer switch on every viewport (topbar button stays) */
+body.staff #modeBanner #mbCust { display: none !important; }
