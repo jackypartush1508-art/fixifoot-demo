@@ -65,3 +65,12 @@
   color: #FDE68A !important;
 }
 .auth-note b { color: #FCD34D !important; }
+/* v19.13 — Design Director follow-ups (≤480px) */
+@media (max-width: 480px) {
+  body.staff #modeBanner #mbCust { display: none !important; } /* single Staff/Customer switch: topbar button */
+  #s-wiz .st-sub > span:not(.on) em { background: #0A2230 !important; color: #8CB4C4 !important; border-color: rgba(34,211,238,.25) !important; }
+  #s-wiz .wz-nav {
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+            mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+}
