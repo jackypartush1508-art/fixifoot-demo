@@ -121,7 +121,7 @@ export const ENGINE_VERSION = 'fixifoot-engine/1';
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '');
 export const defaultEngineUrl = () => normUrl(window.FIXI_ENGINE_URL);
 // v21: local-only test override ?engine=http://127.0.0.1:4183 (kept for this tab only)
-const queryEngineUrl = () => { try { const q = new URLSearchParams(location.search).get('engine'); if (q && /^https?:\/\//i.test(q)) sessionStorage.setItem('fxEngineOverride', q); return normUrl(sessionStorage.getItem('fxEngineOverride')); } catch { return ''; } };
+const queryEngineUrl = () => { try { if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return ''; const q = new URLSearchParams(location.search).get('engine'); if (q && /^https?:\/\//i.test(q)) sessionStorage.setItem('fxEngineOverride', q); return normUrl(sessionStorage.getItem('fxEngineOverride')); } catch { return ''; } };
 export const engineUrl = () => queryEngineUrl() || normUrl(localStorage.getItem('fxEngineUrl')) || defaultEngineUrl();
 // save a per-device engine URL; empty or equal to the default clears the override
 export function setEngineUrl(u) { const n = normUrl(u); if (!n || n === defaultEngineUrl()) localStorage.removeItem('fxEngineUrl'); else localStorage.setItem('fxEngineUrl', n); return engineUrl(); }
