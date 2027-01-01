@@ -255,3 +255,180 @@
 
 /* center helper text under dock CTA (designer) */
 #s-analysis .bottom-actions p.center{text-align:center!important;width:100%;align-self:center}
+
+
+/* ---- hotfix 20.2: readable questionnaire, core insole picker, consistent sharing ---- */
+@media screen {
+  html body #s-health #qForm,
+  html body #s-health #qForm {
+    background: #071822 !important;
+    color: #EAF6FA !important;
+    border: 1px solid rgba(34,211,238,.18) !important;
+    box-shadow: none !important;
+    color-scheme: dark;
+  }
+  html body #s-health #qForm .q-sec,
+  html body #s-health #qForm .q-sec {
+    background: transparent !important;
+    box-shadow: none !important;
+    border-bottom: 1px solid rgba(34,211,238,.18) !important;
+  }
+  html body #s-health #qForm .q-sec:last-child { border-bottom: 0 !important; }
+  html body #s-health #qForm :is(h4,label,legend,p),
+  html body #s-health #qForm :is(h4,label,legend,p) { color: #EAF6FA !important; -webkit-text-fill-color: #EAF6FA !important; }
+  html body #s-health #qForm .q-sec > h4 small,
+  html body #s-health #qForm .q-sec > h4 small { color: #8CB4C4 !important; -webkit-text-fill-color: #8CB4C4 !important; }
+  html body #s-health #qForm .q-chip,
+  html body #s-health #qForm .q-chip {
+    background: #0A2230 !important;
+    border: 1px solid rgba(34,211,238,.25) !important;
+    color: #EAF6FA !important;
+    -webkit-text-fill-color: #EAF6FA !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+  }
+  html body #s-health #qForm .q-chip:is(:hover,:focus),
+  html body #s-health #qForm .q-chip:is(:hover,:focus) {
+    background: #103344 !important;
+    border-color: rgba(34,211,238,.7) !important;
+    color: #EAF6FA !important;
+    -webkit-text-fill-color: #EAF6FA !important;
+  }
+  html body #s-health #qForm .q-chip:is(.on,.active,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],:active),
+  html body #s-health #qForm .q-chip:is(.on,.active,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],:active):is(:hover,:focus,:active) {
+    background: #22D3EE !important;
+    border-color: #22D3EE !important;
+    color: #04141A !important;
+    -webkit-text-fill-color: #04141A !important;
+  }
+  html body #s-health #qForm .q-chip *,
+  html body #s-health #qForm .q-chip * {
+    background: transparent !important;
+    color: inherit !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+  html body #s-health #qForm .q-chip:not(.on):not(.active):not(:active) small,
+  html body #s-health #qForm .q-chip:not(.on):not(.active):not(:active) small {
+    color: #8CB4C4 !important;
+    -webkit-text-fill-color: #8CB4C4 !important;
+  }
+  html body #s-health #qForm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select),
+  html body #s-health #qForm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select) {
+    background: #0A2230 !important;
+    color: #EAF6FA !important;
+    -webkit-text-fill-color: #EAF6FA !important;
+    border: 1px solid rgba(34,211,238,.25) !important;
+    box-shadow: none !important;
+    color-scheme: dark;
+    max-width: 100%;
+  }
+  html body #s-health #qForm :is(select option,select optgroup),
+  html body #s-health #qForm :is(select option,select optgroup) {
+    background: #0A2230 !important;
+    color: #EAF6FA !important;
+    -webkit-text-fill-color: #EAF6FA !important;
+  }
+  html body #s-health #qForm :is(input,textarea)::placeholder,
+  html body #s-health #qForm :is(input,textarea)::placeholder {
+    color: #8CB4C4 !important;
+    -webkit-text-fill-color: #8CB4C4 !important;
+    opacity: 1 !important;
+  }
+  html body #s-health #qForm :is(input,textarea):-webkit-autofill {
+    -webkit-text-fill-color: #EAF6FA !important;
+    -webkit-box-shadow: 0 0 0 1000px #0A2230 inset !important;
+    caret-color: #EAF6FA;
+  }
+  #s-health #qForm :is(input[type="checkbox"],input[type="radio"],input[type="range"]) { accent-color: #22D3EE; }
+  html body #s-health #qForm :is(.q-chip,input,textarea,select):focus-visible,
+  html body #s-health #qForm :is(.q-chip,input,textarea,select):focus-visible,
+  html body #s-products #productList .product:focus-visible {
+    outline: 2px solid #EAF6FA !important;
+    outline-offset: 2px !important;
+  }
+
+  html body #s-products #productList .product,
+  html body #s-products #productList .product {
+    background: #071822 !important;
+    border: 1px solid rgba(34,211,238,.18) !important;
+    color: #EAF6FA !important;
+    box-shadow: none !important;
+    min-width: 0;
+  }
+  html body #s-products #productList .product:hover,
+  html body #s-products #productList .product:hover { border-color: rgba(34,211,238,.6) !important; }
+  html body #s-products #productList .product.on,
+  html body #s-products #productList .product.on:hover {
+    border-color: #22D3EE !important;
+    box-shadow: 0 0 0 1px #22D3EE !important;
+  }
+  html body #s-products #productList .product :is(.p-body,.p-meta),
+  html body #s-products #productList .product :is(.p-body,.p-meta) { background: transparent !important; color: #8CB4C4 !important; }
+  html body #s-products #productList .product .p-body b,
+  html body #s-products #productList .product .p-body b { color: #EAF6FA !important; -webkit-text-fill-color: #EAF6FA !important; }
+  html body #s-products #productList .product :is(p,small,.p-tag,.rec-why,.illus-cap),
+  html body #s-products #productList .product :is(p,small,.p-tag,.rec-why,.illus-cap) { color: #8CB4C4 !important; -webkit-text-fill-color: #8CB4C4 !important; }
+  html body #s-products #productList .product :is(img,.illus-cap),
+  html body #s-products #productList .product :is(img,.illus-cap) { background: #0A2230 !important; }
+  html body #s-products #productList .product .illus-cap,
+  html body #s-products #productList .product .illus-cap { border-bottom: 1px solid rgba(34,211,238,.18) !important; }
+  html body #s-products #productList .product :is(.tag,.rec-badge,.p-detail),
+  html body #s-products #productList .product :is(.tag,.rec-badge,.p-detail) {
+    background: #0A2230 !important;
+    color: #EAF6FA !important;
+    -webkit-text-fill-color: #EAF6FA !important;
+    border: 1px solid rgba(34,211,238,.25) !important;
+  }
+  html body #s-products #productList .product .rec-badge,
+  html body #s-products #productList .product .rec-badge {
+    color: #22D3EE !important;
+    -webkit-text-fill-color: #22D3EE !important;
+  }
+  html body #s-products #productList .product .p-detail span,
+  html body #s-products #productList .product .p-detail span { color: #EAF6FA !important; -webkit-text-fill-color: #EAF6FA !important; }
+  html body #s-products #productList .product :is(.p-meta,.tag),
+  html body #s-products #productList .product :is(.p-meta,.tag) { flex-wrap: wrap; gap: 6px; max-width: 100%; white-space: normal; }
+  @media (min-width: 900px) {
+    html body #s-products #productList,
+    html body #s-products #productList { grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch; }
+  }
+  #s-health #qForm, #s-health #qForm *, #s-products #productList, #s-products #productList * {
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+    hyphens: none !important;
+  }
+
+  html body #s-analysis #v20ShareAnalysis:not(.hidden),
+  html body #s-analysis #v20ShareAnalysis:not(.hidden) { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; width: 100%; }
+  html body #s-analysis #v20ShareAnalysis.hidden,
+  html body #s-analysis #v20ShareAnalysis.hidden,
+  html body #s-analysis #v20ShareAnalysis.hidden *,
+  html body #s-analysis #v20ShareAnalysis [data-v20share].hidden {
+    display: none !important;
+  }
+  html body #s-analysis #v20ShareAnalysis:not(.hidden) [data-v20share]:not(.hidden),
+  html body #s-analysis #v20ShareAnalysis:not(.hidden) [data-v20share]:not(.hidden) {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    margin: 0 !important;
+    min-width: 0;
+  }
+  @media (max-width: 899px) {
+    html body #s-analysis #v20ShareAnalysis:not(.hidden),
+    html body #s-analysis #v20ShareAnalysis:not(.hidden) { flex-direction: column; }
+    html body #s-analysis:not(.v20-on) > .bottom-actions,
+    html body #s-analysis:not(.v20-on) > .bottom-actions { position: static !important; }
+  }
+}
+
+@media screen and (max-width: 899px) {
+  html body #s-analysis #v20ShareAnalysis:not(.hidden) [data-v20share],
+  html body #s-analysis #v20ShareAnalysis:not(.hidden) button[data-v20share] {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 48px !important;
+    padding: 10px 14px !important;
+  }
+}

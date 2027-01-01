@@ -548,11 +548,13 @@ $('#lldMm').oninput = e => { state.answers.lldMm = +e.target.value; $('#lldVal')
 $('#lldSide').onchange = e => { state.answers.lldSide = e.target.value; };
 
 /* ---------------- products ---------------- */
+// Legacy products remain defined in rules.js for existing orders, but are not offered for new selection.
+const isCustomerInsole = p => !!p && p.kind === 'insole' && ['everyday', 'sport', 'work'].includes(p.id);
 // v7: rule engine picks the best model for this customer (diabetes -> Diabetic Care, 8+ h standing -> Work, sporty -> Sport, small foot -> Kids)
 function recommendNow() { const f = longestFoot(); return R.recommendProduct([...state.conditions], state.answers, f ? f.length : null); }
 function renderProducts() {
   const f = longestFoot(), sz = f ? sizeFromLength(f.length) : null, rec = recommendNow();
-  const active = R.PRODUCTS.filter(p => R.CATALOG.includes(p.id));
+  const active = R.PRODUCTS.filter(isCustomerInsole);
   const list = [...active.filter(p => p.id === rec.id), ...active.filter(p => p.id !== rec.id && p.line === 'v7'), ...active.filter(p => p.id !== rec.id && p.line !== 'v7')];
   $('#productList').innerHTML = list.map(p => `<div class="product ${state.product?.id === p.id ? 'on' : ''} ${p.id === rec.id ? 'rec' : ''}" data-id="${p.id}">
     <img src="${p.image}" alt="${p.name}" loading="lazy" class="${p.illustration ? 'p-illus' : ''}">${p.detail ? `<button type="button" class="p-detail" data-swap="${p.detail.image}" data-alt="${p.image}" title="${esc(p.detail.label)}"><img src="${p.detail.image}" alt="${esc(p.detail.label)}" loading="lazy"><span>${esc(p.detail.label)}</span></button>` : ''}${p.illustration ? `<div class="illus-cap">${esc(p.illusCap || 'Illustration – your insole is custom-made from your scan')}</div>` : ''}<div class="p-body">${p.id === rec.id ? `<span class="rec-badge">⭐ Recommended for you</span>` : ''}<b>${p.name}</b>${p.tagline ? `<small class="p-tag">${p.tagline}</small>` : ''}<p>${p.desc}</p>${p.id === rec.id ? `<p class="tiny rec-why">${rec.why}</p>` : ''}
@@ -560,12 +562,14 @@ function renderProducts() {
   $$('#productList .p-detail').forEach(b => b.onclick = e => { e.stopPropagation(); const card = b.closest('.product'), main = card.querySelector('img'), thumb = b.querySelector('img'), a = b.dataset.swap, c = b.dataset.alt; main.src = a; thumb.src = c; b.dataset.swap = c; b.dataset.alt = a; });
   $$('#productList .product').forEach(el => el.onclick = () => {
     const p = R.PRODUCTS.find(x => x.id === el.dataset.id);
+    if (!isCustomerInsole(p)) return;
     if (state.product?.id !== p.id) { state.product = p; state.color = p.colors[0]; state.strapColor = p.strapColors?.[0]; }
+    if (state.design && state.design.productId !== p.id) { state.design.productId = p.id; delete state.design.snapshot; applyDesign(); }
     renderProducts(); $('#toResultBtn').disabled = false;
   });
-  $('#toResultBtn').disabled = !state.product;
+  $('#toResultBtn').disabled = !isCustomerInsole(state.product);
 }
-$('#toResultBtn').onclick = () => show('s-result');
+$('#toResultBtn').onclick = () => { if (isCustomerInsole(state.product)) show('s-result'); else renderProducts(); };
 
 /* ---------------- result ---------------- */
 const PARAM_ROWS = [
@@ -1839,7 +1843,7 @@ $('#crmNewBtn').onclick = () => { state.rx = null; state.edit = null; state.feet
 
 /* ---------------- v9: design first – catalog -> designer -> summary -> scan ---------------- */
 function renderCatalog() {
-  $('#catalogGrid').innerHTML = R.CATALOG.map(id => R.PRODUCTS.find(p => p.id === id)).filter(Boolean).map(p => {
+  $('#catalogGrid').innerHTML = R.CATALOG.map(id => R.PRODUCTS.find(p => p.id === id)).filter(isCustomerInsole).map(p => {
     const d = R.DESIGN[p.id], c = d.def.map(PAL), soon = p.kind !== 'insole';
     return `<button class="cat-card ${soon ? 'cat-soon-card' : ''} ${state.design?.productId === p.id ? 'on' : ''}" data-id="${p.id}" data-soon="${soon ? '1' : '0'}">${soon ? '<span class="cat-soon-badge">Coming Soon</span>' : ''}<img src="${p.image}" alt="${esc(p.name)}" loading="lazy">
       <div class="cat-body"><b>${esc(p.name.replace('Fixifoot ', ''))}</b><small>${esc(p.tagline || '')}</small>

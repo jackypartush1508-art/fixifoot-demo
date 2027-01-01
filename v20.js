@@ -237,6 +237,18 @@ export function renderV20Analysis() {
   if (!host) { host = document.createElement('div'); host.id = 'v20Diag'; host.className = 'v20-diag'; sec.querySelector('h2')?.after(host); }
   const D = getDiagnostics();
   const share = ensureShareBars();
+  if (share.analysis) {
+    const bar = share.analysis, dock = sec.querySelector(':scope > .bottom-actions');
+    if (!D && dock) {
+      if (dock.nextElementSibling !== bar) dock.after(bar);
+    } else if (D) {
+      const acc = $('#analysisClinicalAcc');
+      if (acc && acc.nextElementSibling !== bar) acc.after(bar);
+    }
+    const hasData = LR.some(s => !!A().state.feet?.[s]);
+    bar.classList.toggle('hidden', !hasData);
+    bar.querySelectorAll('[data-v20share]').forEach(b => b.classList.toggle('hidden', !hasData));
+  }
   if (!D) { // live engine has no diagnostics yet: keep the v19.6 screen exactly as it was
     host.innerHTML = ''; host.classList.add('hidden'); sec.classList.remove('v20-on');
     setDockModel(sec, null); moveOldCard(false);
@@ -459,7 +471,7 @@ export function guaranteeHtml() {
 }
 
 function boot() {
-  const start = () => { if (!A()) return setTimeout(start, 50); ensureShareBars(); if ($('#s-analysis')?.classList.contains('active')) renderV20Analysis();
+  const start = () => { if (!A()) return setTimeout(start, 50); ensureShareBars(); renderV20Analysis();
     window.__fixiV20 = { renderV20Analysis, captureEngineDiagnostics, getDiagnostics, buildAssessmentPdf, summaryText, reportAssessmentHtml, guaranteeHtml, mountReportShare }; };
   start();
 }
