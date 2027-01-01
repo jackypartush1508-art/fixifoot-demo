@@ -578,3 +578,6 @@ html body #pvSide .seg-btn:not(.active), html body #analysisSideSeg .seg-btn:not
 .v21-print-reasons li { overflow-wrap: break-word; }
 .v21-side-choice { margin-top: 10px; }
 .v21-side-choice p { margin: 0 0 6px; font-weight: 600; }
+/* v21.1: gate banners span the full action column */
+#v21OrderGate, #v21PrintReasons { width: 100%; flex: 1 1 100%; }
+#v21OrderGate .v21-engine-banner { width: 100%; box-sizing: border-box; }
