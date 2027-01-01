@@ -1226,7 +1226,7 @@ function renderOrder() {
     ${spec.params.referClinician ? '<div class="alert warn">We recommend checking with a podiatrist or doctor before and after fitting.</div>' : ''}`;
   const lines = priceLines(spec), total = lines.reduce((s, l) => s + l[1], 0);
   $('#priceTotal').textContent = peso(total);
-  $('#priceLines').innerHTML = lines.map(l => `<div class="row-between"><span>${l[0]}</span><span>${peso(l[1])}</span></div>`).join('') + (state.design ? '<p>Includes your custom fit and all support features. Pay at the counter: cash, GCash, Maya, card or bank transfer.</p>' : '<p>Estimate – final price confirmed by our staff.</p>');
+  $('#priceLines').innerHTML = lines.map(l => `<div class="row-between"><span>${l[0]}</span>${lines.length === 1 ? '' : `<span>${peso(l[1])}</span>`}</div>`).join('') + (state.design ? '<p>Includes your custom fit and all support features. Pay at the counter: cash, GCash, Maya, card or bank transfer.</p>' : '<p>Estimate – final price confirmed by our staff.</p>');
   $('#priceTag').classList.toggle('hidden', !!state.design);
 }
 function download(name, data, type) { const blob = data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }); downloadBlob(blob, name, type).then(how => { if (how === 'shared') toast('Choose “Save to Files” in the share sheet'); }).catch(e => toast('Could not save ' + name + ': ' + e.message, 4000)); }

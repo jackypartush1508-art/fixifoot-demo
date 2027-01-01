@@ -990,3 +990,10 @@ html body .staff-key-dialog {
 html body .staff-key-dialog::backdrop { background: rgba(0,0,0,.65); }
 html body .staff-key-dialog h3 { margin: 0 0 10px; }
 html body .staff-key-dialog label { display: block; margin-bottom: 6px; }
+
+/* v21.2: muted estimate badge (designer) */
+html body #priceTag, html body #priceTag.tag.warn {
+  color: #8CB4C4 !important; background: rgba(140,180,196,.10) !important;
+  border: 1px solid rgba(140,180,196,.35) !important; box-shadow: none !important;
+}
+html body #priceTag.hidden { display: none !important; }
