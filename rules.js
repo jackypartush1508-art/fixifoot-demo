@@ -520,7 +520,7 @@
       desc: 'Full-length TPU insole with sculpted arch support.', colors: ['#c8784a', '#d9a066', '#1f2a30', '#0099ff'], examplePrice: 39900 },
     /* v7 insole line – every model is built on the smooth-toe (v6.1) scan surface. `model` = real geometry differences (used by fit.js /
        geometry.js for preview + STL); `params` = forced clinical settings; `print` = TPU print settings (spec JSON + staff mode). */
-    { id: 'sport', name: 'Fixifoot Sport', kind: 'insole', line: 'v7', image: 'catalog/sport-hero.jpg', illustration: true, preview: 'catalog/sport.png', actual: 'catalog/sport-actual.png',
+    { id: 'sport', name: 'Fixifoot Sport', kind: 'insole', line: 'v7', image: 'catalog/sport-hero.jpg', illustration: true, preview: 'catalog/sport-hero.jpg', actual: 'catalog/sport-hero.jpg',
       tagline: 'Bounce back with every step',
       desc: 'Single-piece matte-black TPU athletic shell. Deep 14–16 mm heel cup with 3° medial rearfoot post, lateral stability rails, diagonal MTP flex line, and 1st-ray cutout relief.',
       colors: ['#0099ff', '#015ad8', '#1f2a30', '#ffd22e'], examplePrice: 3290,
@@ -529,7 +529,7 @@
       print: { base: 'TPU 95A', top: 'TPU 85A soft top layer, 1.2 mm (dual-material or pause-and-swap)', pattern: 'gyroid', infill: '20%', walls: 3, topLayers: 5, bottomLayers: 4, layer: '0.2 mm',
         zones: [{ zone: 'Heel shock zone (rear 30%)', infill: 'gyroid 35%', why: 'denser = more shock absorption at heel strike' }, { zone: 'Forefoot', infill: 'gyroid 20%', why: 'energy return at toe-off' }],
         nozzleC: '225-235', bedC: '50', speed: '30-40 mm/s', notes: 'Gyroid core gives springy energy return. Print heel-down, no supports.' } },
-    { id: 'everyday', name: 'Fixifoot Everyday', kind: 'insole', line: 'v7', image: 'catalog/everyday-hero.jpg', illustration: true, preview: 'catalog/everyday.png', actual: 'catalog/everyday-actual.png',
+    { id: 'everyday', name: 'Fixifoot Everyday', kind: 'insole', line: 'v7', image: 'catalog/everyday-hero.jpg', illustration: true, preview: 'catalog/everyday-hero.jpg', actual: 'catalog/everyday-hero.jpg',
       tagline: 'All-day comfort in your regular shoes',
       desc: 'Single-piece matte-black TPU shell with an anatomical total-contact medial arch, medium 10–12 mm heel cup, and smooth forefoot tapering cleanly to 1.5 mm at the toes.',
       colors: ['#f4f6f6', '#0099ff', '#cfd8dc', '#1f2a30'], examplePrice: 2490,
@@ -549,7 +549,7 @@
       print: { base: 'varioShore TPU (foamed, ~80A at 240 °C) or TPU 80-85A', top: '3 mm soft top cover (PORON / plastazote) – recommended', pattern: 'gyroid', infill: '15%', walls: 2, topLayers: 4, bottomLayers: 3, layer: '0.2 mm',
         zones: [{ zone: 'Met-head + hallux pockets', infill: 'gyroid 8% or fill with 1.5 mm PORON insert', why: 'extra-soft offloading of high-pressure spots' }],
         nozzleC: 'varioShore 230-250 (hotter = softer) / TPU 85A 220-230', bedC: '40-50', speed: '20-25 mm/s', notes: 'Diabetes: check the feet daily; podiatrist review before and after fitting.' } },
-    { id: 'work', name: 'Fixifoot Work & Stand', kind: 'insole', line: 'v7', image: 'catalog/work-hero.jpg', illustration: true, preview: 'catalog/work.png', actual: 'catalog/work-actual.png',
+    { id: 'work', name: 'Fixifoot Work & Stand', kind: 'insole', line: 'v7', image: 'catalog/work-hero.jpg', illustration: true, preview: 'catalog/work-hero.jpg', actual: 'catalog/work-hero.jpg',
       tagline: 'Made for long shifts on your feet',
       desc: 'Slim, lightweight single-piece matte-black TPU shell engineered for 10-hour standing. Sculpted high anatomical arch with a sleek S-curve underside and smooth tapering forefoot.',
       colors: ['#1f2a30', '#015ad8', '#ffd22e', '#cfd8dc'], examplePrice: 2990,
