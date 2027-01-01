@@ -2,7 +2,6 @@
 // Data rule: every number shown comes from the engine "diagnostics" object (contract: foot_health_score, score_band,
 // left_score, right_score, asymmetry, pronation, hotspots, recommendation, before_after) or from measurements already
 // in app state. Nothing is estimated or invented here; a missing field hides its element.
-import { drawFootprint } from './geometry.js';
 
 const A = () => window.__fixiApp;
 const $ = (s, r = document) => r.querySelector(s);
@@ -77,19 +76,15 @@ function findingsOf(rec) {
   return (Array.isArray(rec?.top_findings) ? rec.top_findings : []).filter(f => f && (f.title || f.value)).slice(0, 3);
 }
 function sentenceOf(d) {
-  const f = findingsOf(d.recommendation).find(x => x.note);
-  return f?.note || d.recommendation?.reason || '';
-}
-function baRows(ba) {
-  if (!ba || typeof ba !== 'object') return null;
-  const rows = [];
-  const pair = (label, b, a) => { const B = pct(b), Aa = pct(a); if (B != null || Aa != null) rows.push({ label, before: B, after: Aa }); };
-  pair('Arch contact', ba.arch_contact_before_pct, ba.arch_contact_after_pct);
-  pair('Alignment stability', ba.alignment_stability_before_pct, ba.alignment_stability_after_pct);
-  const red = (label, v) => { const p = pct(v); if (p != null) rows.push({ label, reduction: p }); };
-  red('Heel peak pressure reduction', ba.heel_peak_reduction_pct);
-  red('Forefoot peak pressure reduction', ba.forefoot_peak_reduction_pct);
-  return rows.length ? rows : null;
+  const notes = findingsOf(d.recommendation).map(f => String(f.note || '').trim()).filter(Boolean);
+  for (const t of [d.score_summary, d.summary]) {
+    if (typeof t === 'string' && t.trim() && !notes.includes(t.trim())) return t.trim();
+  }
+  const v = num(d.foot_health_score); if (v == null) return '';
+  if (v >= 85) return 'Your overall scan results are in the optimal range.';
+  if (v >= 70) return 'Your overall scan results are in a good range, with some areas to support.';
+  if (v >= 50) return 'Your overall scan results suggest your feet would benefit from targeted support.';
+  return 'Your overall scan results suggest areas of higher strain that would benefit from support.';
 }
 function measuredBalance(sides) { // fallback: measured scan values already in app state (no engine asymmetry)
   const st = A().state; if (sides.length < 2) return null;
@@ -100,21 +95,113 @@ function measuredBalance(sides) { // fallback: measured scan values already in a
   return out.length ? out : null;
 }
 
+
+/* ---------------- comparison: neutral silhouettes + estimated metric bars ---------------- */
+const clampPct = v => Math.max(0, Math.min(100, v));
+function metricsOf(ba) {
+  if (!ba || typeof ba !== 'object') return [];
+  const rows = [];
+  const pair = (label, b, a) => {
+    const B = num(b), Aa = num(a); if (B == null && Aa == null) return;
+    rows.push({ label, before: B, after: Aa, text: B != null && Aa != null ? pct(B) + ' → ' + pct(Aa) : B != null ? pct(B) + ' without support' : pct(Aa) + ' with Fixifoot' });
+  };
+  pair('Arch contact', ba.arch_contact_before_pct, ba.arch_contact_after_pct);
+  const h = num(ba.heel_peak_reduction_pct);
+  // Only a relative reduction is reported for the heel: the grey bar is the without-support baseline (100%).
+  if (h != null) rows.push({ label: 'Heel peak', before: 100, after: 100 - h, text: (h < 0 ? '+' : '−') + pct(Math.abs(h)), title: 'Estimated heel peak pressure change. Bars are relative to the heel without support.' });
+  pair('Stability', ba.alignment_stability_before_pct, ba.alignment_stability_after_pct);
+  return rows;
+}
+function zoneY(zone) {
+  const z = String(zone || '').toLowerCase();
+  if (/heel|rear|calc/.test(z)) return .13;
+  if (/mid|arch/.test(z)) return .45;
+  if (/fore|met|ball|toe|hallux|ray/.test(z)) return .72;
+  return null;
+}
+function silhouette(d, sd, pdf = false) {
+  const f = A().state.feet[sd] || {};
+  const hs = perSide(d, 'hotspots', sd);
+  const list = (Array.isArray(hs) ? hs : []).filter(h => h && ((Array.isArray(h.xy_mm) && h.xy_mm.length >= 2) || (h.xy_mm && typeof h.xy_mm === 'object')));
+  const fill = pdf ? '#E6F1F4' : '#0E2A38', stroke = pdf ? '#7FA9B5' : '#1F4A5C';
+  const dots = [], labels = [];
+  list.slice(0, 4).forEach(h => {
+    const raw = Array.isArray(h.xy_mm) ? h.xy_mm : [h.xy_mm.x, h.xy_mm.y];
+    const x = num(raw[0]), y = num(raw[1]);
+    const L = num(f.length), W = num(f.width);
+    const z = zoneY(h.zone || h.label);
+    let u = null, dx = 0;
+    if (x != null && y != null && L && W && y >= 0 && y <= L && Math.abs(x) <= W / 2) {
+      u = y / L;
+      const consistent = z == null || Math.abs(u - z) <= .25;
+      if (consistent) dx = (x / W) * 52;
+      else u = null;
+    }
+    if (u == null) u = z;
+    if (u == null) return;
+    if (labels.length >= 0) {
+      const yy = 158 - u * 146;
+      const half = u < .3 ? 13 : u < .55 ? 12 : u < .82 ? 19 : 9;
+      const xx = 36 + Math.max(-half, Math.min(half, dx));
+      dots.push({ xx, yy });
+      labels.push({ yy, label: h.label || h.zone || '' });
+    }
+  });
+  // draw a right foot (big toe on the left); mirror so the left foot's big toe faces inward
+  const mirror = sd === 'L' ? ' transform="translate(72 0) scale(-1 1)"' : '';
+  const shape = '<g' + mirror + '><path class="v20-sil" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.8" d="M17 53 C12 38 19 29 35 29 C53 28 62 40 61 58 C60 73 53 82 48 98 C43 114 47 129 47 141 C47 154 40 160 31 160 C20 159 17 148 19 135 C21 120 24 111 22 96 C20 80 19 66 17 53 Z"/>' +
+    [[20,18,8,10],[34,16,5.5,7],[44,19,4.5,6],[52,24,4,5],[58,31,3.5,4]].map(([cx,cy,rx,ry]) => '<ellipse class="v20-sil" cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.6"/>').join('') + '</g>' +
+    dots.map(p => '<circle cx="' + p.xx.toFixed(1) + '" cy="' + p.yy.toFixed(1) + '" r="4.2" fill="#FBBF24" stroke="' + (pdf ? '#92400E' : '#071822') + '" stroke-width="1"/>').join('');
+  // labels sit outside the silhouette to stay readable on narrow screens
+  const sy = labels.map((l, i) => ({ ...l, i })).sort((a, b) => a.yy - b.yy);
+  sy.forEach((l, i) => { l.ly = Math.max(l.yy, i ? sy[i - 1].ly + 24 : 12); });
+  for (let i = sy.length - 1; i >= 0; i--) { const lim = i === sy.length - 1 ? 156 : sy[i + 1].ly - 24; if (sy[i].ly > lim) sy[i].ly = lim; }
+  const ink = pdf ? '#0B1929' : '#F1F5F9';
+  const outer = sd === 'L';
+  const annotations = sy.map(l => {
+    const p = dots[l.i], words = String(l.label).split(/\s+/).filter(Boolean), lines = [];
+    words.forEach(w => { const last = lines.length - 1; if (last >= 0 && (lines[last] + ' ' + w).length <= 13) lines[last] += ' ' + w; else lines.push(w); });
+    const shown = lines.length > 2 ? [lines[0], lines.slice(1).join(' ')] : lines;
+    const tx = outer ? 74 : 74;
+    return '<path d="M' + p.xx.toFixed(1) + ' ' + p.yy.toFixed(1) + ' L70 ' + l.ly.toFixed(1) + '" fill="none" stroke="' + (pdf ? '#92400E' : '#FBBF24') + '" stroke-width=".8" opacity=".7"/>' +
+      '<text x="' + tx + '" y="' + (l.ly + 3 - (shown.length - 1) * 6).toFixed(1) + '" font-size="11" fill="' + ink + '">' + shown.map((t, k) => '<tspan x="' + tx + '" dy="' + (k ? 12 : 0) + '">' + esc(t) + '</tspan>').join('') + '</text>';
+  }).join('');
+  // Keep both silhouettes balanced: left foot labels on its outer (left) side, right foot labels on its outer (right) side.
+  let inner = '<g transform="translate(8 0)">' + shape + annotations + '</g>';
+  if (outer) {
+    inner = '<g transform="translate(84 0)">' + shape + '</g>' + sy.map(l => {
+      const p = dots[l.i], words = String(l.label).split(/\s+/).filter(Boolean), lines = [];
+      words.forEach(w => { const last = lines.length - 1; if (last >= 0 && (lines[last] + ' ' + w).length <= 13) lines[last] += ' ' + w; else lines.push(w); });
+      const shown = lines.length > 2 ? [lines[0], lines.slice(1).join(' ')] : lines;
+      return '<path d="M' + (p.xx + 84).toFixed(1) + ' ' + p.yy.toFixed(1) + ' L84 ' + l.ly.toFixed(1) + '" fill="none" stroke="' + (pdf ? '#92400E' : '#FBBF24') + '" stroke-width=".8" opacity=".7"/>' +
+        '<text x="80" y="' + (l.ly + 3 - (shown.length - 1) * 6).toFixed(1) + '" text-anchor="end" font-size="11" fill="' + ink + '">' + shown.map((t, k) => '<tspan x="80" dy="' + (k ? 12 : 0) + '">' + esc(t) + '</tspan>').join('') + '</text>';
+    }).join('');
+  }
+  const vb = list.length ? '0 0 162 164' : '0 0 72 164';
+  if (!list.length) inner = shape;
+  return '<figure class="v20-silfig" data-side="' + sd + '"><svg class="v20-silhouette' + (list.length ? ' labeled' : '') + '" viewBox="' + vb + '" role="img" aria-label="' + esc(sideName(sd) + ' foot' + (labels.length ? ': ' + labels.map(l => l.label).join(', ') : '')) + '">' + inner + '</svg><figcaption>' + sideName(sd) + ' foot</figcaption></figure>';
+}
+function comparisonHtml(d, sides, pdf = false) {
+  const bs = LR.filter(s => sides.includes(s) && metricsOf(perSide(d, 'before_after', s)).length);
+  if (!bs.length) return '';
+  const H = pdf ? 'h2' : 'h3';
+  const bar = (kind, v) => v == null ? '' : '<span class="v20-bar v20-bar-' + kind + '"><i style="width:' + clampPct(v) + '%"></i></span>';
+  return '<section class="v20-compare' + (pdf ? ' v20-compare-pdf' : '') + '" aria-label="Without Support versus With Fixifoot">' +
+    '<div class="v20-compare-head"><' + H + '>Without Support vs With Fixifoot</' + H + '><span class="v20-est">Estimated</span></div>' +
+    '<div class="v20-silhouettes">' + bs.map(s => silhouette(d, s, pdf)).join('') + '</div>' +
+    '<div class="v20-legend"><span><i class="v20-key-before"></i>Without Support</span><span><i class="v20-key-after"></i>With Fixifoot</span></div>' +
+    '<div class="v20-metric-grid' + (bs.length === 1 ? ' single' : '') + '">' + bs.map(s =>
+      '<div class="v20-metric-col" data-side="' + s + '"><h4>' + sideName(s) + ' foot</h4>' + metricsOf(perSide(d, 'before_after', s)).map(r =>
+        '<div class="v20-metric"' + (r.title ? ' title="' + esc(r.title) + '"' : '') + '><div class="v20-metric-top"><span>' + r.label + '</span><b>' + esc(r.text) + '</b></div><div class="v20-bars">' + bar('before', r.before) + bar('after', r.after) + '</div></div>'
+      ).join('') + '</div>').join('') + '</div>' +
+    '<p class="v20-est-note">Estimated from your 3D scan.</p></section>';
+}
+
 /* ---------------- analysis screen ---------------- */
-let cmpTab = 'before';
-const ui = { side: null };
 function ringSvg(v, size = 108) {
   const r = 50, C = 2 * Math.PI * r, col = scoreColor(v);
   return '<svg class="v20-ring" viewBox="0 0 120 120" width="' + size + '" height="' + size + '" aria-hidden="true"><circle cx="60" cy="60" r="' + r + '" class="v20-ring-bg"/>' +
     '<circle cx="60" cy="60" r="' + r + '" class="v20-ring-fg" stroke="' + col + '" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - Math.max(0, Math.min(100, v)) / 100)).toFixed(2) + '"/></svg>';
-}
-function footCanvasHtml(sd, cls) { return '<figure class="v20-foot"><canvas data-v20foot="' + sd + '" data-cls="' + cls + '" width="200" height="300"></canvas><figcaption>' + sideName(sd) + ' foot</figcaption></figure>'; }
-function paintFeet(root) {
-  const st = A().state;
-  $$('canvas[data-v20foot]', root).forEach(cv => {
-    const sd = cv.dataset.v20foot, f = st.feet[sd]; if (!f) return;
-    try { drawFootprint(cv, { archType: A().archOf(sd), peak: f.peakForefootPressure, side: sd, W: f.width || 100 }); } catch (e) { console.warn('v20 footprint', e); }
-  });
 }
 function moveOldCard(into) {
   const sec = $('#s-analysis'), card = sec?.querySelector('.rx-card.result-card'), body = $('#analysisClinicalAcc .t-acc-body');
@@ -145,7 +232,6 @@ export function renderV20Analysis() {
   }
   const { d, sides } = D;
   sec.classList.add('v20-on'); host.classList.remove('hidden'); moveOldCard(true);
-  if (!ui.side || !sides.includes(ui.side)) ui.side = sides[0] || A().state.side;
   const score = num(d.foot_health_score);
   const band = typeof d.score_band === 'string' && d.score_band.trim() ? d.score_band : (score != null ? scoreBandByRange(score) : '');
   const sentence = sentenceOf(d);
@@ -160,8 +246,8 @@ export function renderV20Analysis() {
       '<div class="v20-hero-txt"><span class="v20-kicker">Foot Health Score</span>' +
       (band ? '<h3 class="v20-band"' + (score != null ? ' style="color:' + scoreColor(score) + '"' : '') + '>' + esc(band) + '</h3>' : '') +
       (sentence ? '<p class="v20-sentence">' + esc(sentence) + '</p>' : '') +
-      (sides.length > 1 && (ls != null || rs != null) ? '<div class="v20-sidescore">' + (ls != null ? '<span>Left foot <b>' + Math.round(ls) + '</b></span>' : '') + (rs != null ? '<span>Right foot <b>' + Math.round(rs) + '</b></span>' : '') + '</div>' : '') +
-      (sides.length > 1 ? '<div class="v20-seg" role="group" aria-label="Foot">' + sides.map(s => '<button type="button" class="v20-seg-btn' + (s === ui.side ? ' on' : '') + '" data-v20side="' + s + '" aria-pressed="' + (s === ui.side) + '">' + sideName(s) + ' foot</button>').join('') + '</div>' : '') +
+      '</div>' +
+      (sides.length > 1 && (ls != null || rs != null) ? '<div class="v20-sidescore">' + (ls != null ? '<span class="v20-sidechip">Left <b>' + Math.round(ls) + '</b></span>' : '') + (rs != null ? '<span class="v20-sidechip">Right <b>' + Math.round(rs) + '</b></span>' : '') + '</div>' : '') +
       '</div></section>';
   }
 
@@ -188,18 +274,7 @@ export function renderV20Analysis() {
   }
 
   // C. Without Support vs With Fixifoot
-  let cmp = '';
-  const baSides = sides.filter(s => baRows(perSide(d, 'before_after', s)));
-  if (baSides.length) {
-    const col = (kind) => '<div class="v20-cmp-col v20-' + kind + (cmpTab === kind ? ' on' : '') + '" data-cmpcol="' + kind + '"><h4>' + (kind === 'before' ? 'Without Support' : 'With Fixifoot') + '</h4>' +
-      '<div class="v20-feet">' + baSides.map(s => footCanvasHtml(s, kind)).join('') + '</div>' +
-      '<ul class="v20-cmp-list">' + baSides.map(s => { const rows = baRows(perSide(d, 'before_after', s)); return rows.filter(r => r.before !== undefined).map(r => { const v = kind === 'before' ? r.before : r.after; return v != null ? '<li>' + (baSides.length > 1 ? sideName(s) + ' · ' : '') + esc(r.label) + ' <b>' + v + '</b></li>' : ''; }).join('') +
-        (kind === 'after' ? rows.filter(r => r.reduction).map(r => '<li class="v20-red">' + (baSides.length > 1 ? sideName(s) + ' · ' : '') + esc(r.label) + ' <b>−' + r.reduction + '</b></li>').join('') : ''); }).join('') + '</ul></div>';
-    cmp = '<section class="v20-cmp" aria-label="Without Support versus With Fixifoot"><div class="v20-cmp-head"><h3>Without Support vs With Fixifoot</h3>' +
-      '<div class="v20-seg v20-cmp-tabs" role="tablist"><button type="button" role="tab" class="v20-seg-btn' + (cmpTab === 'before' ? ' on' : '') + '" data-cmptab="before">Without Support</button><button type="button" role="tab" class="v20-seg-btn' + (cmpTab === 'after' ? ' on' : '') + '" data-cmptab="after">With Fixifoot</button></div></div>' +
-      '<div class="v20-cmp-grid">' + col('before') + col('after') + '</div>' +
-      '<p class="v20-cmp-note tiny">Foot outlines are illustrations of your measured arch type; percentages are from your scan analysis.</p></section>';
-  }
+  const cmp = comparisonHtml(d, sides);
 
   // D. recommendation
   let recH = '';
@@ -210,9 +285,6 @@ export function renderV20Analysis() {
       '</div><button type="button" class="btn primary big v20-cta" data-v20model="' + model.id + '">Continue with ' + esc(model.label) + '</button></section>';
   }
   host.innerHTML = hero + finds + cmp + recH;
-  paintFeet(host);
-  $$('[data-v20side]', host).forEach(b => b.onclick = () => { ui.side = b.dataset.v20side; A().state.side = ui.side; A().show('s-analysis'); });
-  $$('[data-cmptab]', host).forEach(b => b.onclick = () => { cmpTab = b.dataset.cmptab; renderV20Analysis(); });
   const cta = $('[data-v20model]', host);
   if (cta) cta.onclick = () => {
     const p = A().R.PRODUCTS.find(x => x.id === cta.dataset.v20model);
@@ -285,12 +357,10 @@ function pdfHtml() {
   const asym = d?.asymmetry && typeof d.asymmetry === 'object' ? d.asymmetry : null;
   const C = 2 * Math.PI * 50;
   const ring = score == null ? '' : '<div class="v20p-score"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="bg"/><circle cx="60" cy="60" r="50" class="fg" stroke="' + (score >= 70 ? '#0E7490' : score >= 50 ? '#B45309' : '#B91C1C') + '" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - score / 100)).toFixed(2) + '"/></svg><div><b>' + Math.round(score) + '</b><small>/100</small></div></div>';
-  const meas = sides.map(s => { const f = st.feet[s]; return '<div class="v20p-lr"><small>' + sideName(s) + ' foot</small><b>' + esc(A().R.ARCH_FRIENDLY[A().archOf(s)]) + '</b><span>' + (isNum(f.length) ? f.length + ' mm long' : '') + (isNum(f.width) ? ' · ' + f.width + ' mm wide' : '') + '</span></div>'; }).join('');
-  const baSides = d ? sides.filter(s => baRows(perSide(d, 'before_after', s))) : [];
-  const baTable = baSides.length ? '<table class="v20p-ba"><thead><tr><th></th>' + baSides.map(s => '<th colspan="2">' + sideName(s) + ' foot</th>').join('') + '</tr><tr><th></th>' + baSides.map(() => '<th>Without Support</th><th>With Fixifoot</th>').join('') + '</tr></thead><tbody>' +
-    [['Arch contact', 'arch_contact_before_pct', 'arch_contact_after_pct'], ['Alignment stability', 'alignment_stability_before_pct', 'alignment_stability_after_pct']].map(([lab, b, a]) => '<tr><td>' + lab + '</td>' + baSides.map(s => { const x = perSide(d, 'before_after', s); return '<td>' + (pct(x[b]) ?? '–') + '</td><td>' + (pct(x[a]) ?? '–') + '</td>'; }).join('') + '</tr>').join('') +
-    [['Heel peak pressure reduction', 'heel_peak_reduction_pct'], ['Forefoot peak pressure reduction', 'forefoot_peak_reduction_pct']].map(([lab, k]) => baSides.some(s => pct(perSide(d, 'before_after', s)[k]) != null) ? '<tr><td>' + lab + '</td>' + baSides.map(s => '<td colspan="2">' + (pct(perSide(d, 'before_after', s)[k]) != null ? '−' + pct(perSide(d, 'before_after', s)[k]) : '–') + '</td>').join('') + '</tr>' : '').join('') +
-    '</tbody></table>' : '';
+  const meas = sides.map(s => { const f = st.feet[s]; return '<div class="v20p-lr"><b>' + sideName(s) + ' foot</b>' +
+    (isNum(f.length) ? '<span>Length ' + f.length + ' mm</span>' : '') +
+    (isNum(f.width) ? '<span>Width ' + f.width + ' mm</span>' : '') +
+    '<span>Arch: ' + esc(A().R.ARCH_FRIENDLY[A().archOf(s)]) + '</span></div>'; }).join('');
   return '<div class="v20p">' +
     '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment &amp; Prescription</h1></div>' +
     '<div class="v20p-meta">' + (o.name ? '<div><small>Customer</small><b>' + esc(o.name) + '</b></div>' : '') + '<div><small>Date</small><b>' + g.issued + '</b></div>' + (o.orderId ? '<div><small>Order</small><b>' + esc(o.orderId) + '</b></div>' : '') + '</div></header>' +
@@ -298,9 +368,9 @@ function pdfHtml() {
       (findings.length ? '<div class="v20p-finds">' + findings.map(f => '<div><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b>' + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>' : '') +
       (model ? '<div class="v20p-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (d.recommendation?.reason ? '<p>' + esc(d.recommendation.reason) + '</p>' : '') + (offs.length ? '<div>' + offs.map(x => '<span class="v20p-pill">' + esc(x.label) + '</span>').join('') + '</div>' : '') + '</div>' : '') +
     '</section>' : '') +
-    '<section class="v20p-cmp"><h2>Left &amp; Right comparison</h2><div class="v20p-feet">' + sides.map(s => '<figure><canvas data-v20foot="' + s + '" width="200" height="300"></canvas><figcaption>' + sideName(s) + ' foot</figcaption></figure>').join('') + '</div><div class="v20p-lrs">' + meas + '</div>' +
+    '<section class="v20p-cmp"><h2>Left &amp; Right comparison</h2><div class="v20p-lrs">' + meas + '</div>' +
       (asym?.summary ? '<p class="v20p-asym">' + esc(asym.summary) + '</p>' : '') +
-      (baTable ? '<h2>Without Support vs With Fixifoot</h2>' + baTable : '') + '</section>' +
+      (d ? comparisonHtml(d, sides, true) : '') + '</section>' +
     '<section class="v20p-guar"><div class="v20p-seal" aria-hidden="true">✓</div><div><h2>30-Day Comfort &amp; Free Reprint Guarantee</h2>' +
       '<p>Your Fixifoot insoles are 3D-printed to your exact foot scan. If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
       '<div class="v20p-gmeta">' + (o.orderId ? '<span>Order ID: <b>' + esc(o.orderId) + '</b></span>' : '') + '<span>Issued: <b>' + g.issued + '</b></span><span>Valid Until: <b>' + g.until + '</b></span><span>Fixifoot Philippines</span></div></div></section>' +
@@ -316,7 +386,6 @@ export async function buildAssessmentPdf() {
   host.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + W + 'px;height:' + H + 'px;background:#fff;overflow:hidden;';
   host.innerHTML = pdfHtml(); document.body.appendChild(host);
   try {
-    paintFeet(host);
     const page = host.firstElementChild;
     const ch = page.scrollHeight; if (ch > H) { const k = H / ch; page.style.transformOrigin = 'top left'; page.style.transform = 'scale(' + k + ')'; page.style.width = (W / k) + 'px'; }
     const cv = await window.html2canvas(host, { backgroundColor: '#ffffff', scale: 2, width: W, height: H, windowWidth: W, windowHeight: H, logging: false });
