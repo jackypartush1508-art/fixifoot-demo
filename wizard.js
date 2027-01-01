@@ -1,4 +1,5 @@
 import { currentDisplayFit, gapText, fitVerdict, currentEngineFit } from './engine-fit.js';
+import { fitMinimum } from './production-gate.js';
 // Fixifoot v15.2 – simple 4-step staff wizard (default staff screen): Customer → Scan → Check → Print.
 // Smart defaults: auto-prescription from the scan, FIXIFOOT logo + L/R + order no. on the underside, plain-language checks.
 // Everything else (full Rx form, edits, sections, numbers) lives behind the Advanced switch and in Orders → Validation.
@@ -318,7 +319,7 @@ function step3() {
   const it = intake(), kg = weightKg();
   return '<div class="fx-engerr" id="fxEngErr" role="alert" aria-live="assertive" hidden></div><div class="dash" id="wzF3d">' +
     '<nav class="dn glow seg" data-ff-tools>' + NAV.map(([k, t, i], n) => '<button class="seg-btn ' + (n === 0 ? 'on' : '') + '" data-nav="' + k + '"><i>' + i + '</i><span>' + t + '</span></button>').join('') + '<div class="dn-foot"><small>' + esc(W.cust?.name || '') + '</small><small>' + esc(shoeName(it.shoe_type)) + ' · ' + esc(supportLabel(levelNow())) + '</small>' + (kg ? '<small>' + kg + ' kg</small>' : '') + '</div></nav>' +
-    '<section class="glow fs-hero dh" id="dHero" data-ff-card><div class="dh-top" data-ff-badges><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + showSides(sides).map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml() + mobileQuickHtml() + '<div class="dh-badge" id="dhBadge" hidden></div><div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
+    '<section class="glow fs-hero dh" id="dHero" data-ff-card><div class="dh-top" data-ff-badges><h4>3D Fit View</h4>' + (sides.length > 1 ? '<div class="fs-sides">' + showSides(sides).map(sd => '<button class="fs-side" data-f3s="' + sd + '"><b>' + sideName(sd) + '</b><small data-sidefit="' + sd + '">…</small></button>').join('') + '</div>' : '') + '<span class="fs-srcchip" data-src>Loading…</span></div>' + viewerHtml().replace(/<\/div>$/, '<div class="dh-badge" id="dhBadge" hidden></div></div>') + '<div id="fitZoneList" class="fit-zone-list" aria-label="Fit by zone"></div>' + mobileQuickHtml() + '<div class="dh-mob"><button class="btn ghost big" data-auto>✦ Auto-optimize</button><button class="btn primary big" data-export>⇩ Export STL</button></div></section>' +
     '<aside class="dr">' +
       '<div class="glow fs-card fs-match" id="fsMatch">' + matchHtml(curSide()) + '</div>' +
       card('dLegend', 'Gap / Contact Map <small>(mm)</small>', '<div class="f3d-legend" data-legend data-keep="1">' + legendHtml() + '</div>') +
@@ -334,7 +335,7 @@ function step3() {
       '<div class="glow fs-card xr-relief-card" id="dRelief"><h4>Clinical Relief &amp; Offloading <small>Optional comfort mods</small></h4><div id="dReliefBody">' + reliefHtml() + '</div></div>' +
     '</div>' +
     '<footer class="glow df"><div class="df-recs"><h4>Smart Recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(curSide()) + '</div></div>' +
-      '<div id="wzFitLock" class="wz-fit-lock"></div><div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
+      '<div id="wzFitLock" class="wz-fit-lock"></div><div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><p id="wzFitCaption" class="wz-fit-caption" hidden></p><button class="btn ghost wz-link" id="wzSenior">Save for senior check</button></div></footer>' +
   '</div>';
 }
 function reportCtx() {
@@ -452,7 +453,16 @@ function fillDash(animate) {
   const lb = $('#dLoadBody'), sim = simOf(sd); if (lb) lb.innerHTML = !kg ? '<p class="muted small">Add the customer’s weight to simulate.</p>' : !sim ? '<p class="muted">Measuring…</p>' :
     '<div class="d-load"><canvas id="dLoadCv" width="90" height="200"></canvas><div><div class="d-kv"><span>Heel</span><b>' + sim.heelPct + '%</b></div><div class="d-kv"><span>Forefoot</span><b>' + sim.forePct + '%</b></div><div class="d-kv"><span>Average</span><b>' + sim.mean + ' kPa</b></div><div class="d-kv"><span>Peak</span><b>' + sim.peak + ' kPa</b></div></div></div><div class="d-scale"><span>Low</span><i class="d-grad heat"></i><span>High stress</span></div><p class="d-note">Simulated · ' + sideName(sd) + ' foot · ' + kg + ' kg</p>';
   const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
-  const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = fitVerdict(m,verdictOf); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
+  fillZoneList(sd);
+  const bd = $('#dhBadge'); if (bd) {
+    bd.hidden=false;
+    const e=currentEngineFit(sd),value=m?.fitMatch;
+    const threshold=typeof e?.fit_threshold_pct==='number'&&Number.isFinite(e.fit_threshold_pct)?Math.max(fitMinimum(),e.fit_threshold_pct):fitMinimum();
+    const available=typeof value==='number'&&Number.isFinite(value);
+    const low=!available||value<threshold||e?.fit_ok===false;
+    bd.className='dh-badge '+(low?'fit-low':'fit-good');
+    bd.innerHTML='<span><small>Overall fit</small><b>'+(available?pct1(value):'—')+'</b></span>';
+  }
   carouselHtml(sd);
   const ex = $('#dExpImg'); if (ex && m && W.fit[sd]?.shown) scheduleExplodedThumb(sd); // v16.4: offscreen exploded snapshot deferred until after the fit screen is painted
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
@@ -468,6 +478,35 @@ function keySumHtml() {
   const cell = (t, v, sub) => '<div class="d-ks"><small>' + t + '</small><b>' + v + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>';
   return cell('Contact area', pct1(contact), engPct(sd) != null ? 'engine' : '') + cell('Support level', lvl ? esc(supportLabel(lvl)) : '\u2013', '') +
     cell('Recommended size', rs && rs.eu != null ? 'EU ' + esc(rs.eu) : '\u2013', rs && rs.uk != null ? 'UK ' + esc(rs.uk) : '');
+}
+function fillZoneList(sd) {
+  const hero=$('#dHero');if(!hero)return;
+  hero.classList.toggle('fit-compact',!!A.state.staff);
+  const m=displayWizardFit(sd)?.m;
+  const zones=m?.engineZones?m.callouts:(m?.callouts?.length?m.callouts:m?.zones)||[];
+  if(W.selectedZoneSide!==sd){W.selectedZone=null;W.selectedZoneSide=sd;}
+  const list=$('#fitZoneList');
+  if(list){
+    const html=CALL_ORDER.map(([key,name])=>{
+      const z=zones.find(x=>x.key===key);
+      const value=gapText(z?.mm);
+      const selected=W.selectedZone===key;
+      return '<button type="button" class="fit-zone-row'+(selected?' selected':'')+'" data-fit-zone="'+key+'" aria-pressed="'+selected+'"><span>'+name+'</span><b>'+esc(value)+'</b></button>';
+    }).join('');
+    if(list._html!==html){
+      const focused=list.contains(document.activeElement)?document.activeElement.dataset.fitZone:null;
+      list.innerHTML=html;list._html=html;
+      if(focused)list.querySelector('[data-fit-zone="'+focused+'"]')?.focus({preventScroll:true});
+      list.querySelectorAll('[data-fit-zone]').forEach(b=>b.onclick=()=>{
+        const zone=displayWizardFit(curSide())?.m;
+        const zs=zone?.engineZones?zone.callouts:(zone?.callouts?.length?zone.callouts:zone?.zones)||[];
+        const z=zs.find(x=>x.key===b.dataset.fitZone);
+        W.selectedZone=z&&typeof z.mm==='number'&&Number.isFinite(z.mm)?b.dataset.fitZone:null;
+        W.selectedZoneSide=curSide();
+        fillZoneList(curSide());
+      });
+    }
+  }
 }
 function phoneFit(reset) {
   const host = $('#wzF3d'); if (!host) return;
@@ -559,6 +598,16 @@ function syncFitGate() {
     b.disabled=!f.ok;
     b.setAttribute('aria-disabled',String(!f.ok));
     b.classList.toggle('v21-locked',!f.ok);
+  }
+  if($('#s-wiz #dHero')){
+    const b=$('#s-wiz #wzNext');
+    if(b){
+      const html=f.ok?'Finalize &amp; Export STL <span>→</span>':'<svg class="wz-lock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Finalize &amp; Export STL</span>';
+      if(b.innerHTML!==html)b.innerHTML=html;
+    }
+    const cap=$('#wzFitCaption');
+    if(cap){cap.hidden=f.ok;cap.textContent='Fit must reach '+fitMinimum()+'% to continue';}
+    const senior=$('#s-wiz #wzSenior');if(senior){senior.disabled=false;senior.setAttribute('aria-disabled','false');}
   }
   const box=$('#wzFitLock');
   if (box) {

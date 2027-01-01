@@ -3,6 +3,7 @@
 // Works offline (on-device CRM) and with the Supabase cloud CRM (orders.stage / orders.workflow + new tables, see supabase/migrations/20261217*).
 import { updateOrderWorkflowCloud, hasWorkflowCols } from './cloud.js';
 import { orderEngineBlock, transitionNeedsCheck } from './production-gate.js';
+import { orderWarnings, orderAck, writeOrderAck, warningsHtml, approvalsOf , currentAck } from './engine-warnings.js';
 import { renderValidate, openRxForm, buildCustomerReport, reportSheet } from './prod-validate.js';
 import { renderPrinters, renderReports, renderCapture, renderIntegrations, labelsPdf, packingPdf, packingCsv, assignPrinter, filamentFor } from './prod-ops.js';
 import { rxSummary } from './rx.js';
@@ -79,7 +80,8 @@ export function wfOf(o) {
 export const stageOf = o => wfOf(o).stage;
 export function newWorkflow({ by, rx, extra } = {}) {
   if (extra?.stage && ['manufacture','printing','printed','delivered'].includes(extra.stage)) {
-    const block = orderEngineBlock({ ...extra, productId: ctx.A?.state?.product?.id, scanPending: false });
+    const ack=currentAck();
+    const block = orderEngineBlock({ ...extra, engineJob:extra.engineJob ? {...extra.engineJob,...(ack?{warningsAck:ack}:{})} : extra.engineJob, productId: ctx.A?.state?.product?.id, scanPending: false });
     if (block) { ctx.A?.toast(block, 4500); extra = { ...extra, stage: 'order_form' }; }
   }
   const at = new Date().toISOString();
@@ -98,6 +100,8 @@ export function saveWf(c, o, patch, { status } = {}) {
     const candidate = { ...oo, wf: { ...base, ...patch } };
     const block = orderEngineBlock(candidate);
     if (block) { A.toast(block, 4500); return { c:cc, o:oo, blocked:block }; }
+    const ack=orderAck(candidate);
+    if(ack){writeOrderAck(oo,ack);if(oo.wf)patch={...patch,warningsAck:JSON.parse(JSON.stringify(ack))};Object.assign(base,oo.wf||{});}
   }
   delete base.derived;
   oo.wf = { ...base, ...patch };
@@ -239,11 +243,22 @@ function begin(stage) {
 }
 
 /* ---------------- order detail ---------------- */
+let currentOrderDetail=null;
+document.addEventListener('fixi-order-warnings',e=>{
+  const d=currentOrderDetail,A=ctx.A;
+  if(!d||!A||$('#sheet').classList.contains('hidden'))return;
+  if(!e.detail?.approval&&e.detail?.orderId!==d.oid)return;
+  if($('#sheetBody [data-order-detail]')?.dataset.orderDetail!==d.oid)return;
+  const c=A.crmAll().find(x=>x.id===d.cid);
+  const o=c?.orders?.find(x=>x.id===d.oid);
+  if(c&&o)openOrder(c,o);
+});
+window.addEventListener('fixi-slices-updated',()=>document.dispatchEvent(new CustomEvent('fixi-order-warnings',{detail:{approval:true}})));
 export function openOrder(c, o) {
   const A = ctx.A, w = wfOf(o), rx = w.rx || {}, hist = (w.stageHistory || []).map(h => '<li><b>' + stageName(h.stage) + '</b> · ' + dTime(h.at) + ' · ' + esc(h.by || '') + (h.note ? ' – ' + esc(h.note) : '') + '</li>').join('');
   const scans = (c.scanHistory || []).slice().sort((a, b) => new Date(b.date) - new Date(a.date));
   const rxRows = s => { const r = rxSummary(rx[s]); return r.length ? '<table class="params">' + r.map(([k, v]) => '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table>' : '<p class="tiny muted">No prescription yet.</p>'; };
-  A.sheet('<div class="row-between"><h3 style="margin:0">' + esc(o.id) + ' · ' + esc(c.name) + '</h3></div>' +
+  A.sheet('<div data-order-detail="' + esc(o.id) + '"></div><div class="row-between"><h3 style="margin:0">' + esc(o.id) + ' · ' + esc(c.name) + '</h3></div>' +
     '<p class="small muted">' + esc(o.product) + ' · ' + esc((o.sides || []).join(' + ')) + ' · ' + dTime(o.date) + ' · ' + esc(branchName(w.branch)) + (w.clinician ? ' · ' + esc(w.clinician) : '') + '</p>' +
     storedPrintCheckHtml(c,o) + '<p><span class="tag">' + stageName(w.stage) + '</span> ' + (w.contact ? '<span class="tag">Contact ' + ['L', 'R'].filter(s => w.contact[s]).map(s => s + ' ' + w.contact[s].score + '%').join(' / ') + '</span>' : '') + (w.reprintOf ? ' <span class="tag warn">Reprint of ' + esc(w.reprintOf) + '</span>' : '') + '</p>' +
     '<div class="pd-actions"><button class="btn primary" id="odRx">✎ Prescription</button><button class="btn primary" id="odVal">🧪 3D validation</button><button class="btn ghost" id="odRep">📄 Customer report</button><button class="btn ghost" id="odLbl">🏷 Label</button>' +
@@ -253,6 +268,7 @@ export function openOrder(c, o) {
     '<details open><summary><b>Prescription</b></summary>' + ['L', 'R'].filter(s => (o.sides || ['L', 'R']).includes(s)).map(s => '<h4>' + (s === 'L' ? 'Left' : 'Right') + '</h4>' + rxRows(s)).join('') + '</details>' +
     '<details><summary><b>Stage history</b></summary><ul class="pd-hist">' + (hist || '<li>' + stageName(w.stage) + ' (from the v11 status)</li>') + '</ul>' + (w.validation?.notes ? '<p class="small">Validation note: ' + esc(w.validation.notes) + '</p>' : '') + '</details>' +
     '<details><summary><b>Scan history (' + scans.length + ')</b></summary>' + (scans.length ? '<table class="params">' + scans.map(h => '<tr><td>' + dTime(h.date) + ' · ' + (h.side === 'L' ? 'Left' : 'Right') + '</td><td>' + (h.length || '–') + ' mm · ' + esc(h.archType || '') + (h.meshPath ? ' · 3D file' : h.source === 'self' ? ' · self-measured' : '') + '</td></tr>').join('') + '</table>' : '<p class="tiny muted">No scans.</p>') + '</details>');
+  currentOrderDetail={cid:c.id,oid:o.id};
   $('#odPrintCheck') && ($('#odPrintCheck').onclick = () => {
     $('#sheet').classList.add('hidden');
     const A=ctx.A;
@@ -281,9 +297,23 @@ export function openOrder(c, o) {
 /* ---------------- 6. order again / reprint ---------------- */
 function storedPrintCheckHtml(c,o) {
   const block=orderEngineBlock(o);
+  let warnings='';
+  if(ctx.A.state.staff){
+    const feet={};
+    for(const [s,j] of Object.entries(o.engineJob?.jobs||{})){
+      feet[s]=Object.values(window.__fixiV21Print?.feet||{}).find(f=>f?.job_id===j?.job_id)||j;
+    }
+    let hard=false;
+    if(block){
+      const ack={by:'check',at:new Date().toISOString(),signature:JSON.stringify(orderWarnings(o).map(w=>[w.side,w.job_id,w.text]))};
+      hard=!!orderEngineBlock({...o,warningsAckCleared:false,engineJob:o.engineJob?{...o.engineJob,warningsAck:ack}:o.engineJob});
+    }
+    const h=warningsHtml(orderWarnings(o),orderAck(o),{orderId:o.id,feet,hard,approvals:approvalsOf(feet)});
+    if(h)warnings='<div class="ew-panel staff-only">'+h+'</div>';
+  }
   const pending=['order_form','validation'].includes(wfOf(o).stage);
-  if (!block && !pending) return '';
-  return '<div class="card pd-printcheck"><b>Print check</b><p>' + esc(block || 'Print check passed for the ordered model.') + '</p>' +
+  if (!block && !pending) return warnings;
+  return warnings + '<div class="card pd-printcheck"><b>Print check</b><p>' + esc(block || 'Print check passed for the ordered model.') + '</p>' +
     (block && pending ? '<div class="pd-actions"><button type="button" class="btn ghost" id="odPrintCheck">Run print check</button>' +
     (ctx.A.state.customerId === c.id ? '<button type="button" class="btn ghost" id="odAttachCheck">Save current print check to this order</button>' : '') + '</div>' : '') + '</div>';
 }

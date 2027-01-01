@@ -5,6 +5,7 @@ import { hasFitBelowThreshold, isFitBelowThreshold } from './production-gate.js'
 // v21.1: after a 2xx analysis, run POST /run per scanned foot and GET /jobs/{job_id}/verify; the order gate uses the verify result.
 import { engineUrl, engineKeyHeaders } from './engine.js';
 import { fetchEngineWithRetry } from './engine-retry.js';
+import { gcodeReviewBlocked, GCODE_REVIEW_REASON, latestValue, canApproveGcode, getStaffKey, clearStaffKey } from './engine-warnings.js';
 
 const TIMEOUT_MS = 60000;
 const RUN_TIMEOUT_MS = 180000;
@@ -255,7 +256,7 @@ export function incompleteScanDetails(f) {
   return found ? out : [];
 }
 function captureModelFields(f) {
-  for (const k of ['model_requested', 'model_generated', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review']) {
+  for (const k of ['model_requested', 'model_generated', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review', 'gcode_review_approved', 'engraving_warning']) {
     if (has(f.verify, k) && f.verify[k] !== undefined) f[k] = f.verify[k];
     else if (has(f.run, k) && f.run[k] !== undefined) f[k] = f.run[k];
   }
@@ -274,6 +275,7 @@ export function modelMismatch(f, chosen = f?.model) {
 }
 export function footGateOk(f) {
   if (!f || !ok2(f.runStatus) || !hasCheck(f) || !f.verify || typeof f.verify !== 'object') return false;
+  if (gcodeReviewBlocked(f)) return false;
   if (modelMismatch(f) || incompleteScanDetails(f).length || hasFitBelowThreshold(f) || engineFitBlock(f.side || '', engineFitFields(f))) return false;
   const v = f.verify;
   const resp = v;
@@ -293,7 +295,7 @@ function mergeBackgroundVerification(f, v) {
   const before = footGateOk(f);
   const beforeInfo = JSON.stringify([f.verify?.gcode_needs_review, f.verify?.scan_quality, ...FIT_FIELDS.map(k=>f.verify?.[k])]);
   const next = { ...f.verify };
-  for (const k of ['slice_status','queue_position','gcode_ok','print_time_min','filament_g','gcode_url','gcode_warnings','gcode_reasons','print_ok','model','model_requested', 'model_generated','incomplete_scan','heel_cup_mm','scan_quality','gcode_needs_review']) {
+  for (const k of ['slice_status','queue_position','gcode_ok','print_time_min','filament_g','gcode_url','gcode_warnings','gcode_reasons','print_ok','model','model_requested', 'model_generated','incomplete_scan','heel_cup_mm','scan_quality','gcode_needs_review','gcode_review_approved','engraving_warning','print_gate_reasons','order_reasons','order_warnings']) {
     if (has(v, k)) next[k] = v[k];
   }
   for (const k of FIT_FIELDS) if (has(v,k) && v[k] !== undefined) next[k]=v[k];
@@ -342,6 +344,17 @@ function mergeBackgroundVerification(f, v) {
     f.print_gate = { ...old, reasons };
   }
   if (v.fit_below_threshold === true) next.fit_below_threshold = true;
+  if (v.print_ok === true && (v.gcode_review_approved === true || f.gcodeApproval)) {
+    // Only the engine's confirmed approval removes this specific review reason.
+    const strip = o => ({...o, reasons:o.reasons.filter(r=>r!==GCODE_REVIEW_REASON)});
+    for (const o of [next,f,f.run]) {
+      if (!o || typeof o!=='object') continue;
+      if (Array.isArray(o.print_gate?.reasons)) o.print_gate=strip(o.print_gate);
+      if (Array.isArray(o.print_gate_reasons)) o.print_gate_reasons=o.print_gate_reasons.filter(r=>r!==GCODE_REVIEW_REASON);
+    }
+    f.gcodeCheckPending=false;
+    delete f.gcodeApprovalError;
+  }
   captureModelFields(f);
   if (has(v, 'print_ok')) f.verifyPrintOk = v.print_ok === true;
   return before !== footGateOk(f) || beforeInfo !== JSON.stringify([f.verify?.gcode_needs_review, f.verify?.scan_quality]);
@@ -561,7 +574,7 @@ function cacheKey(st, sides) {
 function compactRun(j) {
   if (!j || typeof j !== 'object') return null;
   const out = {};
-  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'order_ok', 'queue_position', 'gcode_warnings', 'gcode_reasons', 'model', 'model_requested', 'model_generated', 'incomplete_scan', 'reason', 'reasons', 'code', 'detail', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review', 'fit_below_threshold', 'overall_fit_pct', 'fit_zones', 'fit_threshold_pct', 'fit_ok', 'print_gate_reasons']) if (has(j, k)) out[k] = j[k];
+  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'order_ok', 'queue_position', 'gcode_warnings', 'gcode_reasons', 'model', 'model_requested', 'model_generated', 'incomplete_scan', 'reason', 'reasons', 'code', 'detail', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review', 'fit_below_threshold', 'overall_fit_pct', 'fit_zones', 'fit_threshold_pct', 'fit_ok', 'print_gate_reasons','gcode_review_approved','engraving_warning','order_reasons','order_warnings']) if (has(j, k)) out[k] = j[k];
   if (j.effective_params && typeof j.effective_params === 'object') out.effective_params = { heel_cup_depth_mm: j.effective_params.heel_cup_depth_mm ?? null };
   if (j.diagnostics && typeof j.diagnostics === 'object') out.diagnostics = { side_warning: j.diagnostics.side_warning ?? null, orientation_warning: j.diagnostics.orientation_warning ?? null };
   return out;
@@ -577,10 +590,11 @@ export function snapshotEngineSession(st) {
   if (interrupted && restoredPreviousPrint) { p = restoredPreviousPrint; interrupted = false; }
   let print = null;
   if (p) {
-    print = { pending: interrupted, sides: p.sides || [], legacy: !!p.legacy, feet: {}, ...(p.config ? { config: p.config } : {}), ...(p.waitingForModel ? { waitingForModel: true } : {}) };
+    print = { ...(p.warningsAck ? {warningsAck:p.warningsAck} : {}), pending: interrupted, sides: p.sides || [], legacy: !!p.legacy, feet: {}, ...(p.config ? { config: p.config } : {}), ...(p.waitingForModel ? { waitingForModel: true } : {}) };
     if (!interrupted) for (const s of p.sides || []) {
       const f = p.feet?.[s]; if (!f) continue;
       print.feet[s] = { ...f, run: compactRun(f.run), verify: compactRun(f.verify) };
+      delete print.feet[s].gcodeApprovalBusy;
       // Preserve the field's presence for legacy detection.
       if (has(f.run, 'print_ok')) print.feet[s].run.print_ok = f.run.print_ok;
       if (has(f.run, 'order_ok')) print.feet[s].run.order_ok = f.run.order_ok;
@@ -674,4 +688,112 @@ export function restoreEngineSession(A, saved) {
     return d;
   })();
   return true;
+}
+
+// The POST records staff approval. Only a fresh engine status can unlock printing.
+export async function approveGcode(jobId, by) {
+  const p=window.__fixiV21Print;
+  const f=Object.values(p?.feet||{}).find(x=>x?.job_id===jobId);
+  const seq=window.__fixiV21Seq;
+  const stored=()=>window.__fixiApp?.crmAll?.() || [];
+  const storedJob=stored().flatMap(c=>c.orders||[]).flatMap(o=>Object.values(o.engineJob?.jobs||{})).find(j=>j?.job_id===jobId);
+  if (!f && !storedJob) return {ok:false,error:'Load the order and run the print check again.'};
+  const target=f || storedJob;
+  if(target.gcodeApprovalBusy)return {ok:false,error:'G-code approval is already in progress.'};
+  if(!canApproveGcode(target))return {ok:false,error:'This printer file does not need G-code approval.'};
+  const staffKey=getStaffKey();
+  if(!staffKey)return {ok:false,needsStaffKey:true,error:'Enter the staff key to approve G-code.'};
+  const active=()=>!f || (seq===window.__fixiV21Seq && window.__fixiV21Print===p && Object.values(p.feet||{}).includes(f));
+  const notify=()=>window.dispatchEvent(new CustomEvent('fixi-warnings-changed'));
+  target.gcodeApprovalBusy=true;
+  delete target.gcodeApprovalError;
+  notify();
+  try {
+    {
+      const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),30000);
+      let r;
+      try {
+        r=await fetchEngineWithRetry(engineUrl()+'/jobs/'+encodeURIComponent(jobId)+'/approve-gcode',{
+          method:'POST',headers:{'Content-Type':'application/json',...engineKeyHeaders(),'X-Staff-Key':staffKey},
+          body:JSON.stringify({staff:by||'Staff'}),signal:ac.signal
+        });
+      } finally {clearTimeout(timer);}
+      if(r.status===401||r.status===403){
+        clearStaffKey();
+        target.gcodeApprovalError='Staff key missing or wrong';
+        return {ok:false,needsStaffKey:true,error:target.gcodeApprovalError};
+      }
+      if(r.status===404){
+        target.gcodeApprovalError='G-code approval failed: the job was not found on the engine. Run the print check again.';
+        return {ok:false,error:target.gcodeApprovalError};
+      }
+      let j=null;try{j=await r.json();}catch{}
+      if(!r.ok || j?.approved!==true || j.job_id!==jobId || !j.by || j.ts==null || j.ts==='') {
+        target.gcodeApprovalError='The engine did not record the G-code approval. Try again.';
+        return {ok:false,error:target.gcodeApprovalError};
+      }
+      target.gcodeApproval={by:j.by,at:j.ts,job_id:jobId};
+    }
+    target.gcodeCheckPending=true;
+    const status=await get('/status/'+encodeURIComponent(jobId),TIMEOUT_MS,f?runAbort?.signal:null);
+    if(!active())return {ok:false,error:'The job changed. Check the current print file.'};
+    const v=status.json;
+    if(!ok2(status.status)||!v||typeof v!=='object'||(v.job_id&&v.job_id!==jobId)) {
+      target.gcodeApprovalError='Approval recorded, but engine status could not be checked. Printing remains locked.';
+      saveApprovalRecords(jobId,target,null);
+      return {ok:false,error:target.gcodeApprovalError};
+    }
+    if(f)mergeBackgroundVerification(f,v.print_ok===undefined?{...v,print_ok:false}:v);
+    if(v.print_ok!==true) {
+      target.gcodeApprovalError='Approval recorded. The engine still reports that this printer file is not ready.';
+      saveApprovalRecords(jobId,target,v);
+      return {ok:false,error:target.gcodeApprovalError};
+    }
+    target.gcodeCheckPending=false;
+    delete target.gcodeApprovalError;
+    saveApprovalRecords(jobId,target,v);
+    return {ok:true};
+  } catch(e) {
+    target.gcodeApprovalError='Could not confirm G-code approval with the engine. Printing remains locked.';
+    if(target.gcodeApproval)saveApprovalRecords(jobId,target,null);
+    return {ok:false,error:target.gcodeApprovalError};
+  } finally {
+    target.gcodeApprovalBusy=false;
+    window.__fixiApp?.persistWarningSession?.();
+    notify();
+    if(active())fire();
+  }
+}
+function saveApprovalRecords(jobId,target,v) {
+  const A=window.__fixiApp;if(!A)return;
+  const list=A.crmAll(),changed=[];
+  for(const c of list||[])for(const o of c.orders||[]){
+    let hit=false;
+    for(const j of Object.values(o.engineJob?.jobs||{})){
+      if(j?.job_id!==jobId)continue;
+      hit=true;
+      j.gcode_approval={...target.gcodeApproval};
+      j.gcodeApproval={...target.gcodeApproval};
+      if(v){
+        for(const k of ['print_ok','gcode_needs_review','gcode_review_approved','gcode_warnings','engraving_warning','slice_status','gcode_url']){
+          if(Object.prototype.hasOwnProperty.call(v,k))j[k]=v[k];
+        }
+        if(v.order_ok===false)j.order_ok=false;
+        if(v.print_ok===true&&(v.gcode_review_approved===true||target.gcodeApproval)){
+          if(Array.isArray(j.print_gate?.reasons))j.print_gate={...j.print_gate,reasons:j.print_gate.reasons.filter(r=>r!==GCODE_REVIEW_REASON)};
+          if(Array.isArray(j.print_gate_reasons))j.print_gate_reasons=j.print_gate_reasons.filter(r=>r!==GCODE_REVIEW_REASON);
+        }
+      }
+      j.gcodeCheckPending=v?.print_ok!==true;
+    }
+    if(hit){
+      o.engineJob.print_ok=Object.values(o.engineJob.jobs).every(j=>j?.print_ok===true);
+      changed.push(o);
+    }
+  }
+  if(changed.length){
+    A.crmSave(list);
+  }
+  // Cloud copies are persisted by the app.
+  A.persistApprovedOrders?.(changed);
 }

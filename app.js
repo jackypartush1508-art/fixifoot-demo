@@ -1,3 +1,4 @@
+import { getStaffKey, promptStaffKey, ACK_REQUIRED, footWarnings, latestValue, currentWarnings, orderWarnings, currentWarningBlock, orderWarningBlock, currentAck, setCurrentAck, writeOrderAck, warningsHtml, approvalsOf, renderInto, staffWho, gcodeReviewBlocked } from './engine-warnings.js';
 import { currentEngineFit, engineFitFields, engineFitBlock, fitThreshold } from './engine-fit.js';
 import { engineRateLimitWaiting } from './engine-retry.js';
 // Fixifoot – UI / flow
@@ -22,7 +23,7 @@ import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './or
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
 import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine, STAFF_PARAMS, clampStaff } from './engine.js';
-import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice, snapshotEngineSession, restoreEngineSession, sliceStatus, sliceFields, footGateOk, isSlicingReason, setRunRequestProvider, syncRunSettings, runSettingsStale, modelMismatch, incompleteScanDetails, reasonText, overrideIncompleteScans, scanQuality, isIncompleteReason, incompleteOverridden } from './analysis21.js';
+import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice, snapshotEngineSession, restoreEngineSession, approveGcode, sliceStatus, sliceFields, footGateOk, isSlicingReason, setRunRequestProvider, syncRunSettings, runSettingsStale, modelMismatch, incompleteScanDetails, reasonText, overrideIncompleteScans, scanQuality, isIncompleteReason, incompleteOverridden } from './analysis21.js';
 import { orderEngineBlock, fitValueBlock, fitMinimum, hasFitBelowThreshold } from './production-gate.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
@@ -117,6 +118,13 @@ class Viewer {
         v.copy(L.pos).applyMatrix4(this.obj.matrixWorld).project(this.camera);
         L.el.style.transform = `translate(-50%,-50%) translate(${(v.x * .5 + .5) * this.el.clientWidth}px,${(-v.y * .5 + .5) * this.el.clientHeight}px)`;
         L.el.style.opacity = v.z < 1 ? 1 : 0;
+        const dot=this.el.querySelector(':scope > .fit-zone-dot');
+        if(dot&&L.el.dataset.zone&&window.FixiWizard?.state?.selectedZone===L.el.dataset.zone){
+          const cr=this.renderer.domElement.getBoundingClientRect(),vr=this.el.getBoundingClientRect();
+          const x=cr.left-vr.left-this.el.clientLeft+(v.x*.5+.5)*cr.width;
+          const y=cr.top-vr.top-this.el.clientTop+(-v.y*.5+.5)*cr.height;
+          dot.style.left=x+'px';dot.style.top=y+'px';
+        }
       }
     };
     requestAnimationFrame(loop);
@@ -214,20 +222,59 @@ $$('[data-go]').forEach(b => b.addEventListener('click', () => { if (b.dataset.v
 
 function placeToast() {
   const t = $('#toast'); if (!t) return;
+  t.classList.remove('toast-inline');
+  if (t.parentElement !== document.body) document.body.appendChild(t);
+  const vh = window.innerHeight;
   let bottom = 0;
   for (const e of $$('#topbar, #modeBanner, #stepRail, #steps, .screen.active .st-top, .screen.active .scan-steps')) {
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') continue;
-    if (r.bottom > 0 && r.top < window.innerHeight) bottom = Math.max(bottom, r.bottom);
+    if (r.bottom > 0 && r.top < vh) bottom = Math.max(bottom, r.bottom);
   }
-  t.style.setProperty('--v21-toast-top', Math.ceil(bottom + 12) + 'px');
+  const sheetOpen = $('#sheet') && !$('#sheet').classList.contains('hidden');
+  const scope = sheetOpen ? $('#sheet') : document;
+  const selector = 'header, nav, .topbar, .st-top, .scan-steps, button, a.btn, [role="button"], [role="switch"], .df, .df-cta, .fs-cta, .bottom-actions, .wz-bottom';
+  const obstacles = [];
+  for (const e of scope.querySelectorAll(selector)) {
+    if (e === t || t.contains(e)) continue;
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+    if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= window.innerWidth) continue;
+    obstacles.push(r);
+  }
+  const tr = t.getBoundingClientRect();
+  const w = t.offsetWidth || tr.width || Math.min(320, window.innerWidth - 24);
+  const h = t.offsetHeight || tr.height || 44;
+  const x = (window.innerWidth - w) / 2;
+  const initial = Math.ceil(bottom + 12);
+  const candidates = [initial, 12, vh - h - 12];
+  for (const r of obstacles) candidates.push(Math.ceil(r.bottom + 10), Math.floor(r.top - h - 10));
+  for (let y = 12; y <= vh - h - 8; y += 16) candidates.push(y);
+  const valid = y => y >= 8 && y + h <= vh - 8 && !obstacles.some(r =>
+    x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6);
+  let chosen = candidates.find(valid);
+  if (chosen === undefined) {
+    // No free overlay space: reserve a separate row in the page instead of covering controls.
+    const active = sheetOpen ? $('#sheetBody') : $('.screen.active');
+    if (active) {
+      active.prepend(t);
+      t.classList.add('toast-inline');
+      return;
+    }
+    chosen = Math.max(8, Math.min(initial, vh - h - 8));
+  }
+  t.style.setProperty('--v21-toast-top', Math.ceil(chosen) + 'px');
 }
 function toast(msg, ms = 2600) {
   const t = $('#toast'); t.textContent = msg;
   placeToast();
-  t.classList.add('show'); clearTimeout(t._h);
+  t.classList.add('show'); clearTimeout(t._h); clearInterval(t._place);
   requestAnimationFrame(() => { if (t.classList.contains('show')) placeToast(); });
-  t._h = setTimeout(() => t.classList.remove('show'), ms);
+  t._place = setInterval(() => { if (t.classList.contains('show')) placeToast(); else clearInterval(t._place); }, 400);
+  t._h = setTimeout(() => {
+    t.classList.remove('show'); clearInterval(t._place);
+    if (t.classList.contains('toast-inline')) { t.classList.remove('toast-inline'); document.body.appendChild(t); }
+  }, ms);
 }
 ['scroll', 'resize'].forEach(ev => window.addEventListener(ev, () => { if ($('#toast')?.classList.contains('show')) placeToast(); }, { passive: true }));
 function sheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').classList.remove('hidden'); }
@@ -1244,6 +1291,8 @@ function buildSpec(id, stlInfos = []) {
 }
 $('#sendBtn').onclick = () => {
   checkRunConfiguration();
+  const warningBlock=currentWarningBlock();
+  if(warningBlock){toast(warningBlock,4500);return;}
   const fit = currentFitGate();
   if (!fit.ok) {
     if ($('#sendBtn')) $('#sendBtn').disabled = true;
@@ -1266,6 +1315,7 @@ $('#sendBtn').onclick = () => {
 };
 $('#orderBtn').onclick = () => {
   checkRunConfiguration();
+  if(state.staff&&currentWarningBlock()){toast(currentWarningBlock(),4500);return;}
   if ($('#orderBtn').disabled) return;
   if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
     const g = engineJobInfo();
@@ -1604,11 +1654,13 @@ function recordOrder(id, by, spec = null, stls = [], pay = null) {
   if (!c) { c = saveCurrentCustomer($('#custName')?.value.trim() || 'Walk-in customer', $('#custPhone')?.value.trim() || '', $('#custEmail')?.value.trim() || ''); return recordOrder(id, by, spec, stls, pay); }
   const p = ensureProduct(), lines = priceLines(currentSpec());
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
-  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, model: g.model ?? null, sourceRx: state.rx ? JSON.parse(JSON.stringify(state.rx)) : null, sourceEdit: state.edit ? JSON.parse(JSON.stringify(state.edit)) : null, stl_sha256: g.sha, print_gate: g.gate, print_ok: Object.values(g.p?.feet || {}).some(f => f?.run && Object.prototype.hasOwnProperty.call(f.run, 'order_ok') || f?.verify && Object.prototype.hasOwnProperty.call(f.verify, 'order_ok')) ? Object.values(g.jobs).length > 0 && Object.values(g.jobs).every(j => j.print_ok === true) : g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
+  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, model: g.model ?? null, ...(window.__fixiV21Print?.warningsAck ? { warningsAck: JSON.parse(JSON.stringify(window.__fixiV21Print.warningsAck)) } : {}), sourceRx: state.rx ? JSON.parse(JSON.stringify(state.rx)) : null, sourceEdit: state.edit ? JSON.parse(JSON.stringify(state.edit)) : null, stl_sha256: g.sha, print_gate: g.gate, print_ok: Object.values(g.p?.feet || {}).some(f => f?.run && Object.prototype.hasOwnProperty.call(f.run, 'order_ok') || f?.verify && Object.prototype.hasOwnProperty.call(f.verify, 'order_ok')) ? Object.values(g.jobs).length > 0 && Object.values(g.jobs).every(j => j.print_ok === true) : g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
     payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
     wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
   state.wfExtra = null;
+  const savedOrder=c.orders.find(o=>o.id===id);
+  if(savedOrder&&currentAck())writeOrderAck(savedOrder,currentAck());
   crmSave(list);
   if (cloudOn()) { const o = c.orders.find(o => o.id === id), sp = spec || buildSpec(id, stls.map(x => x.info)); cloudJob('order', () => saveCustomerCloud(c, rawMeshFiles()).then(() => insertOrderCloud(c, o, sp, stls))); }
 }
@@ -2332,7 +2384,9 @@ if (qp.get('demo') && testHooks) {
 window.__fixiFit = { alignScan, rasterizePlantar, deriveModel, buildContactSole, morphTemplate, toPrintable, fitCheck, buildFoot, STLLoader, OBJLoader, PLYLoader, STLExporter, THREE, loadTemplate, templateCache, footModel, fitFor, buildStl, state, objToGeo, currentSpec, fittingFor, productObject, scanModel, renderStaff, applyAligned, objToGeo, manualFoot, dualFor, dualPrint, build3mfFor, bodyStls, shoeData, startDesign, R, show: id => show(id), renderDesign, ingestScan, loadScanFile, decimateGeometry, triangleCount, downloadBlob, isIOS, isStandalone, SCAN_ACCEPT, MAX_TRIS, Cloud, Viewers, resizeAllViewers };
 seedCRM();
 // v15: production workflow (orders board, prescription, validation + total-contact check, printers, reports) – production.js
-window.__fixiApp = { isFitPrintStale: () => runSettingsStale(), fitGateKey, recordDisplayedFit, currentFitGate, ensureFitGate, currentProductionCheck, startProductionCheck, updateWizardPrintCheck, runRequestsFor, wizardSkuSize, orderEngineBlock, attachCurrentCheck, rawMeshFiles, saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
+window.__fixiApp = { renderStaffWarnings,
+  persistWarningSession:()=>saveSessionNow(),
+  persistApprovedOrders:orders=>{if(cloudOn())for(const o of orders)cloudJob('G-code approval',()=>updateOrderEngineCloud(o.id,JSON.parse(JSON.stringify(o.engineJob))));}, isFitPrintStale: () => runSettingsStale(), fitGateKey, recordDisplayedFit, currentFitGate, ensureFitGate, currentProductionCheck, startProductionCheck, updateWizardPrintCheck, runRequestsFor, wizardSkuSize, orderEngineBlock, attachCurrentCheck, rawMeshFiles, saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
 $('#prodBtn') && ($('#prodBtn').onclick = () => show('s-prod'));
 window.__fixiApp.askPin = askPin;
 import('./production.js').then(m => m.init(window.__fixiApp)).catch(e => console.warn('production module', e));
@@ -2449,6 +2503,7 @@ function snapshotSession() {
     rx: state.rx || null, edit: state.edit || null, fitOver: state.fitOver || {},
     rxSuggested: (W && W.sug && Object.keys(W.sug).length ? W.sug : state.rxSuggested) || null,
     feet: state.feet, nudge: state.nudge, pendingRescan: pendingRescans(), engineSession: snapshotEngineSession(state),
+    warningsAck: window.__fixiV21Print?.warningsAck || null,
     form: { name: $('#custName')?.value || '', phone: $('#custPhone')?.value || '', email: $('#custEmail')?.value || '' },
     wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done, sug: W.sug || null, rxEditedHeel: !!W.rxEditedHeel } : null,
   });
@@ -2511,6 +2566,7 @@ async function restoreSession() {
     if (restoredWizard && s.wiz) { Object.assign(restoredWizard, { step: s.wiz.step || 1, cat: s.wiz.cat, newMode: s.wiz.newMode, cust: s.wiz.cust, intake: s.wiz.intake, draftName: s.wiz.draftName }); if (s.wiz.sug && typeof s.wiz.sug === 'object') restoredWizard.sug = s.wiz.sug; if (s.wiz.rxEditedHeel) restoredWizard.rxEditedHeel = true; }
     if (s.sizeMode != null && s.sizeMode !== '') state.sizeMode = String(s.sizeMode);
     const engineRestored = restoreEngineSession({ state, rawMeshFiles }, s.engineSession);
+    if (s.warningsAck && window.__fixiV21Print) window.__fixiV21Print.warningsAck = s.warningsAck;
     // keep staff arch overrides / manual edits saved with the feet metadata
     for (const sd of ['L', 'R']) if (state.feet[sd] && s.feet?.[sd] && s.feet[sd].archType && state.feet[sd].source !== 'file') state.feet[sd] = s.feet[sd];
     try { recompute(); } catch (e) { console.warn('restore recompute', e); }
@@ -2727,6 +2783,62 @@ document.addEventListener('click', async e => {
 });
 
 
+function renderStaffWarnings() {
+  const p=window.__fixiV21Print;
+  const available=!!p&&!p.pending&&!runSettingsStale();
+  const list=state.staff&&available?currentWarnings():[];
+  const html=state.staff&&available?warningsHtml(list,currentAck(),{feet:p.feet,hard:!currentProductionCheck().ok,approvals:approvalsOf(p.feet)}):'';
+  for(const [id,anchor] of [['wzEngineWarnings','#wzPrintCheck'],['v21EngineWarnings','#sendBtn']]){
+    let el=document.getElementById(id);
+    if(!el&&html&&document.querySelector(anchor)){
+      el=document.createElement('div');el.id=id;el.className='ew-panel staff-only';
+      document.querySelector(anchor).insertAdjacentElement('afterend',el);
+    }
+    if(el)renderInto(el,html);
+  }
+}
+window.addEventListener('change',e=>{
+  const box=e.target.closest?.('[data-warnings-ack]');if(!box)return;
+  if(!state.staff){box.checked=false;return;}
+  const oid=box.dataset.ackOrder;
+  if(oid){
+    const list=crmAll();let order=null;
+    for(const c of list){order=(c.orders||[]).find(o=>o.id===oid);if(order)break;}
+    if(!order)return;
+    const warnings=orderWarnings(order);
+    if(box.dataset.signature!==JSON.stringify(warnings.map(w=>[w.side,w.job_id,w.text]))){
+      document.dispatchEvent(new CustomEvent('fixi-order-warnings',{detail:{orderId:oid}}));return;
+    }
+    const ack=box.checked?{by:staffWho(),at:new Date().toISOString(),signature:box.dataset.signature,warnings:orderWarnings(order)}:null;
+    writeOrderAck(order,ack);crmSave(list);
+    if(cloudOn())cloudJob('warning acknowledgement',async()=>{
+      if(order.engineJob)await updateOrderEngineCloud(order.id,JSON.parse(JSON.stringify(order.engineJob)));
+    });
+    document.dispatchEvent(new CustomEvent('fixi-order-warnings',{detail:{orderId:oid}}));
+  }else {setCurrentAck(box.checked);saveSessionNow();}
+  updateOrderGate();renderStaffWarnings();
+  if($('#wzPrintCheck'))updateWizardPrintCheck();
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest?.('[data-approve-gcode]');if(!b)return;
+  e.preventDefault();if(!state.staff||b.disabled)return;
+  const job=b.dataset.approveGcode,side=b.dataset.gcodeSide;
+  if(!getStaffKey()){
+    await promptStaffKey();
+    if(!state.staff||!getStaffKey())return;
+  }
+  if(!confirm('Approve the '+(side==='L'?'left':'right')+' printer file despite its G-code warnings? The engine will check it again.'))return;
+  b.disabled=true;
+  const result=await approveGcode(job,staffWho());
+  if(result.error)toast(result.error,4500);
+  updateOrderGate();renderStaffWarnings();
+  if($('#wzPrintCheck'))updateWizardPrintCheck();
+  document.dispatchEvent(new CustomEvent('fixi-order-warnings',{detail:{approval:true}}));
+  if(result.needsStaffKey&&state.staff)await promptStaffKey(result.error);
+});
+window.addEventListener('fixi-warnings-changed',()=>{renderStaffWarnings();if($('#wzPrintCheck'))updateWizardPrintCheck();});
+window.addEventListener('fixi-slices-updated',()=>renderStaffWarnings());
+
 function productionSignature() {
   return ['L','R'].filter(s => state.feet?.[s]).map(s => s + ':' + (state.feet[s]?.source || '') + ':' + (state.feet[s]?.mapId || '') + ':' + (state.feet[s]?.file || '')).join('|');
 }
@@ -2746,7 +2858,7 @@ function currentProductionCheck() {
   const requests = runRequestsFor(sides);
   for (const s of sides) {
     const f = g.p && !g.p.pending ? g.p.feet?.[s] : null;
-    const ok = !!f?.job_id && footGateOk(f) && !modelMismatch(f, requests?.[s]?.model);
+    const ok = !!f?.job_id && footGateOk(f) && !gcodeReviewBlocked(f) && !modelMismatch(f, requests?.[s]?.model);
     const details = f ? footReasons(s) : [];
     rows.push({ side:s, ok, model:requests?.[s]?.model || null,
       text:ok ? 'Print check passed' : (!a || !g.p || g.p.pending) ? 'Checking…' : (details.join('; ') || 'Print check did not pass'),
@@ -2758,6 +2870,7 @@ function currentProductionCheck() {
     else if (!g.p) reason = 'Run the engine print check before sending to print.';
     else if (g.p.pending) reason = 'Checking the feet with the fitting engine…';
     else if (rows.some(r => !r.ok)) reason = 'Printing is locked until every foot passes the engine print check.';
+    else if (state.staff && currentWarningBlock()) reason = currentWarningBlock();
     else if (!fit.ok) reason = fit.reason;
   }
   const jobs = Object.fromEntries(sides.map(s => [s, g.jobs[s]?.job_id || null]));
@@ -2796,10 +2909,11 @@ function updateWizardPrintCheck() {
   }
   const html = '<h3>Print check</h3><p role="status">' + esc(c.ok ? 'All feet passed the engine print check.' : c.reason) + '</p>' +
     c.rows.map(r => '<p><b>' + (r.side === 'L' ? 'Left' : 'Right') + ':</b> ' + esc((names[r.model] || r.model || 'No model') + ' — ' + r.text) + '</p>' +
-      (r.review ? '<p class="staff-only">Warning: printer file needs staff review before printing.</p>' : '')).join('') +
+      (r.review && !state.staff ? '' : '')).join('') +
     (incompleteSlots().length ? incompleteBannerHtml() : '') + fitLockWizardHtml() + sidesChoice +
-    (!c.ok && !c.pending && c.started ? '<button type="button" class="btn ghost" id="wzPrintRetry">Run print check again</button>' : '') +
-    (analysisKind() === 'orientation' && state.staff ? '<button type="button" class="btn ghost" id="wzOrientOverride">Use anyway</button>' : '');
+    (!c.ok && !c.pending && c.started && !((c.reason===ACK_REQUIRED)) ? '<button type="button" class="btn ghost" id="wzPrintRetry">Run print check again</button>' : '') +
+    (analysisKind() === 'orientation' && state.staff ? '<button type="button" class="btn ghost" id="wzOrientOverride">Use anyway</button>' : '') +
+    '<div class="ew-panel staff-only" id="wzEngineWarnings"></div>';
   if (box._html !== html) {
     box.innerHTML = html; box._html = html;
     wireRescan(box);
@@ -2807,6 +2921,7 @@ function updateWizardPrintCheck() {
     const retry=box.querySelector('#wzPrintRetry'); if (retry) retry.onclick=()=>startProductionCheck(true);
     const orient=box.querySelector('#wzOrientOverride'); if (orient) orient.onclick=()=>useOrientationAnyway();
   }
+  renderStaffWarnings();
   if (b) {
     b.disabled = !c.ok;
     b.classList.toggle('v21-locked', !c.ok);
@@ -2841,10 +2956,12 @@ function attachCurrentCheck(cid, oid) {
   const candidate={...o, engineJob:{job_id:g.jobId,model:g.model ?? null,stl_sha256:g.sha,print_gate:g.gate,print_ok:true,order_ok:true,jobs:g.jobs,
     sourceRx:clone(state.rx),sourceEdit:clone(state.edit)}};
   if ((o.sides || []).every(s=>candidate.engineJob.jobs[s]?.job_id)) candidate.scanPending=false;
+  if(currentAck())writeOrderAck(candidate,currentAck());
   const block=orderEngineBlock(candidate);
   if (block) { toast(block,5000); return false; }
   const cleared=o.scanPending && !candidate.scanPending;
   o.engineJob=candidate.engineJob;
+  if(currentAck())writeOrderAck(o,currentAck());
   o.scanPending=candidate.scanPending;
   crmSave(list);
   if (cloudOn()) { const saved=o.engineJob; cloudJob('print check',async()=>{ await updateOrderEngineCloud(oid,saved); if(cleared) await clearScanPendingCloud([oid]); }); }
@@ -3032,6 +3149,11 @@ function engineJobInfo() {
     ...(f.scan_quality ? { scan_quality: f.scan_quality } : {}),
     ...(f.incompleteOverrideSent ? { incomplete_override_sent: true } : {}),
     ...(Object.prototype.hasOwnProperty.call(f, 'gcode_needs_review') ? { gcode_needs_review: f.gcode_needs_review } : {}),
+    engine_warnings: footWarnings(s,f),
+    ...(latestValue(f,'engraving_warning') !== undefined ? { engraving_warning: latestValue(f,'engraving_warning') } : {}),
+    ...(latestValue(f,'gcode_review_approved') !== undefined ? { gcode_review_approved: latestValue(f,'gcode_review_approved') } : {}),
+    ...(latestValue(f,'gcode_warnings') !== undefined ? { gcode_warnings: latestValue(f,'gcode_warnings') } : {}),
+    ...(f.gcodeApproval ? { gcode_approval: f.gcodeApproval } : {}),
     fit: savedFitFor(s, p), stl_sha256: f.stl_sha256 ?? null, print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null, order_ok: footGateOk(f), ...sliceFields(f) }; }
   const ids = Object.keys(jobs);
   const first = ids.length ? jobs[ids[0]] : null;
@@ -3118,7 +3240,12 @@ function syncOrderSlices(p = window.__fixiV21Print) {
       let updated = false;
       for (const j of Object.values(e.jobs)) {
         const f = byJob.get(j.job_id); if (!f) continue;
-        const next = { ...sliceFields(f), print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null };
+        const side=Object.keys(e.jobs).find(s=>e.jobs[s]===j);
+        const next = { ...sliceFields(f), print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null, engine_warnings:footWarnings(side,f) };
+        for(const k of ['scan_quality','gcode_needs_review','gcode_warnings','gcode_reasons','gcode_review_approved','engraving_warning','print_gate_reasons','order_reasons','order_warnings']){
+          const value=latestValue(f,k);if(value!==undefined)next[k]=value;
+        }
+        if(f.gcodeApproval){next.gcode_approval=f.gcodeApproval;next.gcodeApproval=f.gcodeApproval;}
         for (const [k, v] of Object.entries(next)) {
           if (JSON.stringify(j[k] ?? null) !== JSON.stringify(v ?? null)) { j[k] = v; updated = true; }
         }
@@ -3264,7 +3391,9 @@ function syncProductionButton() {
     const g = engineJobInfo();
     locked = locked || !!pendingRescans().length || analysisKind() !== 'ok' || !g.p || !!g.pending || (g.legacy || !g.printOk) || !currentFitGate().ok;
   } else if (pendingRescans().length || !currentFitGate().ok) locked = true;
+  locked = locked || !!currentWarningBlock();
   if (send.disabled !== locked) send.disabled = locked;
+  if(window.__fixiApp)renderStaffWarnings();
 }
 if ($('#orderBtn')) {
   new MutationObserver(syncProductionButton).observe($('#orderBtn'), { attributes: true, attributeFilter: ['disabled'] });

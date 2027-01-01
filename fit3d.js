@@ -520,6 +520,7 @@ function draw(A, vw, side, src, prep, gap, opts) {
     const liveJob=stored?.job_id ? Object.values(window.__fixiV21Print?.feet || {}).find(x=>x?.job_id===stored.job_id) : null;
     const m = liveJob ? overlayFit(local,engineFitFields(liveJob) || stored?.fit?.engine || null) : stored ? overlayFit(local,stored.fit?.engine || null) : currentDisplayFit(side,local);
     const labels = m ? m.callouts.filter(c=>c.pos).map(c => ({ key:c.key, text: c.name.replace('Ball of foot', 'Ball') + ' ' + gapText(c.mm), pos: new THREE.Vector3(c.pos[0], c.pos[1] - 1, c.pos[2]).sub(ctr), band: c.band })) : [];
+    vw._zoneLabels=labels;
     const sig=JSON.stringify(labels.map(l=>[l.key,l.text]));
     if (vw._fitLabelSig===sig && vw._fitLabelOwner===labelsOwner) return;
     vw._fitLabelSig=sig; vw._fitLabelOwner=labelsOwner;
@@ -540,7 +541,29 @@ function spreadLabels(vw) {
   let svg = vw.el.querySelector('.f3d-leaders'); if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'f3d-leaders'); vw.el.appendChild(svg); }
   const tick = () => {
     requestAnimationFrame(tick);
-    if (!vw.el.isConnected || vw.el.offsetParent === null || !vw.labels.length) return;
+    if (!vw.el.isConnected || vw.el.offsetParent === null) return;
+    const compactDot = vw.el.closest('#dHero') && (window.__fixiApp?.state?.staff || matchMedia('(max-width: 899px)').matches);
+    if (compactDot) {
+      let dot=vw.el.querySelector('.fit-zone-dot');
+      if(!dot){dot=document.createElement('span');dot.className='fit-zone-dot';dot.setAttribute('aria-hidden','true');dot.hidden=true;vw.el.appendChild(dot);}
+      const selected=window.FixiWizard?.state?.selectedZone;
+      const z=selected&&vw.obj?(vw._zoneLabels||[]).find(l=>l.key===selected):null;
+      if(!z){dot.hidden=true;if(svg.innerHTML)svg.innerHTML='';return;}
+      vw.obj.updateMatrixWorld(true);
+      const anchor=vw.labels.find(l=>l.el.dataset.zone===selected);
+      const p=(anchor?.pos||z.pos).clone().applyMatrix4(vw.obj.matrixWorld).project(vw.camera);
+      const canvas=vw.renderer.domElement;
+      const cr=canvas.getBoundingClientRect(),vr=vw.el.getBoundingClientRect();
+      const x=cr.left-vr.left-vw.el.clientLeft+(p.x*.5+.5)*cr.width;
+      const y=cr.top-vr.top-vw.el.clientTop+(-p.y*.5+.5)*cr.height;
+      dot.hidden=!(p.z<1&&x>=0&&y>=0&&x<=vw.el.clientWidth&&y<=vw.el.clientHeight);
+      dot.dataset.zone=selected;
+      dot.style.left=x+'px';dot.style.top=y+'px';
+      if(svg.innerHTML)svg.innerHTML='';
+      return;
+    }
+    const oldDot=vw.el.querySelector('.fit-zone-dot');if(oldDot)oldDot.hidden=true;
+    if(!vw.labels.length)return;
     const W = vw.el.clientWidth, Hh = vw.el.clientHeight, L = vw.labels.filter(l => l.el.classList.contains('f3d-call') && l.el.style.opacity !== '0');
     if (!L.length) return;
     const vr = vw.el.getBoundingClientRect();

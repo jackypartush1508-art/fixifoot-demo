@@ -1,4 +1,5 @@
 import { engineFitBlock, currentEngineFit } from './engine-fit.js';
+import { gcodeReviewBlocked, orderWarningBlock } from './engine-warnings.js';
 // Shared manufacturing gate for stored orders and the staff wizard.
 export function fitMinimum() {
   const v = window.FIT_MIN_PCT;
@@ -63,13 +64,14 @@ export function orderEngineBlock(o) {
     if (fitBlock) return fitBlock;
     const approved = Object.prototype.hasOwnProperty.call(j, 'order_ok') && j.order_ok != null ? j.order_ok === true : j.print_ok === true;
     if (!approved) return n + ' foot: the print check did not pass.';
+    if (gcodeReviewBlocked(live || j)) return n + ' foot: the engine has not approved this printer file.';
   }
   const w = o.wf || {};
   if (e.sourceRx !== undefined || e.sourceEdit !== undefined) {
     if (!equal(w.rx || null, e.sourceRx || null)) return 'The prescription changed after its print check. Run the print check again.';
     if (!equal(w.edit || null, e.sourceEdit || null)) return 'The order was edited after its print check. Run the print check again.';
   }
-  return null;
+  return orderWarningBlock(o);
 }
 function canonical(v) {
   if (Array.isArray(v)) return v.map(canonical);
