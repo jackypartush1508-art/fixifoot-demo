@@ -558,7 +558,7 @@ function renderProducts() {
   const list = [...active.filter(p => p.id === rec.id), ...active.filter(p => p.id !== rec.id && p.line === 'v7'), ...active.filter(p => p.id !== rec.id && p.line !== 'v7')];
   $('#productList').innerHTML = list.map(p => `<div class="product ${state.product?.id === p.id ? 'on' : ''} ${p.id === rec.id ? 'rec' : ''}" data-id="${p.id}">
     <img src="${p.image}" alt="${p.name}" loading="lazy" class="${p.illustration ? 'p-illus' : ''}">${p.detail ? `<button type="button" class="p-detail" data-swap="${p.detail.image}" data-alt="${p.image}" title="${esc(p.detail.label)}"><img src="${p.detail.image}" alt="${esc(p.detail.label)}" loading="lazy"><span>${esc(p.detail.label)}</span></button>` : ''}${p.illustration ? `<div class="illus-cap">${esc(p.illusCap || 'Illustration – your insole is custom-made from your scan')}</div>` : ''}<div class="p-body">${p.id === rec.id ? `<span class="rec-badge">⭐ Recommended for you</span>` : ''}<b>${p.name}</b>${p.tagline ? `<small class="p-tag">${p.tagline}</small>` : ''}<p>${p.desc}</p>${p.id === rec.id ? `<p class="tiny rec-why">${rec.why}</p>` : ''}
-    <div class="p-meta"><div class="swatches">${p.colors.map(c => `<span class="sw" style="background:${c}"></span>`).join('')}</div><span class="tag">${sz ? 'Size EU ' + sz.eu + ' (from scan)' : ''}</span></div></div></div>`).join('');
+    <div class="p-meta"><div class="swatches v21-mat-line"><span class="v21-mat-sw" aria-hidden="true"></span>Matte-black TPU</div><span class="tag">${sz ? 'Size EU ' + sz.eu + ' (from scan)' : ''}</span></div></div></div>`).join('');
   $$('#productList .p-detail').forEach(b => b.onclick = e => { e.stopPropagation(); const card = b.closest('.product'), main = card.querySelector('img'), thumb = b.querySelector('img'), a = b.dataset.swap, c = b.dataset.alt; main.src = a; thumb.src = c; b.dataset.swap = c; b.dataset.alt = a; });
   $$('#productList .product').forEach(el => el.onclick = () => {
     const p = R.PRODUCTS.find(x => x.id === el.dataset.id);
@@ -788,7 +788,7 @@ function withDesignColors(v) { if (!state.design || !v) return v; const dp = des
 const PRICE_KEY = 'fxPrices_v1';
 const localPrices = () => { try { return JSON.parse(localStorage.getItem(PRICE_KEY)) || {}; } catch { return {}; } };
 function priceOf(id) { const loc = localPrices(), cfg = window.FIXI_PRICES || {}; const v = loc[id] ?? cfg[id] ?? cfg.default ?? R.DEFAULT_PRICE; return Math.max(0, Math.round(+v || R.DEFAULT_PRICE)); }
-function applyDesign() { const ds = state.design; if (!ds) return; const p = R.PRODUCTS.find(x => x.id === ds.productId); if (p && state.product?.id !== p.id) state.product = p; const dp = designParts(); state.color = dp[0].hex; state.strapColor = dp[1].hex; if (ds.size) state.sizeMode = String(ds.size); }
+function applyDesign() { const ds = state.design; if (!ds) return; if (isCustomerInsole(R.PRODUCTS.find(x => x.id === ds.productId))) ds.colors = { base: 'black', top: 'black' }; const p = R.PRODUCTS.find(x => x.id === ds.productId); if (p && state.product?.id !== p.id) state.product = p; const dp = designParts(); state.color = dp[0].hex; state.strapColor = dp[1].hex; if (ds.size) state.sizeMode = String(ds.size); }
 function startDesign(id) { const d = R.DESIGN[id]; const keep = state.design; state.design = { productId: id, colors: { base: d.def[0], top: d.def[1] }, text: keep?.text || '', size: keep?.size || '', relief: { ...(keep?.relief || state.relief || {}) } }; applyDesign(); }
 // engraved single solid (one-piece STL / sandal sole): Y-up geometry in, engraved geometry out (or the input when no text)
 function engraveSingle(geo, p) {
@@ -845,6 +845,17 @@ function fxEnsureUv(geo) {
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 const fxTpuColor = c => { if (!c) return new THREE.Color(0x1a1d21); const hex = c.getHex(); return (hex === 0x1c1f24 || hex === 0x1d2026 || hex === 0x181a1f) ? new THREE.Color(0x1a1d21) : c.clone(); };
+function forceMatteBlack(root, p) {
+  if (!root || !isCustomerInsole(p)) return root;
+  root.traverse(o => {
+    if (!o.isMesh || !o.material || o.userData.zone || o.userData.fxZone) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (!m || !m.color || m.transparent || m.isMeshBasicMaterial) continue;
+      m.color.set(MATTE_BLACK); if ('roughness' in m) m.roughness = Math.max(m.roughness ?? 0, 0.85); if ('metalness' in m) m.metalness = 0; if (m.sheen) m.sheen = Math.min(m.sheen, 0.08); m.needsUpdate = true;
+    }
+  });
+  return root;
+}
 function applyPrintedTpu(root) {
   if (!root) return root;
   const tx = fxPrintTextures(), mobile = window.innerWidth <= 600;
@@ -936,11 +947,12 @@ function renderResult(keepView = true) {
   const useTpl = state.base && tplKind(p) && templateCache[state.base];
   $('#templateSel').disabled = !tplKind(p);
   const obj = productObject(f.side, spec);
-  applyPrintedTpu(obj);
+  applyPrintedTpu(obj); forceMatteBlack(obj, p);
   productViewer.set(obj, keepView && !!productViewer.obj); $('#templateSel').value = tplKind(p) ? state.base : '';
   renderSuggestion(p);
   // colours
-  if (state.design) { renderDesignRows($('#colorRow'), () => renderResult()); $('#strapRow').classList.add('hidden'); }
+  if (isCustomerInsole(p)) { $('#colorRow').innerHTML = materialRowHtml(); $('#strapRow').classList.add('hidden'); const h = $('#colorRow').closest('.card')?.querySelector('.card-title'); if (h && h.lastChild) h.lastChild.textContent = 'Material'; }
+  else if (state.design) { renderDesignRows($('#colorRow'), () => renderResult()); $('#strapRow').classList.add('hidden'); }
   else $('#colorRow').innerHTML = 'Colour ' + p.colors.map(c => `<span class="sw ${c === state.color ? 'on' : ''}" data-c="${c}" style="background:${c}"></span>`).join('');
   if (!state.design) $$('#colorRow .sw').forEach(s => s.onclick = () => { state.color = s.dataset.c; renderResult(); });
   if (!state.design) $('#strapRow').classList.toggle('hidden', !p.strapColors);
@@ -993,7 +1005,7 @@ function renderOrder() {
   const p = state.product, f = mainFoot(), spec = currentSpec(), sz = sizeFromLength(productDims(longestFoot().side).footL), dims = productDims(f.side);
   const condNames = spec.conditions.map(id => R.CONDITIONS.find(c => c.id === id).name);
   const orderedSides = ['L', 'R'].filter(s => state.feet[s]);
-  $('#summaryCard').innerHTML = `<div class="row-between" style="margin-bottom:12px"><b style="font-size:18px">${esc(p.name)}</b><span class="sw" style="background:${state.color};width:24px;height:24px;min-width:24px;min-height:24px"></span></div>
+  $('#summaryCard').innerHTML = `<div class="row-between" style="margin-bottom:12px"><b style="font-size:18px">${esc(p.name)}</b><span class="sw${isCustomerInsole(p) ? ' v21-mat-sw' : ''}" style="background:${isCustomerInsole(p) ? MATTE_BLACK : state.color};width:24px;height:24px;min-width:24px;min-height:24px"></span></div>
     ${state.design ? designDl() : ''}<dl><dt>Feet</dt><dd>${orderedSides.map(s => sideName(s) + ' (' + (SRC_LABEL[state.feet[s].source] || state.feet[s].source) + ')').join(' + ')}</dd><dt>Size</dt><dd>EU ${sz.eu} · US M ${sz.usM} / W ${sz.usW}</dd>
     <dt>Arch support</dt><dd>${state.staff ? R.ARCH_TYPES[spec.archType].short : R.ARCH_FRIENDLY[spec.archType]}</dd>
     <dt class="staff-only">Print outline</dt><dd class="staff-only">${dims.L} × ${dims.W} mm</dd>
@@ -1847,7 +1859,7 @@ function renderCatalog() {
     const d = R.DESIGN[p.id], c = d.def.map(PAL), soon = p.kind !== 'insole';
     return `<button class="cat-card ${soon ? 'cat-soon-card' : ''} ${state.design?.productId === p.id ? 'on' : ''}" data-id="${p.id}" data-soon="${soon ? '1' : '0'}">${soon ? '<span class="cat-soon-badge">Coming Soon</span>' : ''}<img src="${p.image}" alt="${esc(p.name)}" loading="lazy">
       <div class="cat-body"><b>${esc(p.name.replace('Fixifoot ', ''))}</b><small>${esc(p.tagline || '')}</small>
-      <div class="cat-meta"><span class="cat-sw">${c.map(x => `<i style="background:${x.hex}"></i>`).join('')}</span><span class="cat-price">${soon ? 'Coming Soon' : peso(priceOf(p.id))}</span></div></div></button>`; }).join('');
+      <div class="cat-meta"><span class="cat-sw v21-mat-line"><span class="v21-mat-sw" aria-hidden="true"></span>Matte-black TPU</span><span class="cat-price">${soon ? 'Coming Soon' : peso(priceOf(p.id))}</span></div></div></button>`; }).join('');
   $$('#catalogGrid .cat-card').forEach(b => b.onclick = () => {
     if (b.dataset.soon === '1') { toast('Custom 3D-printed sandals are coming soon — explore Custom Insoles today.'); return; }
     if (state.design?.productId !== b.dataset.id) startDesign(b.dataset.id);
@@ -1855,7 +1867,11 @@ function renderCatalog() {
   });
 }
 let designViewer = null, dzTimer = null;
+// v21: core insoles are single-piece matte-black TPU - no colour choice anywhere in the customer flow
+const MATTE_BLACK = '#111111';
+const materialRowHtml = () => '<div class="v21-material"><span class="v21-mat-sw" aria-hidden="true"></span><span><b>Material</b> · Matte-black TPU, single piece</span></div>';
 function renderDesignRows(el, onChange) {
+  if (isCustomerInsole(state.design ? R.PRODUCTS.find(x => x.id === state.design.productId) : state.product) || !state.product) { el.innerHTML = materialRowHtml(); return; }
   const dp = designParts();
   el.innerHTML = dp.map((d, i) => `<div class="dz-row"><div class="dz-lbl"><b>${esc(d.part)}</b> <span class="muted">· ${esc(d.name)}</span><span class="staff-only tiny muted"> · extruder ${d.extruder}</span></div>
     <div class="dz-sw">${R.PALETTE.map(c => `<button class="sw ${c.id === (i ? state.design.colors.top : state.design.colors.base) ? 'on' : ''}" data-k="${i ? 'top' : 'base'}" data-c="${c.id}" title="${esc(c.name)}" aria-label="${esc(d.part + ': ' + c.name)}" style="background:${c.hex}"></button>`).join('')}</div></div>`).join('');
@@ -1922,13 +1938,13 @@ function renderDesign(keepView = true) {
   if (p.shoe?.type === 'clog') { $('#dzRows').insertAdjacentHTML('beforeend', `<label class="switch dz-row"><input type="checkbox" id="dzHeelStrap" ${state.heelStrap ? 'checked' : ''}> <b>Heel strap</b> <span class="muted">· pivots up or down</span></label>`); $('#dzHeelStrap').onchange = e => { state.heelStrap = e.target.checked; renderDesign(true); }; }
   designViewer ||= new Viewer($('#designViewer'));
   const obj = productObject('R', currentSpec('R'), { zonesOn: false });
-  applyPrintedTpu(obj);
+  applyPrintedTpu(obj); forceMatteBlack(obj, p);
   designViewer.set(obj, keepView && !!designViewer.obj);
   if (!keepView && p.model?.profile?.camera) applyModelCamera(designViewer, p);
   renderClinicalPads($('#dzReliefRows'), () => renderDesign(true));
   const t = $('#dzText');
   { const e = engravingNow(), k = designText() + '|' + p.id; if (e?.at && !e.error && designViewer.focusKey !== k) { designViewer.focusKey = k; focusHeel(designViewer, e.at); } else if (!designText()) designViewer.focusKey = null; } if (document.activeElement !== t) t.value = ds.text || '';
-  const txt = designText(), eg = engravingNow(), where = d.text === 'bottom' ? 'on the underside of the heel (keeps the top smooth for sensitive feet)' : (d.textU || 0) > .25 ? 'into the midfoot (between the cushions, so it never touches a pressure zone)' : 'into the heel';
+  const txt = designText(), eg = engravingNow(), where = d.text === 'bottom' ? 'on the underside of the heel (keeps the top smooth for sensitive feet)' : (d.textU || 0) > .25 ? 'into the midfoot (so it never touches a pressure zone)' : 'into the heel';
   $('#dzTextNote').innerHTML = !txt ? `Up to ${TEXT_RULES.maxChars} letters or numbers, engraved ${where}.` : !engraverReady() || eg?.pending ? 'Preparing the engraving…'
     : eg?.error ? `⚠️ ${esc(/long/.test(eg.error) ? 'Too long to fit on the heel – try fewer letters.' : 'Engraving not possible on this model – we will add it as a note for our team.')}`
     : `✓ “${esc(txt)}” engraved ${where} – ${eg?.capHeightMm ?? TEXT_RULES.capMm} mm letters, ${TEXT_RULES.depthMm} mm deep${p.dual?.type === 'layer' && d.text === 'top' ? ', shown in your ' + esc(designParts()[0].name.toLowerCase()) + ' base colour' : ''}.`;
@@ -1966,6 +1982,7 @@ function designSummary() {
     relief: ds.relief || null, size: ds.size ? 'EU ' + ds.size + ' (chosen)' : 'from scan', price: { currency: 'PHP', amount: priceOf(p.id) } };
 }
 function designDl() {
+  if (isCustomerInsole(ensureProduct())) { const txt = designText(); return `<dl class="dz-dl"><dt>Material</dt><dd><span class="v21-mat-sw" aria-hidden="true"></span> Matte-black TPU, single piece</dd><dt>Initials</dt><dd>${txt ? '“' + esc(txt) + '” engraved on the heel' : '–'}</dd></dl>`; }
   const dp = designParts(), txt = designText(), sw = c => `<span class="sw" style="background:${c.hex};width:16px;height:16px;display:inline-block;vertical-align:-3px"></span>`;
   return `<dl class="dz-dl"><dt>${esc(dp[0].part)}</dt><dd>${sw(dp[0])} ${esc(dp[0].name)}</dd><dt>${esc(dp[1].part)}</dt><dd>${sw(dp[1])} ${esc(dp[1].name)}</dd><dt>Initials</dt><dd>${txt ? '“' + esc(txt) + '” engraved on the heel' : '–'}</dd></dl>`;
 }
@@ -1985,7 +2002,7 @@ function renderSuggestion(p) {
   if (!state.design || rec.id === p.id || !strong || state.design.keptSuggestion === rec.id) { el.innerHTML = ''; return; }
   const rp = R.PRODUCTS.find(x => x.id === rec.id);
   el.innerHTML = `<div class="alert info suggest"><b>💡 A tip from your results</b><p>${esc(rp.name)} may suit you even better – ${esc(rec.why.charAt(0).toLowerCase() + rec.why.slice(1))}. Your choice stays as it is unless you change it.</p>
-    <div class="crm-actions"><button class="btn ghost" id="sgSwitch">Switch to ${esc(rp.name.replace('Fixifoot ', ''))} (keep my colours)</button><button class="btn ghost" id="sgKeep">Keep ${esc(p.name.replace('Fixifoot ', ''))}</button></div></div>`;
+    <div class="crm-actions"><button class="btn ghost" id="sgSwitch">Switch to ${esc(rp.name.replace('Fixifoot ', ''))} (keep my design)</button><button class="btn ghost" id="sgKeep">Keep ${esc(p.name.replace('Fixifoot ', ''))}</button></div></div>`;
   $('#sgSwitch').onclick = () => { state.design.productId = rp.id; state.design.switchedFrom = p.id; applyDesign(); toast('Switched to ' + rp.name); renderResult(false); };
   $('#sgKeep').onclick = () => { state.design.keptSuggestion = rec.id; renderResult(); };
 }

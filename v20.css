@@ -432,3 +432,11 @@
     padding: 10px 14px !important;
   }
 }
+
+/* v21: single-piece matte-black TPU material row (replaces colour pickers) */
+.v21-material { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 12px; border-radius: 12px; background: rgba(10, 34, 48, .6); border: 1px solid rgba(34, 211, 238, .18); color: #eaf6fa; font-size: 15px; }
+.v21-material b { font-weight: 700; }
+.v21-mat-sw { display: inline-block; width: 22px; height: 22px; min-width: 22px; border-radius: 50%; background: #111; border: 1px solid rgba(234, 246, 250, .35); vertical-align: -5px; box-sizing: border-box; }
+.v21-mat-line { display: inline-flex; align-items: center; gap: 6px; color: #b9d3dc; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.v21-mat-line .v21-mat-sw, .dz-dl .v21-mat-sw { width: 16px; height: 16px; min-width: 16px; }
+.dz-dl dd .v21-mat-sw { margin-right: 4px; }
