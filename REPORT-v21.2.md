@@ -1,37 +1,58 @@
 # v21.2 — designer fixes, refresh persistence and upload conflicts (Jan 1, 2027)
 
-Status: implemented locally on branch v21; final regression is incomplete because staging engine 8001 became unavailable. Not pushed. config.js unchanged. Service worker version 21.2; app version v21.2.
+Status: implemented and regression-tested locally on branch v21. Not pushed. Service worker version 21.2; app version v21.2.
+v21 was rebased onto main 31fa22e from /workspace/v18-plan/repo. config.js was not changed by this work and points to https://compounds-samba-xml-prerequisite.trycloudflare.com.
 
 ## Changes
-- 616b90c, 30f9bbd: staff Left foot / Right foot buttons form an equal 50/50 row, Left on the left and Right on the right, with secondary styling and cyan when selected. 422 and 409 check_sides banners have primary Rescan actions for the affected slot(s), or a generic Rescan. While a rescan banner is visible, diagnosis Continue is a secondary text link. Removed the raw staff text above Confirm; only "Engine print check reasons (staff)" remains, with API parameter names cleaned from UI text.
-- 9a1b395: opening order or diagnosis with no feet redirects to the scan screen. Diagnosis banners refresh when the screen opens and when staff mode changes.
-- ec6644d: service worker and app version bumped.
-- 2760116: engine analysis, score, recommendation and gate state persist across refresh; existing print jobs are verified again before unlocking the order.
-- 762d41b, 9c1968d: an upload detected for an occupied slot does not overwrite it. An amber banner says "This scan looks like another right foot. Please check which foot you scanned." (or left), with primary "Rescan right foot" and secondary "Use as left foot". The secondary action places the scan in the other slot and sends /analyze-pair with the chosen sides and no overrides. If a foot is missing, Continue remains visible and disabled, with a #8CB4C4 hint below it.
-- 5b1783c: the updated engine can return "slicing in progress" from verification. The app now polls verification every 1.5 seconds for up to 180 seconds and keeps the order locked until both feet are verified. If polling times out, the order remains locked.
+- 2f786e1, 6e5261c, 31fe4db: staff Left foot / Right foot buttons form an equal 50/50 row, Left on the left and Right on the right, with secondary styling and cyan when selected. 422 and 409 check_sides banners have primary Rescan actions. While a rescan banner is visible, diagnosis Continue is a text link. Raw staff text above Confirm was removed, and API parameter names are cleaned from UI text. Opening order or diagnosis with no feet redirects to the scan screen.
+- 8860e99: engine analysis, score, recommendation and gate state persist across refresh; existing print jobs are verified again after refresh.
+- 791a08e, 0835e03: an upload detected for an occupied slot does not overwrite it. An amber banner asks the customer to check which foot they scanned, with primary Rescan and secondary "Use as left foot" (or right). The secondary action places the scan in the other slot and sends /analyze-pair with the chosen sides and no overrides. If a foot is missing, Continue remains visible and disabled, with a #8CB4C4 hint below it.
+- 3378bfd, e6b46ee: **final order gate.** After a successful analysis, Confirm unlocks when both feet have order_ok === true and there is no other gate failure. If /run returns order_ok, the app uses it immediately; otherwise it uses the verify response. If the response has no order_ok field, the gate falls back to print_ok === true. print_ok on the new engine means printer-ready. Slicing no longer controls the order, and the customer does not see a slicing wait. This supersedes the earlier slicing gates in 9b9900e and bc78f85.
+- Slicing status is shown only to staff: pending/queued ("Slicing · queue #N"), done ("Print time ~X h · Filament ~Y g (est.)"), failed, timed out or skipped, plus the G-code warnings count. The app polls verify in the background every 4 seconds for up to 10 minutes, stopping at a terminal state. Background polling updates slicing information only and never changes the order gate.
+- e52d4ba: staff filament amount is labelled as an estimate, because the material is a TPU+EVA blend and the engine calculates grams using TPU density. Customer material copy is unchanged pending Jacky's decision.
+- 8f1766a: orders save slice_status, print_time_min, filament_g and gcode_url for each foot under engineJob.jobs, plus a pair summary under engineJob. Pair totals are summed; each foot's G-code URL is stored on that foot, and the pair-level gcode_url is null. Local orders are saved in localStorage. Cloud orders use the existing orders.settings JSON, with no database migration. Orders confirmed before slicing finishes are updated when background results arrive.
 
 ## Test results — desktop 1440x900 and mobile 390x844
-Engine testing used staging 8001 through local CORS proxies. The full final run with /workspace/fe211/run6.mjs and final3c.mjs could not finish. Earlier results are listed below and are not a substitute for that final run.
+Full final3c regression against staging engine 8001 through local CORS proxies, using /workspace/fe211/run7.mjs. All runs were serial, one browser at a time. There were 16 runs in the full suite, followed by one serial rerun of desktop normal to capture the updated filament copy. Every run exited 0; the longest took 156 seconds.
 
 | Scenario | Desktop | Mobile | Evidence |
 |---|---|---|---|
-| Normal pair + refresh diagnosis + refresh order | Partial | Partial | Before the engine change (762d41b), both feet verified and Confirm was enabled. After the engine change, initial verification reported slicing in progress and locked the order; refresh restored score 52, Work & Stand and "Continue with Work & Stand", re-verified existing jobs and enabled Confirm on the order screen. Polling added in 5b1783c has not completed a successful end-to-end run. |
-| ishaan 422: Rescan left foot | Pass on earlier build; final blocked | Pass on earlier build; final blocked | At 762d41b, only the left slot was cleared and highlighted, Continue was demoted, and the order stayed locked. The earlier test then supplied an unsuitable right foot, so its reanalysis returned 422; the test script has since been corrected. |
-| ishaan 422: staff Use anyway | Pass on 762d41b; final blocked | Pass on 762d41b; final blocked | Use anyway was visible only to staff. Override analysis returned 200, but print verification failed and Confirm stayed locked. |
-| Occupied-slot conflict | Partial pass | Partial pass | Local test on 9c1968d: amber banner, existing right scan preserved, no analysis request until a choice; primary Rescan right foot cleared the right slot. The engine response after secondary "Use as left foot" was not completed. |
-| Missing foot: locked Continue | Pass (local) | Pass (local) | Continue visible and disabled with no feet and with only the right foot. Hint "Add your left foot scan to continue", color rgb(140, 180, 196). |
-| Same-side 409 check_sides | Pass on earlier build; final blocked | Pass on earlier build; final blocked | At 762d41b, 409 check_sides; Rescan cleared both feet. Order and diagnosis navigation then redirected to the scan screen without errors. |
-| Generic 422 (mock proxy) | Partial | Partial | At 762d41b, generic 422 showed Rescan, cleared scans and kept the order locked. The old test harness duplicated the left file in this scenario; the harness is now fixed. |
-| pranav-flat-left staff choice | Blocked | Blocked | At 762d41b the staff buttons measured 650/650 px on desktop and 162/162 px on mobile, 44 px high; selecting Left turned it cyan. That run was invalid for verification because the old test harness put pranav in both slots, and the engine then returned 502. No successful staff-choice unlock was recorded in v21.2. |
+| Normal pair + refresh diagnosis + refresh order | Pass | Pass | Confirm unlocked while slicing was held pending. Refresh restored score 52, Work & Stand and "Continue with Work & Stand", re-verified the existing jobs and unlocked the order. Background updates changed the saved order from pending to done with print time, filament and G-code URL for each foot. Slicing details were hidden from the customer. |
+| pranav-flat-left: staff Left → Confirm | Pass | Pass | Initially locked because the side was unconfirmed. Staff buttons measured 650/650 px on desktop and 162/162 px on mobile, 44 px high, Left on the left. Selecting Left turned it cyan; the rerun unlocked Confirm while slicing continued. |
+| ishaan 422: Rescan left foot and reupload | Pass | Pass | 422 orientation_uncertain kept the order locked and demoted Continue. Rescan cleared and highlighted only the left slot. Uploading a valid pair returned 200 and unlocked Confirm. |
+| ishaan 422: staff Use anyway | Pass | Pass | Use anyway appeared only for staff. Override analysis returned 200, but the print checks failed, so Confirm remained locked. |
+| Same-side 409 check_sides | Pass | Pass | 409 showed the amber banner and Rescan. Rescan cleared both feet and kept the order locked. |
+| Generic 422 (mock proxy) | Pass | Pass | "We couldn't read this scan. Please rescan." with Rescan; Rescan cleared both scans and the order stayed locked. |
+| Occupied-slot conflict: Rescan right foot | Pass | Pass | Amber banner; existing right scan preserved and no analysis request before a choice. Primary Rescan right foot cleared and highlighted the right slot. |
+| Occupied-slot conflict: Use as left foot | Pass | Pass | After recreating the conflict, the secondary action put the new scan in the left slot and sent one /analyze-pair with the chosen sides and no overrides. The engine returned 422 orientation_uncertain for the original scan still in the right slot, and the app offered Rescan right foot. |
+| Missing foot: locked Continue | Pass | Pass | Continue visible and disabled with no feet and with only the right foot. Hint "Add your left foot scan to continue", color rgb(140, 180, 196). |
+| Slicing failed / timeout and legacy fallback (simulated) | Pass | Pass | Failed slicing, and a transition from pending to timeout, left Confirm enabled because order_ok was true. Staff saw the failure or timeout; customers did not. Polling stopped at terminal states. Without order_ok, print_ok false locked Confirm and print_ok true unlocked it. |
+
+### Time from analysis to unlock — normal pair
+| Viewport | Analysis start → unlock | Analysis response → unlock | Last foot's order_ok → unlock |
+|---|---|---|---|
+| Desktop | 46.3 s | 45.8 s | less than 0.1 s |
+| Mobile | 46.5 s | 46.0 s | less than 0.1 s |
+
+The first desktop run, before the filament copy change, took 45.5 s from analysis start. Most of the time is the engine's two sequential /run requests, about 22–23 seconds per foot. The recorded unlock time is when the app received both results and published the unlocked state; the order screen then showed Confirm enabled.
+
+No JavaScript exceptions, Hebrew text or page-level horizontal overflow were recorded in the results (desktop 1425/1440, mobile 390/390). node --check passed for changed JavaScript. The later cloud persistence change was checked separately with a mocked cloud client: initial save, background update and preservation of other order settings passed.
 
 ## Screenshots
-Directory: /workspace/fixifoot-v18-assets/v21-shots/
-- Current UI: final3-desktop-conflict-scan.png, final3-mobile-conflict-scan.png, final3-desktop-missing-foot-scan.png, final3-mobile-missing-foot-scan.png.
-- Earlier v21.2 builds: final3-desktop-normal-refreshed-diagnosis.png, final3-mobile-normal-refreshed-diagnosis.png, final3-mobile-normal-refreshed-order.png, final3-desktop-ishaan-analysis.png, final3-mobile-ishaan-order.png, final3-mobile-ishaan-staff-analysis.png, final3-mobile-ishaan-anyway-staff-order.png, final3-mobile-sameside-analysis.png, final3-mobile-sameside-after-rescan-scan.png.
-- Retained screenshots were reviewed: Left is on the left, English only, no horizontal scrolling, and no mid-word breaks in interface text. Misleading screenshots were removed from this directory.
+Directory: /workspace/fixifoot-v18-assets/v21-shots/. The following exist for both desktop and mobile:
+- final3-{desktop,mobile}-slice-pending-order.png and final3-{desktop,mobile}-slice-pending-staff-order.png (pending state and queue position simulated)
+- final3-{desktop,mobile}-normal-staff-slice-order.png
+- final3-{desktop,mobile}-normal-refreshed-diagnosis.png
+- final3-{desktop,mobile}-pranavflat-staff-order.png, final3-{desktop,mobile}-pranavflat-selected-order.png (captured immediately after choosing Left, before the rerun finished), final3-{desktop,mobile}-pranavflat-after-choice-order.png
+- final3-{desktop,mobile}-ishaan-analysis.png, final3-{desktop,mobile}-ishaan-anyway-staff-order.png, final3-{desktop,mobile}-sameside-analysis.png
+- final3-{desktop,mobile}-conflict-scan.png, final3-{desktop,mobile}-missing-foot-scan.png
+- final3-{desktop,mobile}-slice-failed-staff-order.png (simulated)
+
+Reviewed screenshots show Left on the left and English only, with no horizontal scrolling or mid-word breaks in interface text. Duplicate, redundant or misleading screenshots were removed from this directory.
 
 ## Open issues
-- 8001 was healthy at the start of the final retest, then returned 502 and went down twice. Retries after 30 seconds and later checks could not reach it after the second outage. The frontend on 4180 and other local services also stopped at that time; these services were not changed by this work.
-- A separate temporary engine on another port returned 401 to the frontend, so it was stopped and not used for results.
-- The old browser test harness used random debugging ports and at times attached to another browser. final3c.mjs now uses an isolated Chrome profile and a system-assigned port for each run.
-- Rerun all scenarios on 8001 once the engine and frontend are available, and capture the remaining final3 screenshots, especially pranav-flat-left staff choices.
+- Cloud order persistence was tested only with a mocked client. No cloud orders were created during browser testing.
+- Background polling belongs to the current page session. If the customer closes the page or starts a new order before slicing finishes, the saved order may remain pending until that session's jobs are checked again.
+- In the "Use as left foot" test, the pre-existing right-slot scan (archy_scan-ishaan.stl) caused the engine to return 422 orientation_uncertain. The frontend action itself sent the requested sides.
+- When analysis returns 409 or 422, the assessment screen still shows default or previously selected arch and size details below the error banner.
+- A broken file cannot be uploaded through the UI; generic 422 was tested with a mock proxy.
