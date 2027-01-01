@@ -18,7 +18,8 @@ import { SCAN_ACCEPT, MAX_TRIS, loadScanFile, decimateGeometry, triangleCount, d
 import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './orthotic.js';
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
-import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js'; // v15.4 engine settings // v15 structured clinical prescription
+import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
+import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
 const R = window.FixiRules;
@@ -336,7 +337,10 @@ function hideLoadProg() { $('#loadProg')?.classList.add('hidden'); }
 $('#loadProg') && ($('#loadProg').onclick = hideLoadProg);
 function bindScanInput(el) { if (el) el.setAttribute('accept', SCAN_ACCEPT); }
 // v14: read STL / OBJ / PLY / ZIP, downsample huge meshes, then align
+let lastScanFile = null, restoringSession = false;
+const scanFiles = {};
 async function ingestScan(file, { progress } = {}) {
+  if (file && !file.__fxRestored) lastScanFile = file;
   const note = m => { showLoadProg(m); progress?.(m); };
   try {
     const { obj, name } = await loadScanFile(file, { onProgress: note });
@@ -373,6 +377,8 @@ function applyAligned(res, name, raw) {
   const md = res.model, side = md.side, archType = archFromCSI(md.csi);
   state.uploaded[side] = heightColored(res.geo);
   state.rawScans[side] = { geo: raw, name, info: res.info };
+  if (lastScanFile) { scanFiles[side] = lastScanFile; if (!restoringSession) scanStore.put(side, { blob: lastScanFile, name: lastScanFile.name || name, kind: 'file' }); }
+  else if (raw && !restoringSession) { try { const pos = raw.attributes.position.array; scanStore.put(side, { buf: pos.slice().buffer, name, kind: 'geo' }); } catch (e) { console.warn('scan store geo', e); } }
   state.feet[side] = { side, source: 'file', file: name, archType, length: Math.round(md.L), width: Math.round(md.W), heelWidth: Math.round(md.heelW), csi: md.csi, ahi: { high: .37, normal: .34, low: .315, flat: .29 }[archType], peakForefootPressure: 0.8, triangles: res.info.triangles,
     units: res.info.units, archHeightMm: md.archH, map: encodeGrid(md.grid), mapId: Date.now() + Math.random(), align: { ...res.info } };
   const rf = rearfootFromMesh(res.geo, md); if (rf != null) state.feet[side].rearfootDeg = rf;
@@ -2232,3 +2238,96 @@ setTimeout(() => $('#splash')?.classList.add('gone'), qp.get('nosplash') ? 0 : 1
     }
   } catch {}
 })();
+
+/* ---------------- v21: refresh persistence ---------------- */
+const RESTORE_SCREENS = ['s-catalog', 's-design', 's-summary', 's-scan', 's-preview', 's-analysis', 's-health', 's-products', 's-result', 's-order', 's-wiz'];
+const NEEDS_FEET = ['s-preview', 's-analysis', 's-health', 's-products', 's-result', 's-order'];
+let persistReady = false, persistTimer = null;
+function snapshotSession() {
+  const screen = $('.screen.active')?.id || 's-welcome';
+  const W = window.FixiWizard?.state;
+  return setsToArrays({
+    screen, history: state.history, staff: !!state.staff,
+    design: state.design, productId: state.product?.id || null, answers: state.answers, qa: state.qa, qIndex: state.qIndex,
+    conditions: state.conditions, sources: state.sources, archOverride: state.archOverride, relief: state.relief, side: state.side,
+    customerId: state.customerId, sizeMode: state.sizeMode,
+    feet: state.feet, nudge: state.nudge,
+    form: { name: $('#custName')?.value || '', phone: $('#custPhone')?.value || '', email: $('#custEmail')?.value || '' },
+    wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done } : null,
+  });
+}
+function saveSessionNow() {
+  if (!persistReady || restoringSession) return;
+  const snap = snapshotSession();
+  const empty = snap.screen === 's-welcome' && !Object.keys(state.feet).length && !state.design;
+  if (empty) return;
+  writeSession(snap);
+}
+function scheduleSave() { clearTimeout(persistTimer); persistTimer = setTimeout(saveSessionNow, 250); }
+async function restoreSession() {
+  const s = readSession();
+  if (!s || !RESTORE_SCREENS.includes(s.screen)) { persistReady = true; return; }
+  if (new URLSearchParams(location.search).get('demo')) { persistReady = true; return; }
+  restoringSession = true;
+  try {
+    if (s.design) state.design = s.design;
+    if (s.productId) { const p = R.PRODUCTS.find(x => x.id === s.productId); if (p) state.product = p; }
+    if (s.answers) state.answers = { ...state.answers, ...s.answers };
+    if (s.qa) state.qa = s.qa;
+    if (Number.isFinite(s.qIndex)) state.qIndex = s.qIndex;
+    if (Array.isArray(s.conditions)) state.conditions = new Set(s.conditions);
+    if (s.sources) state.sources = s.sources;
+    if (s.archOverride) state.archOverride = s.archOverride;
+    if (s.relief) state.relief = s.relief;
+    if (s.customerId) state.customerId = s.customerId;
+    if (s.side) state.side = s.side;
+    if (s.nudge) state.nudge = s.nudge;
+    if (state.design) applyDesign();
+    const scans = await scanStore.all();
+    for (const sd of ['L', 'R']) {
+      const rec = scans[sd], meta = s.feet?.[sd];
+      try {
+        if (rec?.kind === 'file' && rec.blob) {
+          const f = new File([rec.blob], rec.name || 'scan.stl'); f.__fxRestored = true;
+          const r = await ingestScan(f);
+          const got = applyAligned(r.res, r.name || rec.name, r.raw);
+          scanFiles[got] = f;
+        } else if (rec?.kind === 'geo' && rec.buf) {
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rec.buf), 3));
+          const res = alignScan(g, rec.name || 'scan.stl', s.nudge?.[sd]);
+          applyAligned(res, rec.name || 'scan.stl', g);
+        } else if (meta && meta.source !== 'file') {
+          state.feet[sd] = meta;
+        }
+      } catch (e) { console.warn('restore scan', sd, e); if (meta) state.feet[sd] = meta; }
+    }
+    // keep staff arch overrides / manual edits saved with the feet metadata
+    for (const sd of ['L', 'R']) if (state.feet[sd] && s.feet?.[sd] && s.feet[sd].archType && state.feet[sd].source !== 'file') state.feet[sd] = s.feet[sd];
+    try { recompute(); } catch (e) { console.warn('restore recompute', e); }
+    const W = window.FixiWizard?.state;
+    if (W && s.wiz) { Object.assign(W, { step: s.wiz.step || 1, cat: s.wiz.cat, newMode: s.wiz.newMode, cust: s.wiz.cust, intake: s.wiz.intake, draftName: s.wiz.draftName }); }
+    if (s.staff && !state.staff) { state.staff = true; document.body.classList.add('staff'); }
+    let target = s.screen;
+    if (NEEDS_FEET.includes(target) && !Object.keys(state.feet).length) target = 's-scan';
+    if (target === 's-wiz' && !state.staff) target = Object.keys(state.feet).length ? 's-preview' : 's-welcome';
+    if (target === 's-design' && !state.design) target = 's-catalog';
+    if (Array.isArray(s.history) && s.history.length) state.history = s.history;
+    if (target !== 's-welcome') {
+      show(target, false);
+      if (target === 's-wiz') { try { window.FixiWizard?.enter?.(); } catch (e) { console.warn('restore wizard', e); } }
+      if (s.form) { if ($('#custName') && s.form.name) $('#custName').value = s.form.name; if ($('#custPhone') && s.form.phone) $('#custPhone').value = s.form.phone; if ($('#custEmail') && s.form.email) $('#custEmail').value = s.form.email; }
+      toast('Welcome back – your progress was restored', 2600);
+    }
+  } catch (e) { console.warn('restore session', e); }
+  finally { restoringSession = false; persistReady = true; }
+}
+['click', 'change', 'input'].forEach(ev => document.addEventListener(ev, scheduleSave, true));
+window.addEventListener('pagehide', saveSessionNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveSessionNow(); });
+const _showPersist = show;
+// save after every screen change
+const _obsScreens = new MutationObserver(scheduleSave);
+$$('.screen').forEach(sc => _obsScreens.observe(sc, { attributes: true, attributeFilter: ['class'] }));
+async function startNewOrder() { persistReady = false; await clearSession(); location.reload(); }
+$('#restartBtn').onclick = () => startNewOrder();
+setTimeout(() => restoreSession(), 0);
