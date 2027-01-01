@@ -465,7 +465,7 @@ function renderAnalysis() {
   requestAnimationFrame(() => window.__fxSyncSegs?.(true));
   $('#compareRow').innerHTML = sides.length > 1 ? ['L', 'R'].map(s => `<div class="cf"><span>${sideName(s)} foot</span><b>${state.staff ? R.ARCH_TYPES[archOf(s)].short : R.ARCH_FRIENDLY[archOf(s)]}</b><span>${state.feet[s].length} mm · EU ${sizeFromLength(state.feet[s].length).eu}</span></div>`).join('') : '';
   const f = state.feet[state.side], a = archOf(state.side), sz = sizeFromLength(f.length);
-  if ($('#anSize')) $('#anSize').textContent = 'EU ' + sz.eu + (sides.length > 1 ? ' · Left & Right' : ' · ' + sideName(state.side));
+  if ($('#anSize')) $('#anSize').textContent = 'EU ' + sz.eu + (sides.length > 1 ? '' : ' · ' + sideName(state.side));
   if ($('#anArch')) $('#anArch').textContent = state.staff ? R.ARCH_TYPES[a].short : R.ARCH_FRIENDLY[a];
   $('#mLen').textContent = f.length + ' mm'; $('#mWid').textContent = f.width + ' mm';
   $('#mAhi').textContent = state.staff ? f.ahi.toFixed(2) : R.ARCH_FRIENDLY[a].replace(' arch', '').replace(' feet', ''); $('#mSize').textContent = 'EU ' + sz.eu;
@@ -945,7 +945,7 @@ function renderResult(keepView = true) {
   const p = state.product; if (!p) return show('s-products');
   const f = mainFoot(), spec = currentSpec(), dims = productDims(f.side);
   $('#resultTitle').textContent = p.name; $('#resultSide').textContent = sideName(f.side) + ' · EU ' + dims.eu;
-  if ($('#rxSize')) $('#rxSize').textContent = 'EU ' + dims.eu + (Object.keys(state.feet).length > 1 ? ' · Left & Right' : ' · ' + sideName(f.side));
+  if ($('#rxSize')) $('#rxSize').textContent = 'EU ' + dims.eu + (Object.keys(state.feet).length > 1 ? '' : ' · ' + sideName(f.side));
   if ($('#rxArch')) $('#rxArch').textContent = state.staff ? R.ARCH_TYPES[spec.archType].short : R.ARCH_FRIENDLY[spec.archType];
   if ($('#rxModel')) $('#rxModel').textContent = p.name.replace(/^Fixifoot\s+/i, '');
   if ($('#rxPrice')) $('#rxPrice').textContent = peso(priceOf(p.id));

@@ -560,3 +560,8 @@ html body #pvSide .seg-btn:not(.active), html body #analysisSideSeg .seg-btn:not
   html body #fxReport .rp-acts button[data-rp="pdf"] { grid-column: 1 / span 2; grid-row: 2; }
   html body #fxReport .rp-acts button.v20-sh-mail { grid-column: 3 / span 2; grid-row: 2; }
 }
+
+/* v21 P2 (designer): result title font, locked order button */
+#rxResultTitle, .rx-title { font-family: inherit !important; font-style: normal; }
+#orderBtn:disabled { opacity: 1; background: #0A2230 !important; background-image: none !important; color: #8CB4C4 !important; box-shadow: none !important; border: 1px solid rgba(140,180,196,.25); filter: none; }
+#orderBtn:disabled::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10V7a6 6 0 1 1 12 0v3h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1h1zm2 0h8V7a4 4 0 1 0-8 0v3z'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10V7a6 6 0 1 1 12 0v3h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1h1zm2 0h8V7a4 4 0 1 0-8 0v3z'/%3E%3C/svg%3E") center/contain no-repeat; }
