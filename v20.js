@@ -1,4 +1,4 @@
-import { kpiEvent } from './analysis21.js'; // v21 KPI
+import { kpiEvent, incompleteScanDetails, runSettingsStale } from './analysis21.js'; // v21 KPI
 // Fixifoot v20 – customer diagnosis screen (#s-analysis), portrait assessment PDF + share bar.
 // Data rule: every number shown comes from the engine "diagnostics" object (contract: foot_health_score, score_band,
 // left_score, right_score, asymmetry, pronation, hotspots, recommendation, before_after) or from measurements already
@@ -338,8 +338,16 @@ function assessmentUnavailable() {
   if ((st.pendingRescan || []).some(s => !st.feet?.[s])) return true;
   if (!success) return true;
   const sig = sides.map(s => s + ':' + (st.feet[s]?.source || '') + ':' + (st.feet[s]?.mapId || '') + ':' + (st.feet[s]?.file || '')).join('|');
+  const p = window.__fixiV21Print;
+  if (p && !p.pending && !runSettingsStale() && sides.some(s => incompleteScanDetails(p.feet?.[s]).length)) return true;
   return !!analysis.scanSignature && analysis.scanSignature !== sig;
 }
+function estimatedFromShoeSize() {
+  const st = A()?.state;
+  const feet = st ? LR.map(s => st.feet?.[s]).filter(Boolean) : [];
+  return feet.length > 0 && !feet.some(f => f.source === 'file' || f.source === 'sample' || f.source === 'demo') && feet.some(f => f.source === 'self');
+}
+export function hasShoeSizeEstimate() { return estimatedFromShoeSize(); }
 
 export function syncAssessmentVisibility() {
   const sec = $('#s-analysis'); if (!sec || !A()?.state) return false;
@@ -355,6 +363,16 @@ export function syncAssessmentVisibility() {
     if (dock) dock.before(placeholder); else sec.appendChild(placeholder);
   }
   if (placeholder) placeholder.classList.toggle('hidden', !unavailable);
+  const estimated = estimatedFromShoeSize();
+  let label = $('#v21EstimatedAssessment');
+  if (!label && estimated) {
+    label = document.createElement('p');
+    label.id = 'v21EstimatedAssessment';
+    label.className = 'v21-estimated';
+    label.textContent = 'Estimated from your shoe size';
+    sec.querySelector('h2')?.after(label);
+  }
+  if (label) label.classList.toggle('hidden', !estimated);
   return unavailable;
 }
 export function renderV20Analysis() {
@@ -480,6 +498,7 @@ const fmtD = dt => dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'shor
 function guaranteeDates() { const now = new Date(), until = new Date(now.getTime() + 30 * 86400000); return { issued: fmtD(now), until: fmtD(until) }; }
 export function summaryText() {
   const D = getDiagnostics(), o = orderInfo(), g = guaranteeDates(), lines = ['Your Fixifoot Foot Assessment'];
+  if (estimatedFromShoeSize()) lines.push('Estimated from your shoe size');
   if (o.orderId) lines.push('Order: ' + o.orderId);
   if (D) {
     const d = D.d, s = num(d.foot_health_score);
@@ -514,7 +533,7 @@ function pdfHtml() {
     (isNum(f.width) ? '<span>Width ' + f.width + ' mm</span>' : '') +
     '<span>Arch: ' + esc(A().R.ARCH_FRIENDLY[A().archOf(s)]) + '</span></div>'; }).join('');
   return '<div class="v20p">' +
-    '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment</h1></div>' +
+    '<header class="v20p-head"><div class="v20p-brand"><b>FIXIFOOT</b><small>PHILIPPINES</small></div><div class="v20p-title"><h1>Personal Foot Assessment</h1>' + (estimatedFromShoeSize() ? '<p class="v20p-estimated"><b>Estimated from your shoe size</b></p>' : '') + '</div>' +
     '<div class="v20p-meta">' + (o.name ? '<div><small>Customer</small><b>' + esc(o.name) + '</b></div>' : '') + '<div><small>Date</small><b>' + g.issued + '</b></div>' + (o.orderId ? '<div><small>Order</small><b>' + esc(o.orderId) + '</b></div>' : '') + '</div></header>' +
     (score != null || findings.length || model ? '<section class="v20p-band">' + (score != null ? '<div class="v20p-scorebox">' + ring + '<div><small>Foot Health Score</small>' + (d.score_band ? '<b class="v20p-bandlbl">' + esc(d.score_band) + '</b>' : '') + (sides.length > 1 && (ls != null || rs != null) ? '<span>' + (ls != null ? 'Left ' + Math.round(ls) : '') + (ls != null && rs != null ? ' · ' : '') + (rs != null ? 'Right ' + Math.round(rs) : '') + '</span>' : '') + '</div></div>' : '') +
       (findings.length ? '<div class="v20p-finds">' + findings.map(f => customerFinding(f)).map(f => '<div><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b>' + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>' : '') +
@@ -524,7 +543,7 @@ function pdfHtml() {
       (asym?.summary ? '<p class="v20p-asym">' + esc(customerFinding({ id: 'asymmetry', note: asym.summary }).note) + '</p>' : '') +
       (d ? comparisonHtml(d, sides, true) : '') + '</section>' +
     '<section class="v20p-guar"><div class="v20p-seal" aria-hidden="true">✓</div><div><h2>30-Day Comfort &amp; Free Reprint Guarantee</h2>' +
-      '<p>Your Fixifoot insoles are 3D-printed to your exact foot scan. If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
+      '<p>' + (estimatedFromShoeSize() ? 'Estimated from your shoe size. These insoles are built from your shoe size, not from a 3D scan.' : 'Your Fixifoot insoles are 3D-printed to your exact foot scan.') + ' If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
       '<div class="v20p-gmeta">' + (o.orderId ? '<span>Order ID: <b>' + esc(o.orderId) + '</b></span>' : '') + '<span>Issued: <b>' + g.issued + '</b></span><span>Valid Until: <b>' + g.until + '</b></span><span>Fixifoot Philippines</span></div></div></section>' +
     '<footer class="v20p-foot">Comfort product – not a medical diagnosis. · fixifoot.ph</footer></div>';
 }
@@ -582,11 +601,13 @@ async function shareAction(kind, btn) {
 
 /* ---------------- report.js hook: assessment block inside the customer fit report ---------------- */
 export function reportAssessmentHtml() {
-  const D = getDiagnostics(); if (!D) return '';
+  const estimated = estimatedFromShoeSize();
+  const D = getDiagnostics();
+  if (!D) return estimated ? '<section class="rp-c v20-rp-assess"><h3>Foot Assessment</h3><p><b>Estimated from your shoe size</b></p></section>' : '';
   const d = D.d, sides = D.sides, score = num(d.foot_health_score), findings = findingsOf(d.recommendation), model = modelOf(d.recommendation), offs = offloadsOf(d.recommendation);
   const ls = num(d.left_score), rs = num(d.right_score);
-  if (score == null && !findings.length && !model) return '';
-  return '<section class="rp-c v20-rp-assess"><h3>Foot Assessment</h3><div class="v20-rp-in">' +
+  if (score == null && !findings.length && !model) return estimated ? '<section class="rp-c v20-rp-assess"><h3>Foot Assessment</h3><p><b>Estimated from your shoe size</b></p></section>' : '';
+  return '<section class="rp-c v20-rp-assess"><h3>Foot Assessment</h3>' + (estimated ? '<p><b>Estimated from your shoe size</b></p>' : '') + '<div class="v20-rp-in">' +
     (score != null ? '<div class="v20-rp-score">' + ringSvg(score, 64).replace(/v20-ring/g, 'v20-ring v20-rp-ring') + '<div class="v20-rp-sv"><b>' + Math.round(score) + '</b><small>/100</small></div></div><div class="v20-rp-band">' + (d.score_band ? '<b>' + esc(d.score_band) + '</b>' : '') + (sides.length > 1 && (ls != null || rs != null) ? '<small>' + (ls != null ? 'Left ' + Math.round(ls) : '') + (ls != null && rs != null ? ' · ' : '') + (rs != null ? 'Right ' + Math.round(rs) : '') + '</small>' : '') + '</div>' : '') +
     findings.map(f => customerFinding(f)).map(f => '<div class="v20-rp-f"><small>' + esc(f.title || '') + '</small><b>' + esc(f.value || '') + '</b></div>').join('') +
     (model ? '<div class="v20-rp-f v20-rp-rec"><small>Recommended model</small><b>' + esc(model.label) + '</b>' + (offs.length ? '<span>' + offs.map(x => esc(customerOffload(x))).join(' · ') + '</span>' : '') + '</div>' : '') +
@@ -595,7 +616,7 @@ export function reportAssessmentHtml() {
 export function guaranteeHtml() {
   const o = orderInfo(), g = guaranteeDates();
   return '<section class="v20-rp-guar"><div class="v20p-seal" aria-hidden="true">✓</div><div><h3>30-Day Comfort &amp; Free Reprint Guarantee</h3>' +
-    '<p>Your Fixifoot insoles are 3D-printed to your exact foot scan. If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
+    '<p>' + (estimatedFromShoeSize() ? 'Estimated from your shoe size. These insoles are built from your shoe size, not from a 3D scan.' : 'Your Fixifoot insoles are 3D-printed to your exact foot scan.') + ' If they don\'t feel right within 30 days of delivery, visit any Fixifoot Philippines clinic for a complimentary adjustment or one free reprint.</p>' +
     '<div class="v20p-gmeta">' + (o.orderId ? '<span>Order ID: <b>' + esc(o.orderId) + '</b></span>' : '') + '<span>Issued: <b>' + g.issued + '</b></span><span>Valid Until: <b>' + g.until + '</b></span><span>Fixifoot Philippines</span></div></div></section>';
 }
 

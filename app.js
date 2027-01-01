@@ -1,3 +1,5 @@
+import { currentEngineFit, engineFitFields, engineFitBlock, fitThreshold } from './engine-fit.js';
+import { engineRateLimitWaiting } from './engine-retry.js';
 // Fixifoot – UI / flow
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
@@ -11,16 +13,17 @@ import { loadEngraver, engraverReady, planText, engraveBodies, cleanText, measur
 import { buildFoot, buildProduct, buildPrintableSole, printableRows, drawFootprint, adaptTemplate, wrapFoot, heatColor } from './geometry.js';
 import { OPENING_PRESETS, HOLE_DIAMETERS, defaultAllow } from './openings.js';
 import { buildTwoMaterial, bodiesToPrint, build3MF, zipStore } from './multi.js';
-import { customerRecommendation, syncAssessmentVisibility } from './v20.js';
-import { Cloud, initCloud, pingCloud, updateOrderPaymentCloud, updateOrderStatusCloud, updateOrderEngineCloud, scanSig, signedUrl, onCloudChange, signIn, signUp, signOut, resetPassword, fetchCustomers, saveCustomerCloud, insertOrderCloud, deleteCustomerCloud, listStaff, setRole, upsertVisitCloud, deleteVisitCloud } from './cloud.js';
+import { customerRecommendation, syncAssessmentVisibility, hasShoeSizeEstimate } from './v20.js';
+import { Cloud, initCloud, pingCloud, updateOrderPaymentCloud, updateOrderStatusCloud, updateOrderEngineCloud, scanSig, signedUrl, onCloudChange, signIn, signUp, signOut, resetPassword, fetchCustomers, saveCustomerCloud, insertOrderCloud, deleteCustomerCloud, listStaff, setRole, upsertVisitCloud, deleteVisitCloud , clearScanPendingCloud } from './cloud.js';
 import { buildFittingPdf } from './receipt.js';
 import { PAY_METHODS, bizSettings, saveBizSettings, bizConfigured, buildReceiptPdf, downloadBlob, shareBlob, printBlob, isIOS, isStandalone } from './receipt.js';
 import { SCAN_ACCEPT, MAX_TRIS, loadScanFile, decimateGeometry, triangleCount, disposeObject } from './scanio.js';
 import { measureFoot, prescribe, applyCorrections, rearfootFromMesh } from './orthotic.js';
 import { buildFootwear, measureUpper, sandalNotch, bedFit, rotateOnBed, surfaceArea, printEstimate, toBed, BEDS, currentBed } from './footwear.js';
 import { applyRx, applyEdit } from './rx.js';
-import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine } from './engine.js';
-import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice, snapshotEngineSession, restoreEngineSession, sliceStatus, sliceFields, footGateOk, isSlicingReason } from './analysis21.js'; // v21 analysis diagnostics + KPI
+import { engineUrl, defaultEngineUrl, setEngineUrl, testEngine, STAFF_PARAMS, clampStaff } from './engine.js';
+import { fetchAnalysisDiagnostics, kpiEvent, setAnalysisOverride, resetAnalysisOverrides, setRunSideChoice, runSideChoice, snapshotEngineSession, restoreEngineSession, sliceStatus, sliceFields, footGateOk, isSlicingReason, setRunRequestProvider, syncRunSettings, runSettingsStale, modelMismatch, incompleteScanDetails, reasonText, overrideIncompleteScans, scanQuality, isIncompleteReason, incompleteOverridden } from './analysis21.js';
+import { orderEngineBlock, fitValueBlock, fitMinimum, hasFitBelowThreshold } from './production-gate.js'; // v21 analysis diagnostics + KPI
 import { scanStore, readSession, writeSession, clearSession, setsToArrays } from './persist.js'; // v21 refresh persistence // v15.4 engine settings // v15 structured clinical prescription
 import { alignScan, rasterizePlantar, deriveModel, encodeGrid, decodeGrid, buildContactSole, morphTemplate, toPrintable, fitCheck, colorByGap, drawFitMap, ALLOW } from './fit.js';
 
@@ -204,6 +207,7 @@ function show(id, push = true) {
   { const lg = document.querySelector('#topbar .brand-logo'); if (lg) { const want = 'assets/logo-light.png'; if (!lg.getAttribute('src').endsWith(want)) lg.setAttribute('src', want); } } // v16.3: light logo on the dark Orders/Production screen
   window.scrollTo(0, 0);
   onEnter[id]?.(); syncTestMode();
+  checkRunConfiguration();
 }
 $('#backBtn').onclick = () => { if ($('#s-health').classList.contains('active') && prevQuestion()) return; if (state.history.length > 1) { state.history.pop(); show(state.history[state.history.length - 1], false); } };
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { if (b.dataset.v20model) { const p = R.PRODUCTS.find(x => x.id === b.dataset.v20model); if (p) { if (state.product?.id !== p.id) { state.product = p; state.color = p.colors?.[0]; state.strapColor = p.strapColors?.[0]; } if (state.design) state.design.productId = p.id; } } show(b.dataset.go); }));
@@ -363,7 +367,7 @@ function hideLoadProg() { $('#loadProg')?.classList.add('hidden'); }
 $('#loadProg') && ($('#loadProg').onclick = hideLoadProg);
 function bindScanInput(el) { if (el) el.setAttribute('accept', SCAN_ACCEPT); }
 // v14: read STL / OBJ / PLY / ZIP, downsample huge meshes, then align
-let lastScanFile = null, restoringSession = false;
+let lastScanFile = null, restoringSession = false, persistReady = false;
 const scanFiles = {};
 async function ingestScan(file, { progress } = {}) {
   if (file && !file.__fxRestored) lastScanFile = file;
@@ -692,6 +696,12 @@ const isCustomerInsole = p => !!p && p.kind === 'insole' && ['everyday', 'sport'
 function recommendNow() {
   const f = longestFoot(), base = R.recommendProduct([...state.conditions], state.answers, f ? f.length : null);
   // v21: engine diagnostics recommendation wins when present
+  const engineModel = window.__fixiV21Analysis?.json?.recommended_model;
+  if (is2xx(window.__fixiV21Analysis?.status) && ['everyday','sport','work'].includes(engineModel)) {
+    const reasons = window.__fixiV21Analysis.json.recommendation_reasons;
+    const why = Array.isArray(reasons) ? reasons.filter(x => typeof x === 'string').join(' ') : typeof reasons === 'string' ? reasons : '';
+    return { ...base, id: engineModel, why: why || base.why, fromEngine: true };
+  }
   try { let g = null; try { g = window.__fixiV20?.getDiagnostics?.(); } catch (e) {} const rec = g?.recommendation?.model ? g.recommendation : state.diagnostics?.recommendation; const m = rec?.model; if (m && ['everyday', 'sport', 'work'].includes(m)) return { ...base, id: m, why: rec.reason || base.why, fromEngine: true }; } catch (e) {}
   return base;
 }
@@ -833,7 +843,7 @@ async function fittingPdf() {
   const feet = ['L', 'R'].filter(s => state.feet[s]).map(s => { const fit = currentSpec(s).fitting; if (!fit) return null; const over = fit.over || {};
     return { side: sideName(s), approx: fit.measurements.approx, measurements: fitMeasureRows(fit), notes: fit.notes,
       corrections: fit.corrections.map(c => ({ label: c.label, value: fmtCorr(c, over[c.id] ?? c.value), rx: fmtCorr(c, c.value), overridden: over[c.id] != null, reason: c.reason })) }; }).filter(Boolean);
-  try { const r = await buildFittingPdf({ customer: { name: cust?.name || 'Walk-in customer', phone: cust?.phone }, date: new Date().toISOString(), product: ensureProduct()?.name, staffName: staffName(), feet, disclaimer: FIT_DISCLAIMER, ...logoData() });
+  try { const r = await buildFittingPdf({ estimatedFromShoeSize: hasShoeSizeEstimate(), customer: { name: cust?.name || 'Walk-in customer', phone: cust?.phone }, date: new Date().toISOString(), product: ensureProduct()?.name, staffName: staffName(), feet, disclaimer: FIT_DISCLAIMER, ...logoData() });
     downloadBlob(r.blob, r.name); toast('Fitting report downloaded'); } catch (e) { toast('Could not create the report: ' + e.message, 4000); }
 }
 function fittingFor(side) {
@@ -1159,7 +1169,7 @@ function renderOrder() {
   const condNames = spec.conditions.map(id => R.CONDITIONS.find(c => c.id === id).name);
   const orderedSides = ['L', 'R'].filter(s => state.feet[s]);
   $('#summaryCard').innerHTML = `<div class="row-between" style="margin-bottom:12px"><b style="font-size:18px">${esc(p.name)}</b><span class="sw${isCustomerInsole(p) ? ' v21-mat-sw' : ''}" style="background:${isCustomerInsole(p) ? MATTE_BLACK : state.color};width:24px;height:24px;min-width:24px;min-height:24px"></span></div>
-    ${state.design ? designDl() : ''}<dl><dt>Feet</dt><dd>${orderedSides.map(s => sideName(s) + ' (' + (SRC_LABEL[state.feet[s].source] || state.feet[s].source) + ')').join(' + ')}</dd><dt>Size</dt><dd>EU ${sz.eu} · US M ${sz.usM} / W ${sz.usW}</dd>
+    ${state.design ? designDl() : ''}<dl>${hasShoeSizeEstimate() ? '<dt>Assessment</dt><dd>Estimated from your shoe size</dd>' : ''}<dt>Feet</dt><dd>${orderedSides.map(s => state.feet[s].source === 'self' ? sideName(s) + ' · from shoe size, scan pending' : sideName(s) + ' (' + (SRC_LABEL[state.feet[s].source] || state.feet[s].source) + ')').join(' + ')}</dd><dt>Size</dt><dd>EU ${sz.eu} · US M ${sz.usM} / W ${sz.usW}</dd>
     <dt>Arch support</dt><dd>${state.staff ? R.ARCH_TYPES[spec.archType].short : R.ARCH_FRIENDLY[spec.archType]}</dd>
     <dt class="staff-only">Print outline</dt><dd class="staff-only">${dims.L} × ${dims.W} mm</dd>
     <dt class="staff-only">Material</dt><dd class="staff-only">TPU ${spec.params.shore}${spec.params.dualDensity ? ' + soft top' : ''}</dd>
@@ -1169,13 +1179,13 @@ function renderOrder() {
     ${spec.params.referClinician ? '<div class="alert warn">We recommend checking with a podiatrist or doctor before and after fitting.</div>' : ''}`;
   const lines = priceLines(spec), total = lines.reduce((s, l) => s + l[1], 0);
   $('#priceTotal').textContent = peso(total);
-  $('#priceLines').innerHTML = lines.map(l => `<div class="row-between"><span>${l[0]}</span><span>${peso(l[1])}</span></div>`).join('') + (state.design ? '<p>Includes your custom fit, all support features and your colours. Pay at the counter: cash, GCash, Maya, card or bank transfer.</p>' : '<p>Estimate – final price confirmed by our staff.</p>');
+  $('#priceLines').innerHTML = lines.map(l => `<div class="row-between"><span>${l[0]}</span><span>${peso(l[1])}</span></div>`).join('') + (state.design ? '<p>Includes your custom fit and all support features. Pay at the counter: cash, GCash, Maya, card or bank transfer.</p>' : '<p>Estimate – final price confirmed by our staff.</p>');
   $('#priceTag').classList.toggle('hidden', !!state.design);
 }
 function download(name, data, type) { const blob = data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }); downloadBlob(blob, name, type).then(how => { if (how === 'shared') toast('Choose “Save to Files” in the share sheet'); }).catch(e => toast('Could not save ' + name + ': ' + e.message, 4000)); }
 /* ---------------- production export (shared by order + staff dashboard) ---------------- */
 const newOrderId = () => 'FXF-' + Date.now().toString(36).toUpperCase();
-function ensureProduct() { if (!state.product) { state.product = R.PRODUCTS.find(x => x.id === 'fullcontact'); state.color = state.product.colors[0]; } return state.product; }
+function ensureProduct() { if (!state.product) { state.product = (is2xx(window.__fixiV21Analysis?.status) && ['L','R'].some(s => state.feet?.[s]?.source === 'file') ? recommendedRunProduct() : null) || R.PRODUCTS.find(x => x.id === 'fullcontact'); state.color = state.product.colors[0]; } return state.product; }
 function buildStl(side, id) {
   const p = ensureProduct(), sp = currentSpec(side), md = isShoe(p) ? shoeData(side).md : scanModel(side);
   const useTpl = !!(state.base && tplKind(p) && templateCache[state.base]);
@@ -1233,24 +1243,33 @@ function buildSpec(id, stlInfos = []) {
     disclaimer: 'Comfort product, not a medical diagnosis. See a podiatrist for diabetes or pain.' };
 }
 $('#sendBtn').onclick = () => {
+  checkRunConfiguration();
+  const fit = currentFitGate();
+  if (!fit.ok) {
+    if ($('#sendBtn')) $('#sendBtn').disabled = true;
+    toast(fit.reason,4500);
+    return;
+  }
   if ($('#sendBtn').disabled || $('#orderBtn')?.disabled) return;
   if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
     const g = engineJobInfo();
-    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (!g.legacy && !g.printOk)) {
+    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (g.legacy || !g.printOk) || !currentFitGate().ok) {
       updateOrderGate(); return;
     }
   }
   const id = newOrderId(), stls = Object.keys(state.feet).map(s => buildStl(s, id)), spec = buildSpec(id, stls.map(s => s.info));
+  { const g = engineJobInfo(); if (Object.keys(g.jobs).length) spec.engineJob = { job_id: g.jobId, model: g.model, jobs: g.jobs }; }
   download(`${id}-spec.json`, JSON.stringify(spec, null, 2), 'application/json');
   stls.forEach((s, i) => setTimeout(() => download(s.name, s.data, 'model/stl'), 500 * (i + 1)));
   toast(`Order ${id}: spec + ${stls.length} STL file(s) downloaded`, 4000);
   recordOrder(id, 'production', spec, stls);
 };
 $('#orderBtn').onclick = () => {
+  checkRunConfiguration();
   if ($('#orderBtn').disabled) return;
   if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
     const g = engineJobInfo();
-    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (!g.legacy && !g.printOk)) {
+    if (pendingRescans().length || analysisKind() !== 'ok' || !g.p || g.pending || (g.legacy || !g.printOk) || !currentFitGate().ok) {
       updateOrderGate(); return;
     }
   }
@@ -1580,11 +1599,12 @@ function saveCurrentCustomer(name, phone, email) {
   return c;
 }
 function recordOrder(id, by, spec = null, stls = [], pay = null) {
+  checkRunConfiguration();
   const list = crmAll(); let c = list.find(x => x.id === state.customerId);
   if (!c) { c = saveCurrentCustomer($('#custName')?.value.trim() || 'Walk-in customer', $('#custPhone')?.value.trim() || '', $('#custEmail')?.value.trim() || ''); return recordOrder(id, by, spec, stls, pay); }
   const p = ensureProduct(), lines = priceLines(currentSpec());
   Object.assign(c, snapshot(), { updatedAt: new Date().toISOString() });
-  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, stl_sha256: g.sha, print_gate: g.gate, print_ok: Object.values(g.p?.feet || {}).some(f => f?.run && Object.prototype.hasOwnProperty.call(f.run, 'order_ok') || f?.verify && Object.prototype.hasOwnProperty.call(f.verify, 'order_ok')) ? Object.values(g.jobs).length > 0 && Object.values(g.jobs).every(j => j.print_ok === true) : g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
+  c.orders = c.orders || []; if (!c.orders.some(o => o.id === id)) c.orders.unshift({ engineJob: (() => { const g = engineJobInfo(); return g.jobId ? { job_id: g.jobId, model: g.model ?? null, sourceRx: state.rx ? JSON.parse(JSON.stringify(state.rx)) : null, sourceEdit: state.edit ? JSON.parse(JSON.stringify(state.edit)) : null, stl_sha256: g.sha, print_gate: g.gate, print_ok: Object.values(g.p?.feet || {}).some(f => f?.run && Object.prototype.hasOwnProperty.call(f.run, 'order_ok') || f?.verify && Object.prototype.hasOwnProperty.call(f.verify, 'order_ok')) ? Object.values(g.jobs).length > 0 && Object.values(g.jobs).every(j => j.print_ok === true) : g.printOk, order_ok: g.printOk, ...sliceSummary(g.jobs), jobs: g.jobs } : undefined; })(), id, date: new Date().toISOString(), productId: p.id, product: p.name, color: state.color, base: state.base || 'parametric', sides: Object.keys(state.feet), total: lines.reduce((s, l) => s + l[1], 0), by, scanPending: needsScanFeet(), status: 'new', statusHistory: [{ status: 'new', at: new Date().toISOString(), by: (state.staff ? staffName() : null) || by }], ...(state.design ? { design: designSummary() } : {}),
     feetInfo: Object.fromEntries(Object.keys(state.feet).map(s => [s, { length: state.feet[s].length, source: state.feet[s].source }])), size: 'EU ' + sizeFromLength(productDims(longestFoot().side).footL).eu,
     payment: { method: pay?.method || null, paid: !!pay?.paid, discount: pay?.discount || 0, notes: pay?.notes || null, staffName: pay?.staffName || (state.staff ? staffName() : null) || null, receiptNo: id },
     wf: window.FixiProd?.newWorkflow?.({ by, rx: state.rx, extra: state.wfExtra }) || undefined });
@@ -1726,6 +1746,16 @@ function renderOrders(list, F, where) {
 }
 async function setOrderStatus(cid, oid, st) {
   const list = crmAll(), c = list.find(x => x.id === cid), o = c?.orders?.find(x => x.id === oid); if (!o || ordStatus(o) === st) return;
+  if (['printing','manufacture','ready','printed','delivered'].includes(st)) {
+    const from = o.wf?.stage || ({ new:'order_form', printing:'printing', ready:'printed', delivered:'delivered', cancelled:'cancelled' }[ordStatus(o)] || 'order_form');
+    const already = ['manufacture','printing','printed','delivered'].includes(from);
+    const block = (!already || ['printing','manufacture'].includes(st)) ? orderEngineBlock(o) : null;
+    if (block) {
+      toast(block, 4500); renderCRM();
+      if (!$('#sheet').classList.contains('hidden') && $('#sheet').dataset.cid === cid) openCustomer(cid);
+      return;
+    }
+  }
   const at = new Date().toISOString();
   o.statusHistory = [...ordHist(o), { status: st, at, by: staffName() || (cloudOn() ? Cloud.profile?.email : null) || 'staff' }]; o.status = st; o.statusAt = at;
   crmSave(list);
@@ -2150,9 +2180,9 @@ function designSummary() {
     relief: ds.relief || null, size: ds.size ? 'EU ' + ds.size + ' (chosen)' : 'from scan', price: { currency: 'PHP', amount: priceOf(p.id) } };
 }
 function designDl() {
-  if (isCustomerInsole(ensureProduct())) { const txt = designText(); return `<dl class="dz-dl"><dt>Material</dt><dd><span class="v21-mat-sw" aria-hidden="true"></span> Matte-black TPU, single piece</dd><dt>Initials</dt><dd>${txt ? '“' + esc(txt) + '” engraved on the heel' : '–'}</dd></dl>`; }
+  if (isCustomerInsole(ensureProduct())) { const txt = designText(); return `<dl class="dz-dl"><dt>Material</dt><dd><span class="v21-mat-sw" aria-hidden="true"></span> Matte-black TPU, single piece</dd>${txt ? '<dt>Initials</dt><dd>“' + esc(txt) + '” engraved on the heel</dd>' : ''}</dl>`; }
   const dp = designParts(), txt = designText(), sw = c => `<span class="sw" style="background:${c.hex};width:16px;height:16px;display:inline-block;vertical-align:-3px"></span>`;
-  return `<dl class="dz-dl"><dt>${esc(dp[0].part)}</dt><dd>${sw(dp[0])} ${esc(dp[0].name)}</dd><dt>${esc(dp[1].part)}</dt><dd>${sw(dp[1])} ${esc(dp[1].name)}</dd><dt>Initials</dt><dd>${txt ? '“' + esc(txt) + '” engraved on the heel' : '–'}</dd></dl>`;
+  return `<dl class="dz-dl"><dt>${esc(dp[0].part)}</dt><dd>${sw(dp[0])} ${esc(dp[0].name)}</dd><dt>${esc(dp[1].part)}</dt><dd>${sw(dp[1])} ${esc(dp[1].name)}</dd>${txt ? '<dt>Initials</dt><dd>“' + esc(txt) + '” engraved on the heel</dd>' : ''}</dl>`;
 }
 function renderSummary() {
   if (!state.design) return show('s-catalog', false); applyDesign();
@@ -2302,7 +2332,7 @@ if (qp.get('demo') && testHooks) {
 window.__fixiFit = { alignScan, rasterizePlantar, deriveModel, buildContactSole, morphTemplate, toPrintable, fitCheck, buildFoot, STLLoader, OBJLoader, PLYLoader, STLExporter, THREE, loadTemplate, templateCache, footModel, fitFor, buildStl, state, objToGeo, currentSpec, fittingFor, productObject, scanModel, renderStaff, applyAligned, objToGeo, manualFoot, dualFor, dualPrint, build3mfFor, bodyStls, shoeData, startDesign, R, show: id => show(id), renderDesign, ingestScan, loadScanFile, decimateGeometry, triangleCount, downloadBlob, isIOS, isStandalone, SCAN_ACCEPT, MAX_TRIS, Cloud, Viewers, resizeAllViewers };
 seedCRM();
 // v15: production workflow (orders board, prescription, validation + total-contact check, printers, reports) – production.js
-window.__fixiApp = { rawMeshFiles, saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
+window.__fixiApp = { isFitPrintStale: () => runSettingsStale(), fitGateKey, recordDisplayedFit, currentFitGate, ensureFitGate, currentProductionCheck, startProductionCheck, updateWizardPrintCheck, runRequestsFor, wizardSkuSize, orderEngineBlock, attachCurrentCheck, rawMeshFiles, saveCurrentCustomer, state, R, THREE, Viewer, show: id => show(id), toast, sheet, esc, fmtDate, crmAll, crmSave, cloudOn, cloudJob, refreshCloud, Cloud, loadCustomer, recompute, ensureProduct, footModel, fitFor, fittingFor, currentSpec, productObject, buildStl, buildSpec, recordOrder, newOrderId, download, downloadBlob, shareBlob, isIOS, isStandalone, staffName, openCustomer, renderCRM, doReorder, setOrderStatus, logoData, sideName, archOf, buildFoot, heightColored, objToGeo, alignScan, STLLoader, STLExporter, signedUrl, saveCustomerCloud, rawMeshFiles, applyDesign, needsScanFeet, sizeFromLength, priceLines, ingestScan, printEstimate, loadScanFile, decimateGeometry, toPrintable };
 $('#prodBtn') && ($('#prodBtn').onclick = () => show('s-prod'));
 window.__fixiApp.askPin = askPin;
 import('./production.js').then(m => m.init(window.__fixiApp)).catch(e => console.warn('production module', e));
@@ -2407,7 +2437,7 @@ setTimeout(() => $('#splash')?.classList.add('gone'), qp.get('nosplash') ? 0 : 1
 /* ---------------- v21: refresh persistence ---------------- */
 const RESTORE_SCREENS = ['s-catalog', 's-design', 's-summary', 's-scan', 's-preview', 's-analysis', 's-health', 's-products', 's-result', 's-order', 's-wiz'];
 const NEEDS_FEET = ['s-preview', 's-analysis', 's-health', 's-products', 's-result', 's-order'];
-let persistReady = false, persistTimer = null;
+let persistTimer = null;
 function snapshotSession() {
   const screen = $('.screen.active')?.id || 's-welcome';
   const W = window.FixiWizard?.state;
@@ -2416,9 +2446,11 @@ function snapshotSession() {
     design: state.design, productId: state.product?.id || null, answers: state.answers, qa: state.qa, qIndex: state.qIndex,
     conditions: state.conditions, sources: state.sources, archOverride: state.archOverride, relief: state.relief, side: state.side,
     customerId: state.customerId, sizeMode: state.sizeMode,
+    rx: state.rx || null, edit: state.edit || null, fitOver: state.fitOver || {},
+    rxSuggested: (W && W.sug && Object.keys(W.sug).length ? W.sug : state.rxSuggested) || null,
     feet: state.feet, nudge: state.nudge, pendingRescan: pendingRescans(), engineSession: snapshotEngineSession(state),
     form: { name: $('#custName')?.value || '', phone: $('#custPhone')?.value || '', email: $('#custEmail')?.value || '' },
-    wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done } : null,
+    wiz: W ? { step: W.step, cat: W.cat, newMode: W.newMode, cust: W.cust, intake: W.intake, draftName: W.draftName, done: !!W.done, sug: W.sug || null, rxEditedHeel: !!W.rxEditedHeel } : null,
   });
 }
 function saveSessionNow() {
@@ -2444,6 +2476,10 @@ async function restoreSession() {
     if (s.sources) state.sources = s.sources;
     if (s.archOverride) state.archOverride = s.archOverride;
     if (s.relief) state.relief = s.relief;
+    if (s.rx) state.rx = s.rx;
+    state.rxSuggested = s.rxSuggested || s.wiz?.sug || null;
+    if (s.edit) state.edit = s.edit;
+    if (s.fitOver) state.fitOver = s.fitOver;
     if (s.customerId) state.customerId = s.customerId;
     if (s.side) state.side = s.side;
     if (s.nudge) state.nudge = s.nudge;
@@ -2471,6 +2507,9 @@ async function restoreSession() {
       const meta = s.feet?.[sd];
       if (meta?.source === 'file' && state.feet[sd]?.source === 'file') state.feet[sd] = { ...state.feet[sd], ...meta, side: sd };
     }
+    const restoredWizard = window.FixiWizard?.state;
+    if (restoredWizard && s.wiz) { Object.assign(restoredWizard, { step: s.wiz.step || 1, cat: s.wiz.cat, newMode: s.wiz.newMode, cust: s.wiz.cust, intake: s.wiz.intake, draftName: s.wiz.draftName }); if (s.wiz.sug && typeof s.wiz.sug === 'object') restoredWizard.sug = s.wiz.sug; if (s.wiz.rxEditedHeel) restoredWizard.rxEditedHeel = true; }
+    if (s.sizeMode != null && s.sizeMode !== '') state.sizeMode = String(s.sizeMode);
     const engineRestored = restoreEngineSession({ state, rawMeshFiles }, s.engineSession);
     // keep staff arch overrides / manual edits saved with the feet metadata
     for (const sd of ['L', 'R']) if (state.feet[sd] && s.feet?.[sd] && s.feet[sd].archType && state.feet[sd].source !== 'file') state.feet[sd] = s.feet[sd];
@@ -2540,14 +2579,460 @@ function uncertainSlots() {
   const u = j.uncertain_slots || (j.detail && typeof j.detail === 'object' ? j.detail.uncertain_slots : null) || [];
   return (Array.isArray(u) ? u : []).map(x => String(x).toLowerCase().startsWith('l') ? 'L' : 'R');
 }
+const RUN_MODEL_IDS = ['everyday', 'sport', 'work', 'diabetic', 'kids', 'dress'];
+function recommendedRunProduct() {
+  const a = window.__fixiV21Analysis;
+  const m = a?.json?.recommended_model;
+  let id = ['everyday','sport','work'].includes(m) ? m : null;
+  if (!id) { try { id = recommendNow()?.id; } catch {} }
+  return R.PRODUCTS.find(x => x.id === id) || R.PRODUCTS.find(x => x.id === 'everyday') || null;
+}
+function runRequestsFor(sides) {
+  const p = state.product || recommendedRunProduct();
+  if (!p) return null;
+  const model = RUN_MODEL_IDS.includes(p.id) ? p.id : 'everyday';
+  const W = window.FixiWizard?.state;
+  const wizard = W && (W.intake || W.cat) ? W : null;
+  const intake = { ...(state.wfExtra?.intake || {}), ...(wizard?.intake || {}) };
+  const num = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
+  const out = {};
+  for (const s of sides) {
+    const source = state.rx?.[s] || {};
+    const edit = state.edit?.[s] || {};
+    const over = state.fitOver?.[s] || {};
+    const fit = fittingFor(s);
+    const corr = id => {
+      if (over[id] != null) return over[id];
+      return fit?.corrections?.find(c => c.id === id)?.value;
+    };
+    const rel = intake.relief || state.design?.relief || state.relief || {};
+    const productType = p.kind === 'insole' ? 'insole' : 'sandal';
+    const lengthMode = p.model?.length === '3/4' ? 'three_quarter' : 'full';
+    const bounded = (v, lo, hi) => { const n = num(v); return n == null ? null : Math.min(hi, Math.max(lo, n)); };
+
+    let shoe = null;
+    const chosenSize = state.sizeMode && state.sizeMode !== 'scan' ? num(state.sizeMode) : null;
+    const toEU = (size, system) => {
+      const n = num(size); if (n == null) return null;
+      const sy = String(system || 'eu').toLowerCase();
+      return sy === 'us_men' || sy === 'us' ? n + 33 : sy === 'us_women' ? n + 31 : sy === 'uk' ? n + 33 : n;
+    };
+    if (chosenSize != null) shoe = chosenSize;
+    else if (num(intake.shoe_size) != null) shoe = toEU(intake.shoe_size, intake.size_system);
+    else if (num(state.feet[s]?.length) > 0) shoe = sizeFromLength(Number(state.feet[s].length)).eu;
+
+    const rx = { model, product_type: productType, length_mode: lengthMode };
+    // Carry explicit prescription values. Automatic estimates must not override the chosen model's defaults.
+    for (const k of ['arch_height','arch_height_mm','arch_lift_mm','arch_support_mm','rearfoot_post_deg','forefoot_post_deg','density','top_cover_mm','shell_thickness_mm','heel_thickness_mm','soft_tissue_mm','archLiftMm','archSupportMm','rearfootPostDeg','forefootPostDeg']) {
+      if (source[k] != null && source[k] !== '') rx[k] = source[k];
+    }
+    const suggested = (W?.sug?.[s] || state.rxSuggested?.[s])?.rx;
+    for (const k of ['heelCupMm','heelCup','heel_cup','heel_cup_mm','heel_cup_depth_mm']) {
+      if (num(source[k]) == null) continue;
+      if (suggested && ['heelCupMm','heelCup','heel_cup','heel_cup_mm','heel_cup_depth_mm'].every(n => JSON.stringify(suggested[n] ?? null) === JSON.stringify(source[n] ?? null)) && !W?.rxEditedHeel) continue;
+      rx[k] = Number(source[k]);
+    }
+    if (num(source.archHeightMm) != null) {
+      if (Number(source.archHeightMm) !== 0 || !suggested) rx.arch_lift_mm = bounded(source.archHeightMm, -10, 60);
+    }
+    if (source.archDensity) rx.density = source.archDensity;
+    if (Array.isArray(source.reliefs)) rx.reliefs = source.reliefs;
+
+    const wedge = (w, width) => {
+      if (!w || !w.side || w.side === 'none' || !num(w.value)) return null;
+      const v = Number(w.value);
+      const deg = w.unit === 'mm' ? Math.atan(v / Math.max(30, width || 60)) * 180 / Math.PI : v;
+      return Math.round(((w.side === 'lateral') ? -deg : deg) * 10) / 10;
+    };
+    const mods = source.mods || {};
+    const medial = num(corr('medialPost')) || 0, lateral = num(corr('lateralWedge')) || 0;
+    if (medial || lateral) rx.rearfoot_post_deg = bounded(medial || -lateral, -15, 15);
+    const rw = wedge(mods.rearfootWedge, 60);
+    const fw = wedge(mods.forefootWedge, 60);
+    if (rw != null) rx.rearfoot_post_deg = bounded(rw, -15, 15);
+    else if (mods.rearfootWedge?.side === 'none') rx.rearfoot_post_deg = 0;
+    if (fw != null) rx.forefoot_post_deg = bounded(fw, -15, 15);
+    if (num(over.heelCupDepth) != null) rx.heel_cup_depth_mm = bounded(over.heelCupDepth, 0, 40);
+    if (num(over.archBoost) != null) rx.arch_lift_mm = bounded(over.archBoost, -10, 60);
+
+    // Default shoe type in v20 is casual; sending that default would replace the selected model's heel cup.
+    if (intake.weight_kg != null && num(intake.weight_kg) >= 10 && num(intake.weight_kg) <= 300) rx.weight_kg = Number(intake.weight_kg);
+    if (['standard','reinforced','extra'].includes(intake.support_level)) rx.support_level = intake.support_level;
+    for (const [k] of STAFF_PARAMS) {
+      if (intake.staff?.[k] != null && intake.staff[k] !== '' && Number.isFinite(+intake.staff[k])) rx[k] = clampStaff(k, intake.staff[k]);
+    }
+    if (chosenSize != null || num(intake.shoe_size) != null) {
+      if (shoe != null) { rx.shoe_size = shoe; rx.size_system = 'eu'; }
+    }
+
+    const p2 = p.params || {};
+    const met = rel.metPad || (source.pads?.metatarsal ? true : false) || (corr('metPad') ? true : false) || (source.met_pad || false) || !!p2.metPad;
+    rx.met_pad = p.model?.noMetDome || model === 'kids' || model === 'diabetic' ? false : (typeof met === 'string' ? true : met);
+    rx.heel_spur_offload = rel.heelSpur || source.heel_spur_offload || !!p2.heelCutout || false;
+    rx.wound_offload = rel.woundOffload || source.wound_offload || !!p2.offloadPockets || !!corr('softTop') || state.conditions?.has('diabetic') || state.answers?.diabetes === 'yes' || false;
+
+    if (num(edit.archBoost) != null) rx.arch_lift_mm = bounded(edit.archBoost, -10, 60);
+    if (num(edit.heelCupDepth) != null) rx.heel_cup_depth_mm = bounded(edit.heelCupDepth, 0, 40);
+    if (num(edit.rearfootDeg) != null) rx.rearfoot_post_deg = bounded(edit.rearfootDeg, -15, 15);
+    if (num(edit.forefootDeg) != null) rx.forefoot_post_deg = bounded(edit.forefootDeg, -15, 15);
+    if (edit.metPad) rx.met_pad = edit.metPad.on && !p.model?.noMetDome && model !== 'kids' && model !== 'diabetic' ? { enabled: true, h: Number(edit.metPad.heightMm) || 4 } : false;
+
+    out[s] = { model, shoe: shoe != null && shoe >= 1 && shoe < 60 ? shoe : null, rx, length_mode: lengthMode, product_type: productType };
+    if (source.scanMethod) out[s].patient_info = { scan_method: source.scanMethod };
+  }
+  return out;
+}
+setRunRequestProvider(runRequestsFor);
+function checkRunConfiguration() {
+  if (restoringSession || !persistReady) return;
+  try { syncRunSettings(); } catch (err) { console.warn('engine request settings', err); }
+}
+for (const ev of ['click','change','input']) document.addEventListener(ev, () => setTimeout(checkRunConfiguration, 0));
+setInterval(checkRunConfiguration, 500);
+
+function incompleteSlots() {
+  const p = window.__fixiV21Print;
+  if (!p || p.pending || analysisKind() !== 'ok' || runSettingsStale()) return [];
+  return ['L','R'].filter(s => state.feet[s] && incompleteScanDetails(p.feet?.[s]).length > 0);
+}
+function incompleteTarget(s) {
+  const side = String(scanQuality(window.__fixiV21Print?.feet?.[s])?.rescan_side || '').toLowerCase();
+  return side === 'left' || side === 'l' ? 'L' : side === 'right' || side === 'r' ? 'R' : s;
+}
+function incompleteBannerHtml() {
+  const slots = incompleteSlots();
+  if (!slots.length) return '';
+  const targets = ['L','R'].filter(s => slots.some(x => incompleteTarget(x) === s));
+  const messages = targets.map(s => '<b>' + esc("We couldn't capture your whole " + (s === 'L' ? 'left' : 'right') + ' foot. Please rescan it with the heel and toes fully visible.') + '</b>').join('');
+  let staff = '';
+  if (state.staff) {
+    const pc = v => typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 10) / 10) + '%' : 'not reported';
+    const details = slots.map(s => {
+      const q = scanQuality(window.__fixiV21Print?.feet?.[s]);
+      return '<p class="staff-only"><b>' + (incompleteTarget(s) === 'L' ? 'Left' : 'Right') + ' foot:</b> Contact ' + esc(pc(q?.contact_pct)) + ' · Heel contact ' + esc(pc(q?.heel_contact_pct)) + '</p>';
+    }).join('');
+    staff = '<div class="staff-only v21-incomplete-staff">' + details + '<button type="button" class="btn ghost staff-only" data-incomplete-override="' + slots.join(',') + '">Use anyway</button></div>';
+  }
+  return '<div class="v21-engine-banner v21-incomplete" role="alert">' + messages + rescanButtonsHtml(targets) + staff + '</div>';
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest?.('[data-incomplete-override]');
+  if (!b || !state.staff) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!confirm('Insole may not fit well. Continue?') || !state.staff) return;
+  checkRunConfiguration();
+  await overrideIncompleteScans(b.dataset.incompleteOverride.split(','));
+  renderLrBanner(); renderOrientBanner();
+  if ($('#s-order')?.classList.contains('active')) updateOrderGate();
+});
+
+
+function productionSignature() {
+  return ['L','R'].filter(s => state.feet?.[s]).map(s => s + ':' + (state.feet[s]?.source || '') + ':' + (state.feet[s]?.mapId || '') + ':' + (state.feet[s]?.file || '')).join('|');
+}
+function currentProductionCheck() {
+  checkRunConfiguration();
+  const sides = ['L','R'].filter(s => state.feet?.[s]);
+  const a = window.__fixiV21Analysis;
+  const rows = [];
+  let reason = '';
+  if (!sides.length) return { ok:false, reason:'Upload a foot scan to run the print check.', rows, started:false, pending:false };
+  if (pendingRescans().length) reason = 'Upload the missing foot scan to continue.';
+  else if (sides.some(s => !state.rawScans?.[s]?.geo || state.feet[s]?.source !== 'file')) reason = 'A 3D scan is required for every foot before sending to print.';
+  else if (!a) reason = 'Starting the engine print check…';
+  else if (!is2xx(a.status)) reason = a.status === 409 ? (detectSideMismatch() || 'The scan sides do not match. Check the Left and Right scans.') : a.status === 429 ? 'Please wait a moment and try the print check again.' : analysisKind() === 'unreachable' ? "Can't reach the fitting engine. Try the print check again." : analysisKind() === 'orientation' ? ORIENT_MSG : "The scan couldn't be read. Please rescan.";
+  else if (a.scanSignature && a.scanSignature !== productionSignature()) reason = 'The scans changed. Run the print check again.';
+  const g = engineJobInfo();
+  const requests = runRequestsFor(sides);
+  for (const s of sides) {
+    const f = g.p && !g.p.pending ? g.p.feet?.[s] : null;
+    const ok = !!f?.job_id && footGateOk(f) && !modelMismatch(f, requests?.[s]?.model);
+    const details = f ? footReasons(s) : [];
+    rows.push({ side:s, ok, model:requests?.[s]?.model || null,
+      text:ok ? 'Print check passed' : (!a || !g.p || g.p.pending) ? 'Checking…' : (details.join('; ') || 'Print check did not pass'),
+      review:f?.verify?.gcode_needs_review !== undefined ? f.verify.gcode_needs_review === true : f?.run?.gcode_needs_review === true });
+  }
+  const fit = currentFitGate();
+  if (!reason) {
+    if (detectSideMismatch()) reason = detectSideMismatch();
+    else if (!g.p) reason = 'Run the engine print check before sending to print.';
+    else if (g.p.pending) reason = 'Checking the feet with the fitting engine…';
+    else if (rows.some(r => !r.ok)) reason = 'Printing is locked until every foot passes the engine print check.';
+    else if (!fit.ok) reason = fit.reason;
+  }
+  const jobs = Object.fromEntries(sides.map(s => [s, g.jobs[s]?.job_id || null]));
+  return { ok:!reason && fit.ok && rows.length > 0 && rows.every(r => r.ok), reason, rows, jobs, started:!!a, pending:!!g.p?.pending };
+}
+function startProductionCheck(force = false) {
+  const files = ['L','R'].filter(s => state.feet?.[s]?.source === 'file' && state.rawScans?.[s]?.geo);
+  if (!files.length || pendingRescans().length) return Promise.resolve(null);
+  checkRunConfiguration();
+  const a = window.__fixiV21Analysis;
+  const changed = !!a?.scanSignature && a.scanSignature !== productionSignature();
+  const p = fetchAnalysisDiagnostics({ state, rawMeshFiles }, force || changed || !a).catch(err => console.warn('wizard print check', err));
+  if ($('#wzPrintCheck')) updateWizardPrintCheck();
+  return p;
+}
+function wizardSkuSize() {
+  const sides = ['L','R'].filter(s => state.feet?.[s]);
+  if (!sides.length) return '';
+  const p = window.__fixiV21Print;
+  const requests = runRequestsFor(sides);
+  const valid = p && !p.pending && !runSettingsStale() && sides.every(s => p.feet?.[s]?.shoe != null);
+  return [...new Set(sides.map(s => valid ? p.feet[s].shoe : requests?.[s]?.shoe).filter(v => v != null).map(String))].join('/');
+}
+function updateWizardPrintCheck() {
+  const box = $('#wzPrintCheck'); if (!box) return;
+  const c = currentProductionCheck();
+  const b = $('#s-wiz #wzNext');
+  const names = { everyday:'Everyday', sport:'Sport', work:'Work & Stand' };
+  let sidesChoice = '';
+  const p = window.__fixiV21Print;
+  if (p && !p.pending) for (const s of ['L','R']) {
+    if (footReasons(s).some(r => /staff must choose Left or Right/i.test(r))) {
+      sidesChoice += '<p>' + (s === 'L' ? 'Left' : 'Right') + ' scan: which foot is this?</p><div class="v21-side-row">' +
+        ['L','R'].map(x => '<button type="button" class="btn ghost" data-wz-slot="' + s + '" data-wz-side="' + x + '">' + (x === 'L' ? 'Left foot' : 'Right foot') + '</button>').join('') + '</div>';
+    }
+  }
+  const html = '<h3>Print check</h3><p role="status">' + esc(c.ok ? 'All feet passed the engine print check.' : c.reason) + '</p>' +
+    c.rows.map(r => '<p><b>' + (r.side === 'L' ? 'Left' : 'Right') + ':</b> ' + esc((names[r.model] || r.model || 'No model') + ' — ' + r.text) + '</p>' +
+      (r.review ? '<p class="staff-only">Warning: printer file needs staff review before printing.</p>' : '')).join('') +
+    (incompleteSlots().length ? incompleteBannerHtml() : '') + fitLockWizardHtml() + sidesChoice +
+    (!c.ok && !c.pending && c.started ? '<button type="button" class="btn ghost" id="wzPrintRetry">Run print check again</button>' : '') +
+    (analysisKind() === 'orientation' && state.staff ? '<button type="button" class="btn ghost" id="wzOrientOverride">Use anyway</button>' : '');
+  if (box._html !== html) {
+    box.innerHTML = html; box._html = html;
+    wireRescan(box);
+    box.querySelectorAll('[data-wz-side]').forEach(btn => btn.onclick = () => chooseRunSide(btn.dataset.wzSlot, btn.dataset.wzSide));
+    const retry=box.querySelector('#wzPrintRetry'); if (retry) retry.onclick=()=>startProductionCheck(true);
+    const orient=box.querySelector('#wzOrientOverride'); if (orient) orient.onclick=()=>useOrientationAnyway();
+  }
+  if (b) {
+    b.disabled = !c.ok;
+    b.classList.toggle('v21-locked', !c.ok);
+    b.setAttribute('aria-disabled', String(!c.ok));
+  }
+}
+function fitLockWizardHtml() {
+  const p=window.__fixiV21Print;
+  return p && !p.pending ? fitLockHtml() : '';
+}
+setInterval(() => { if ($('#wzPrintCheck')) updateWizardPrintCheck(); }, 700);
+window.addEventListener('fixi-analysis', () => { if ($('#wzPrintCheck')) updateWizardPrintCheck(); });
+window.addEventListener('fixi-slices-updated', () => { if ($('#wzPrintCheck')) updateWizardPrintCheck(); });
+
+function savedFitFor(s, print) {
+  const engine=print && !print.pending && !runSettingsStale() ? engineFitFields(print.feet?.[s]) : null;
+  const e=fitGateState[s];
+  const valid=e && e.key===fitGateKey(s);
+  const authoritative=!!engine && Object.prototype.hasOwnProperty.call(engine,'overall_fit_pct');
+  return {fitMatch:authoritative ? (typeof engine.overall_fit_pct==='number' && Number.isFinite(engine.overall_fit_pct) ? engine.overall_fit_pct : null) : valid ? e.value : null,
+    source:authoritative ? 'engine' : valid ? e.source : null, threshold:fitThreshold(engine), ...(engine ? {engine} : {})};
+}
+function attachCurrentCheck(cid, oid) {
+  if (!state.staff) return false;
+  const c = currentProductionCheck();
+  if (!c.ok) { toast(c.reason || 'Run the engine print check first.',4500); return false; }
+  const list=crmAll(), customer=list.find(x=>x.id===cid), o=customer?.orders?.find(x=>x.id===oid);
+  if (!o) return false;
+  if (state.customerId !== cid) { toast('Load this order’s customer before saving a print check.',4500); return false; }
+  const g=engineJobInfo(), w=o.wf || {};
+  const clone = v => v ? JSON.parse(JSON.stringify(v)) : null;
+  const candidate={...o, engineJob:{job_id:g.jobId,model:g.model ?? null,stl_sha256:g.sha,print_gate:g.gate,print_ok:true,order_ok:true,jobs:g.jobs,
+    sourceRx:clone(state.rx),sourceEdit:clone(state.edit)}};
+  if ((o.sides || []).every(s=>candidate.engineJob.jobs[s]?.job_id)) candidate.scanPending=false;
+  const block=orderEngineBlock(candidate);
+  if (block) { toast(block,5000); return false; }
+  const cleared=o.scanPending && !candidate.scanPending;
+  o.engineJob=candidate.engineJob;
+  o.scanPending=candidate.scanPending;
+  crmSave(list);
+  if (cloudOn()) { const saved=o.engineJob; cloudJob('print check',async()=>{ await updateOrderEngineCloud(oid,saved); if(cleared) await clearScanPendingCloud([oid]); }); }
+  toast('Print check saved to order '+oid+'.',4000);
+  return true;
+}
+
+
+const fitGateIds = new WeakMap();
+let fitGateNextId = 1;
+function fitObjectId(o) {
+  if (!o || typeof o !== 'object') return null;
+  if (!fitGateIds.has(o)) fitGateIds.set(o, fitGateNextId++);
+  return fitGateIds.get(o);
+}
+const fitGateState = {};
+function fitGateKey(s) {
+  const f = state.feet?.[s];
+  if (!f) return null;
+  let request = null;
+  try { request = runRequestsFor([s])?.[s] || null; } catch {}
+  const W = window.FixiWizard?.state;
+  return JSON.stringify([s, f.source, f.mapId || '', f.file || '', f.length, fitObjectId(state.rawScans?.[s]?.geo), fitObjectId(state.nudge?.[s]),
+    state.product?.id || request?.model || null, request, state.rx?.[s] || null, state.edit?.[s] || null,
+    window.__fixiV21Analysis?.json && is2xx(window.__fixiV21Analysis.status) ? (window.__fixiV21Analysis.scanSignature || '') : '',
+    W && $('#s-wiz')?.classList.contains('active') ? (W.sandal || null) : null]);
+}
+function publishFitChange() {
+  try { window.dispatchEvent(new CustomEvent('fixi-fit-updated')); } catch {}
+}
+function fitGateOrder() {
+  const W = window.FixiWizard?.state;
+  if ($('#s-wiz')?.classList.contains('active') && window.FixiWizard?.fitRequest) return window.FixiWizard.fitRequest();
+  const intake = { ...(state.wfExtra?.intake || {}), ...(state.staff && W?.intake ? W.intake : {}) };
+  return {
+    customer: { id: state.customerId || null, name: null },
+    order: { id: 'PREVIEW', wf: { intake: { shoe_type: 'casual', ...intake }, category: (state.product || recommendedRunProduct())?.kind === 'insole' ? 'insole' : 'sandal', rx: state.rx || {}, rxAuto: true, edit: state.edit || null } }
+  };
+}
+function recordDisplayedFit(s, key, gap, kind) {
+  if (!key || key !== fitGateKey(s)) return;
+  const old = fitGateState[s];
+  const value = typeof gap?.m?.fitMatch === 'number' && Number.isFinite(gap.m.fitMatch) ? gap.m.fitMatch : null;
+  fitGateState[s] = { key, value, source: kind, pending: false, displayed: true };
+  if (!old || old.key !== key || old.value !== value || old.source !== kind) publishFitChange();
+}
+function ensureFitGate() {
+  if (!$('#s-order')?.classList.contains('active') && !($('#s-wiz')?.classList.contains('active') && [4,5].includes(window.FixiWizard?.state?.step))) return;
+  const p = window.__fixiV21Print;
+  if (!is2xx(window.__fixiV21Analysis?.status) || !p || p.pending || runSettingsStale()) return;
+  if (Object.keys(fitGateState).length && ['L','R'].some(s => fitGateState[s]?.pending)) {
+    // Keep fit calculations serial.
+    const pending = ['L','R'].find(s => fitGateState[s]?.pending);
+    if (fitGateState[pending].key === fitGateKey(pending)) return;
+  }
+  for (const s of ['L','R']) {
+    if (state.feet?.[s]?.source !== 'file' || !state.rawScans?.[s]?.geo) continue;
+    const engine=currentEngineFit(s);
+    if (engine && Object.prototype.hasOwnProperty.call(engine,'overall_fit_pct') && !$('#s-wiz')?.classList.contains('active')) continue;
+    const key = fitGateKey(s);
+    if (fitGateState[s]?.key === key) continue;
+    const entry = fitGateState[s] = { key, value: null, source: null, pending: true };
+    (async () => {
+      try {
+        const mod = await import('./fit3d.js');
+        if (key !== fitGateKey(s) || fitGateState[s] !== entry) return;
+        const req = fitGateOrder();
+        const f = await mod.fitSummary(window.__fixiApp, s, req.customer, req.order);
+        if (fitGateState[s] !== entry) return;
+        entry.pending = false;
+        if (key === fitGateKey(s)) {
+          const v = f?.m?.fitMatch;
+          entry.value = typeof v === 'number' && Number.isFinite(v) ? v : null;
+          entry.source = f?.kind || null;
+          entry.status = f?.src?.status || null;
+        }
+      } catch (e) {
+        entry.pending = false;
+        entry.error = String(e?.message || e);
+      } finally {
+        if (fitGateState[s] === entry) entry.pending = false;
+        publishFitChange();
+        setTimeout(ensureFitGate, 0);
+      }
+    })();
+    break;
+  }
+}
+function currentFitGate() {
+  const sides = ['L','R'].filter(s => state.feet?.[s]);
+  const fits = {}, failures = [];
+  let pending = false;
+  for (const s of sides) {
+    const e = fitGateState[s];
+    const valid = e && e.key === fitGateKey(s);
+    const live = !!valid && ['pair','engine'].includes(e.source);
+    const engine=currentEngineFit(s);
+    const authoritative=!!engine && Object.prototype.hasOwnProperty.call(engine,'overall_fit_pct');
+    const value=authoritative ? (typeof engine.overall_fit_pct==='number' && Number.isFinite(engine.overall_fit_pct) ? engine.overall_fit_pct : null) : (live && Number.isFinite(e.value) ? e.value : null);
+    const threshold=fitThreshold(engine);
+    fits[s] = { fitMatch: value, source: authoritative ? 'engine' : valid ? e.source : null, threshold, ...(engine ? {engine} : {}) };
+    const status = engineJobInfo();
+    const f = status.p?.feet?.[s];
+    const engineLow = !!f && hasFitBelowThreshold(f);
+    const issue = engineFitBlock(s,engine) || fitValueBlock(s, value, threshold);
+    const isPending=!authoritative && valid && e.pending;
+    if (isPending) pending = true;
+    if (issue || engineLow) failures.push({ side:s, value, threshold, text: issue && value != null ? issue : engineLow && !authoritative ? (s === 'L' ? 'Left' : 'Right') + ': Overall fit is below the required ' + threshold + '%+' : (s === 'L' ? 'Left' : 'Right') + ': ' + (isPending ? 'checking overall fit…' : 'Overall fit is not available, needs ' + threshold + '%+'), retry: !authoritative && !!valid && !e.pending && value == null });
+  }
+  if (!sides.length) failures.push({side:null,value:null,text:'Overall fit is not available, needs ' + fitMinimum() + '%+'});
+  return { ok:failures.length === 0, fits, failures, pending, reason:failures.map(f => f.text).join(' · ') };
+}
+function retryFitGate() {
+  for (const s of ['L','R']) {
+    const e=fitGateState[s];
+    if (!e || (!e.pending && e.value == null)) delete fitGateState[s];
+  }
+  ensureFitGate();
+  publishFitChange();
+}
+function fitLockHtml(fit = currentFitGate()) {
+  if (fit.ok) return '';
+  const bad=fit.failures.filter(f=>f.side && !fit.pending).map(f=>f.side);
+  const actions=fit.pending ? '' : '<div class="v21-rescan-acts">' + (bad.length ? '<button type="button" class="btn primary" data-fit-rescan="' + bad.join(',') + '">Rescan</button>' : '') +
+    (fit.failures.some(f=>f.retry) ? '<button type="button" class="btn ghost" data-fit-retry>Try again</button>' : '') +
+    (state.staff ? '<button type="button" class="btn ghost staff-only" data-fit-senior>Save for senior check</button>' : '') + '</div>';
+  return '<div class="v21-engine-banner v21-fit-lock" role="status"><b class="cust-only">' + (fit.pending ? 'Checking the fit of your insoles…' : 'Your insole fit needs another check before ordering.') + '</b>' +
+    '<b class="staff-only">' + esc(fit.reason) + '</b>' + actions + '</div>';
+}
+document.addEventListener('click', e => {
+  const re=e.target.closest?.('[data-fit-rescan]');
+  if (re) {
+    const sides=re.dataset.fitRescan.split(',').filter(s=>s==='L'||s==='R');
+    if ($('#s-wiz')?.classList.contains('active') && window.FixiWizard?.rescanFit) window.FixiWizard.rescanFit(sides);
+    else if (sides.length === 2) rescanSlot('both');
+    else if (sides.length) rescanSlot(sides[0]);
+    return;
+  }
+  if (e.target.closest?.('[data-fit-retry]')) { retryFitGate(); return; }
+  if (e.target.closest?.('[data-fit-senior]') && state.staff) {
+    if ($('#s-wiz')?.classList.contains('active') && window.FixiWizard?.saveSenior) { window.FixiWizard.saveSenior(); return; }
+    const name=($('#custName')?.value || '').trim();
+    let c=crmAll().find(x=>x.id===state.customerId);
+    if (!c) {
+      if (!name) { toast('Enter the customer name to save this order for a senior check.',4500); $('#custName')?.focus(); return; }
+      c=saveCurrentCustomer(name,($('#custPhone')?.value || '').trim(),($('#custEmail')?.value || '').trim());
+    }
+    const id=newOrderId();
+    recordOrder(id,'staff',null,[],null);
+    const l=crmAll(), cc=l.find(x=>x.id===c.id), o=cc?.orders?.find(x=>x.id===id);
+    if (!o) { toast('Could not save the order.',4500); return; }
+    window.FixiProd?.moveStage(cc,o,'validation','saved for senior check: fit below required level');
+    toast('Order ' + id + ' saved for senior check.',4500);
+    for (const b of [$('#orderBtn'),$('#sendBtn')]) if (b) b.disabled=true;
+  }
+});
+window.addEventListener('fixi-analysis', () => setTimeout(ensureFitGate,0));
+window.addEventListener('fixi-fit-updated', () => {
+  if ($('#s-order')?.classList.contains('active')) updateOrderGate();
+  if ($('#wzPrintCheck')) updateWizardPrintCheck();
+  if ($('#s-wiz')?.classList.contains('active')) window.FixiWizard?.syncFitGate?.();
+});
+setInterval(() => {
+  ensureFitGate();
+  if ($('#s-order')?.classList.contains('active')) {
+    const scanned=['L','R'].some(s=>state.feet?.[s]?.source==='file');
+    if (scanned && !$('#orderBtn')?.disabled && !currentFitGate().ok) {
+      $('#orderBtn').disabled=true; $('#sendBtn').disabled=true; updateOrderGate();
+    }
+  }
+  if ($('#s-wiz')?.classList.contains('active')) window.FixiWizard?.syncFitGate?.();
+},700);
+
 function engineJobInfo() {
   const a = window.__fixiV21Analysis || null;
   const j = a?.json && typeof a.json === 'object' ? a.json : null;
-  const p = window.__fixiV21Print || null;
+  const current = window.__fixiV21Print || null;
+  const stale = !!current && runSettingsStale();
+  const p = stale ? { pending: true, sides: current.sides || [], feet: {}, seq: current.seq } : current;
   const feet = p && !p.pending ? (p.feet || {}) : {};
   const sides = p?.sides || [];
   const jobs = {};
-  for (const s of sides) { const f = feet[s]; if (f?.job_id) jobs[s] = { job_id: f.job_id, stl_sha256: f.stl_sha256 ?? null, print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null, order_ok: footGateOk(f), ...sliceFields(f) }; }
+  for (const s of sides) { const f = feet[s]; if (f?.job_id) jobs[s] = { job_id: f.job_id, model: f.model ?? null, shoe: f.shoe ?? null, rx: f.rx ?? null, ...(Object.prototype.hasOwnProperty.call(f, 'model_requested') ? { model_requested: f.model_requested } : {}), ...(Object.prototype.hasOwnProperty.call(f, 'model_generated') ? { model_generated: f.model_generated } : {}),
+    ...(Object.prototype.hasOwnProperty.call(f, 'heel_cup_mm') ? { heel_cup_mm: f.heel_cup_mm } : {}),
+    ...(f.scan_quality ? { scan_quality: f.scan_quality } : {}),
+    ...(f.incompleteOverrideSent ? { incomplete_override_sent: true } : {}),
+    ...(Object.prototype.hasOwnProperty.call(f, 'gcode_needs_review') ? { gcode_needs_review: f.gcode_needs_review } : {}),
+    fit: savedFitFor(s, p), stl_sha256: f.stl_sha256 ?? null, print_gate: f.print_gate ?? null, print_ok: f.verifyPrintOk ?? null, order_ok: footGateOk(f), ...sliceFields(f) }; }
   const ids = Object.keys(jobs);
   const first = ids.length ? jobs[ids[0]] : null;
   const legacy = !!p && !p.pending && !!p.legacy;
@@ -2556,7 +3041,7 @@ function engineJobInfo() {
   // worst non-2xx status from /run or verify (0 = network)
   let badStatus = null;
   for (const s of sides) { const f = feet[s]; if (!f || f.legacy) continue; for (const st of [f.runStatus, f.verifyStatus]) if (st !== undefined && !is2xx(st) && badStatus === null) badStatus = st; }
-  return { a, j, p, jobs, jobId: first ? first.job_id : (j ? (j.job_id ?? j.jobId ?? null) : null), hasPrintOk, printOk, legacy, badStatus,
+  return { a, j, p, jobs, model: first ? first.model : null, jobId: first ? first.job_id : (!stale && !(p?.pending) && j ? (j.job_id ?? j.jobId ?? null) : null), hasPrintOk, printOk, legacy, badStatus,
     sha: first ? first.stl_sha256 : null, gate: first ? first.print_gate : null, pending: !!p?.pending, unreachable: !!a && !is2xx(a.status) && analysisKind() === 'unreachable' };
 }
 function gateBox() {
@@ -2565,6 +3050,23 @@ function gateBox() {
   $('#orderBtn').insertAdjacentElement('beforebegin', b);
   return b;
 }
+const RATE_LIMIT_BANNER = '<div class="v21-engine-banner" role="status"><b>Please wait a moment. The fitting engine is busy.</b><button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
+function rateLimitedNow() {
+  const a=window.__fixiV21Analysis, p=window.__fixiV21Print;
+  return a?.status === 429 || (!!p && !p.pending && Object.values(p.feet || {}).some(f => f?.runStatus === 429 || f?.verifyStatus === 429));
+}
+let rateLimitNotice=null;
+window.addEventListener('fixi-rate-limit', e => {
+  if (!rateLimitNotice) {
+    rateLimitNotice=document.createElement('div');
+    rateLimitNotice.id='v21RateLimit';
+    rateLimitNotice.setAttribute('role','status');
+    rateLimitNotice.setAttribute('aria-live','polite');
+    document.body.appendChild(rateLimitNotice);
+  }
+  rateLimitNotice.textContent=e.detail?.waiting ? 'Please wait a moment. Retrying automatically…' : '';
+  rateLimitNotice.hidden=!engineRateLimitWaiting();
+});
 const OFFLINE_BANNER = '<div class="v21-engine-banner" role="alert"><b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary" id="v21EngineRetry">Try again</button></div>';
 const ORIENT_MSG = "We couldn't confirm the scan orientation. Please rescan the highlighted foot.";
 const UNREAD_MSG = "We couldn't read this scan. Please rescan.";
@@ -2645,8 +3147,25 @@ function syncOrderSlices(p = window.__fixiV21Print) {
 function footReasons(s) {
   const f = window.__fixiV21Print?.feet?.[s]; if (!f) return [];
   const r = f.print_gate?.reasons ?? f.run?.print_gate?.reasons ?? f.verify?.print_gate?.reasons ?? [];
-  const list = (Array.isArray(r) ? r : []).filter(x => typeof x === 'string' && x.trim());
-  return list.map(x => isSlicingReason(x) && (f.verify?.order_ok === true || f.run?.order_ok === true) ? '' : cleanEngineText(x)).filter(Boolean);
+  const list = (Array.isArray(r) ? r : []).map(reasonText).filter(x => x.trim());
+  const incomplete = incompleteScanDetails(f);
+  for (const x of incomplete) if (!list.includes(x)) list.push(x);
+  const out = list.map(x => {
+    if (isSlicingReason(x) && (f.verify?.order_ok === true || f.run?.order_ok === true)) return '';
+    if (incompleteOverridden(f) && isIncompleteReason(x)) return '';
+    if (incomplete.length && /^incomplete_scan(?:_suspected)?$/i.test(x.trim())) {
+      if (incomplete.some(y => /^Contact:/.test(y))) return '';
+      return /suspected/i.test(x) ? 'Suspected incomplete scan.' : 'Incomplete scan: contact with the foot is below 70% or the heel has no contact.';
+    }
+    if (/^incomplete_scan_suspected[\s:—-]/i.test(x)) return cleanEngineText(x.replace(/^incomplete_scan_suspected\s*[:—-]?\s*/i, 'Suspected incomplete scan: '));
+    return cleanEngineText(x.replace(/^incomplete[_ ]scan\s*[:—-]?\s*/i, 'incomplete scan: ')).replace(/^incomplete scan:\s*$/i, '');
+  }).filter(Boolean);
+  const mm = modelMismatch(f, runRequestsFor([s])?.[s]?.model ?? f.model);
+  if (mm) {
+    const label = id => R.PRODUCTS.find(p => p.id === id)?.name?.replace(/^Fixifoot /, '') || (id == null ? 'no model' : String(id));
+    out.unshift(mm.missing ? 'Engine did not confirm model' : 'Engine generated ' + label(mm.generated) + ', but ' + label(mm.chosen) + ' was chosen.');
+  }
+  return [...new Set(out)];
 }
 function staffSliceHtml() {
   if (analysisKind() !== 'ok') return '';
@@ -2671,6 +3190,8 @@ function staffSliceHtml() {
     } else if (v.slice_status === 'failed') parts.push('Slicing failed');
     else if (v.slice_status === 'timeout') parts.push('Slicing timed out');
     else if (v.slice_status === 'skipped') parts.push('Slicing skipped');
+    const needsReview = raw.gcode_needs_review !== undefined ? raw.gcode_needs_review === true : f.run?.gcode_needs_review === true;
+    if (needsReview) parts.push('Warning: printer file needs staff review before printing.');
     if (!parts.length) continue;
     if (Array.isArray(raw.gcode_warnings)) {
       const count = raw.gcode_warnings.length;
@@ -2741,8 +3262,8 @@ function syncProductionButton() {
   let locked = !!confirm.disabled;
   if (['L', 'R'].some(s => state.feet[s]?.source === 'file')) {
     const g = engineJobInfo();
-    locked = locked || !!pendingRescans().length || analysisKind() !== 'ok' || !g.p || !!g.pending || (!g.legacy && !g.printOk);
-  } else if (pendingRescans().length) locked = true;
+    locked = locked || !!pendingRescans().length || analysisKind() !== 'ok' || !g.p || !!g.pending || (g.legacy || !g.printOk) || !currentFitGate().ok;
+  } else if (pendingRescans().length || !currentFitGate().ok) locked = true;
   if (send.disabled !== locked) send.disabled = locked;
 }
 if ($('#orderBtn')) {
@@ -2751,7 +3272,7 @@ if ($('#orderBtn')) {
 window.addEventListener('fixi-analysis', syncProductionButton);
 
 async function updateOrderGate() {
-  try { await updateConfirmOrderGate(); } finally { syncProductionButton(); }
+  try { checkRunConfiguration(); await updateConfirmOrderGate(); } finally { syncProductionButton(); }
 }
 async function updateConfirmOrderGate() {
   const btn = $('#orderBtn'); if (!btn) return;
@@ -2772,7 +3293,9 @@ async function updateConfirmOrderGate() {
   const kind = analysisKind();
   const g = engineJobInfo();
   let locked = true, html = '';
-  if (kind === 'none' || (kind === 'ok' && (!g.p || g.pending))) {
+  if (kind === 'ok' && g.p?.waitingForModel) {
+    html = '<p class="v21-gate-note" role="status">Choose a model to prepare your insoles.</p>';
+  } else if (kind === 'none' || (kind === 'ok' && (!g.p || g.pending))) {
     html = '<p class="v21-gate-note" role="status">Checking the fitting engine…</p>';
   } else if (kind === 'side') {
     const m = detectSideMismatch();
@@ -2781,18 +3304,29 @@ async function updateConfirmOrderGate() {
     html = '<div class="v21-engine-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" id="v21OrientAnyway">Use anyway</button>' : '') + '</div>';
   } else if (kind === 'unreadable') {
     html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml(errorSlots()) + '</div>';
+  } else if (kind === 'unreachable' && rateLimitedNow()) {
+    html = RATE_LIMIT_BANNER;
   } else if (kind === 'unreachable') {
     html = OFFLINE_BANNER;
+  } else if (incompleteSlots().length) {
+    html = incompleteBannerHtml();
   } else if (g.legacy) {
-    locked = false; html = '<p class="v21-gate-note staff-only">Engine print check not available</p>';
+    locked = true; html = '<div class="v21-engine-banner" role="alert"><b>Your insole file needs a staff check before ordering.</b><p class="staff-only">Engine did not confirm model</p></div>';
   } else if (g.printOk) {
     locked = false;
+  } else if (rateLimitedNow()) {
+    html = RATE_LIMIT_BANNER;
   } else if (g.badStatus !== null && g.badStatus !== 422) {
     html = OFFLINE_BANNER;
   } else if (g.badStatus === 422) {
     html = '<div class="v21-engine-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml((g.p?.sides || []).filter(x => [g.p.feet?.[x]?.runStatus, g.p.feet?.[x]?.verifyStatus].includes(422))) + '</div>';
   } else {
     html = '<div class="v21-engine-banner" role="alert"><b>Your insole file needs a staff check before ordering.</b></div>';
+  }
+  if (kind === 'ok' && g.p && !g.pending) {
+    ensureFitGate();
+    const fit = currentFitGate();
+    if (!fit.ok) { locked = true; html += fitLockHtml(fit); }
   }
   btn.disabled = locked;
   box.innerHTML = html;
@@ -2854,6 +3388,7 @@ function orientBannerHtml() {
   const pending = pendingRescans();
   if (pending.length) return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>Please upload a new scan to continue.</b>' + rescanButtonsHtml(pending.length === 2 ? [] : pending) + '</div>';
   const kind = analysisKind();
+  if (incompleteSlots().length) return incompleteBannerHtml().replace('v21-engine-banner', 'v21-engine-banner v21-orient-banner');
   if (kind === 'orientation') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(ORIENT_MSG) + '</b>' + rescanButtonsHtml(uncertainSlots()) + (state.staff ? '<button type="button" class="btn ghost" data-orient="anyway">Use anyway</button>' : '') + '</div>';
   if (kind === 'unreadable') return '<div class="v21-engine-banner v21-orient-banner" role="alert"><b>' + esc(UNREAD_MSG) + '</b>' + rescanButtonsHtml(errorSlots()) + '</div>';
   return '';
@@ -2867,6 +3402,7 @@ function errorSlots() {
 function pendingRescans() { return (state.pendingRescan || []).filter(s => !state.feet[s]); }
 function rescanBannerActive() {
   if (pendingRescans().length) return true;
+  if (incompleteSlots().length) return true;
   const k = analysisKind();
   if (k === 'orientation' || k === 'unreadable') return true;
   if (k === 'ok' && window.__fixiV21Print?.feet && (window.__fixiV21Print.sides || []).some(x => { const f = window.__fixiV21Print.feet[x]; return f && (f.runStatus === 422 || f.verifyStatus === 422); })) return true;
@@ -2923,7 +3459,7 @@ function renderOrientBanner() {
   if (sec && !pendingRescans().length && analysisKind() === 'unreachable') {
     const b = document.createElement('div');
     b.id = 'v21AnalysisOffline'; b.className = 'v21-engine-banner'; b.setAttribute('role', 'alert');
-    b.innerHTML = '<b>We can\'t reach the fitting engine. Your scan is saved.</b><button type="button" class="btn primary">Try again</button>';
+    b.innerHTML = '<b>' + (window.__fixiV21Analysis?.status === 429 ? 'Please wait a moment. The fitting engine is busy.' : 'We can\'t reach the fitting engine. Your scan is saved.') + '</b><button type="button" class="btn primary">Try again</button>';
     const retry = b.querySelector('button');
     retry.onclick = async () => {
       retry.disabled = true; retry.textContent = 'Trying…';

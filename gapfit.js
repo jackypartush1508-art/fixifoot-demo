@@ -131,14 +131,14 @@ export function fitMetrics(foot, G, classes = null) {
     let b = 0; for (let q = 1; q < 4; q++) if (bsum[q] > bsum[b]) b = q; bandA[b] += a; tot += a;
     if (classes) { if (classes[t] === 2) planned += a; if (classes[t] === 5) press += a; }
     const xc = (ax + bx + cx) / 3, yc = (foot[o + 1] + foot[o + 4] + foot[o + 7]) / 3, zc = (az + bz + cz) / 3, f = (G.zmax - zc) / L;
-    const g = classes && classes[t] === 2 ? 0 : Math.max(0, (G.gap[t] + G.gap[t + 1] + G.gap[t + 2]) / 3); // pressed in (planned squeeze) counts as 0 mm
+    const g = (G.gap[t] + G.gap[t + 1] + G.gap[t + 2]) / 3; // signed distance after the cover layer; negative = compression
     const Z = SUPPORT_ZONES.find(z => f >= z[2] && f < z[3]); if (Z) add(zone[Z[0]], a, b, g, xc, yc, zc); if (f < 0.82) gl.push(g);
     const side = Math.sign((xc - med.cx) * med.sign) || 1; // +1 medial, -1 lateral
     for (const C of CALL_ZONES) if (f >= C[2] && f < C[3] && (!C[4] || C[4] === side)) add(call[C[0]], a, b, g, xc, yc, zc);
   }
   const pct = v => tot ? Math.round(v / tot * 1000) / 10 : 0, r1 = v => Math.round(v * 10) / 10;
-  const bands = bandA.map(pct), fitMatch = Math.round((bandA[0] + bandA[1]) / (tot || 1) * 1000) / 10;
-  const rows = (defs, src) => defs.map(([k, name]) => { const z = src[k]; if (!z.gn) return null; const mm = z.gs / z.gn; return { key: k, name, mm: r1(mm), band: bandOfGap(mm), okPct: Math.round(z.ok1 / z.a * 100), redPct: Math.round(z.red / z.a * 100), pos: [z.sx / z.gn, z.sy / z.gn, z.sz / z.gn] }; }).filter(Boolean);
+  const bands = bandA.map(pct), fitMatch = tot ? Math.round((bandA[0] + bandA[1]) / tot * 1000) / 10 : null;
+  const rows = (defs, src) => defs.map(([k, name]) => { const z = src[k]; if (!z.gn) return null; const rawMm = z.gs / z.gn, mm = Number.isFinite(rawMm) ? rawMm : null; return { key: k, name, mm: mm == null ? null : (r1(mm) || 0), band: mm == null ? -1 : bandOfGap(mm), okPct: Math.round(z.ok1 / z.a * 100), redPct: Math.round(z.red / z.a * 100), pos: [z.sx / z.gn, z.sy / z.gn, z.sz / z.gn] }; }).filter(Boolean);
   const zones = rows(SUPPORT_ZONES, zone), callouts = rows(CALL_ZONES, call);
   const sup = ['heel', 'arch', 'midfoot', 'forefoot'].reduce((s, k) => [s[0] + zone[k].ok1, s[1] + zone[k].a], [0, 0]);
   gl.sort((p, q) => p - q); const q = p => gl.length ? r1(gl[Math.min(gl.length - 1, Math.floor(p * gl.length))]) : null;
@@ -181,7 +181,7 @@ export function loadSim(grid, weightKg) {
 // cross-section at fraction f (0 heel -> 1 toes): foot points (x, y) near the plane, insole top profile, median gap
 export function section(foot, G, f) { const cv = G.coverMm || 0;
   const zc = G.zmax - f * (G.zmax - G.zmin), pts = [], gaps = [];
-  for (let i = 0; i < G.inside.length; i++) { const z = foot[3 * i + 2]; if (Math.abs(z - zc) > 1.2) continue; pts.push([foot[3 * i], foot[3 * i + 1], G.band[i]]); if (G.inside[i]) gaps.push(Math.max(0, G.gap[i])); }
+  for (let i = 0; i < G.inside.length; i++) { const z = foot[3 * i + 2]; if (Math.abs(z - zc) > 1.2) continue; pts.push([foot[3 * i], foot[3 * i + 1], G.band[i]]); if (G.inside[i] && Number.isFinite(G.gap[i])) gaps.push(G.gap[i]); }
   const HF = G.HF, j = Math.round((zc - HF.z0) / HF.res), prof = [];
   if (j >= 0 && j < HF.nz) for (let i = 0; i < HF.nx; i++) { const y = HF.H[j * HF.nx + i]; if (isFinite(y)) prof.push([HF.x0 + i * HF.res, y + cv]); }
   let m = null; if (gaps.length) { m = 0; for (const v of gaps) m += v; m /= gaps.length; } // average gap across the section

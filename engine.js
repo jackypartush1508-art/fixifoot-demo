@@ -1,3 +1,4 @@
+import { fetchEngineWithRetry } from './engine-retry.js';
 // Fixifoot v15.1 – insole text (underside label) preview + adapter for the Python "Fixifoot engine"
 // The browser keeps a live, approximate preview (contact.js / rx.js); the engine produces the production STL with the real
 // debossed text, parametric edits and its own contact heatmap. The JSON contract is documented in ENGINE_INTEGRATION.md.
@@ -89,7 +90,7 @@ export const engineKeyHeaders = () => { const k = engineKey(); return k ? { 'X-A
 export async function fetchEngineFile(u, name) {
   const base = engineUrl(), url = /^https?:/i.test(u) ? u : base + (u.startsWith('/') ? '' : '/') + u;
   if (new URL(url).origin !== new URL(base).origin) throw new Error('not an engine file URL');
-  const r = await fetch(url, { headers: engineKeyHeaders(), cache: 'no-store' });
+  const r = await fetchEngineWithRetry(url, { headers: engineKeyHeaders(), cache: 'no-store' });
   if (!r.ok) { const e = new Error('engine file HTTP ' + r.status); e.status = r.status; throw e; }
   const blob = await r.blob();
   if (name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
@@ -198,17 +199,21 @@ export function checkEngineResult(r) {
 }
 export async function callEngine(req, { timeoutMs = 120000 } = {}) {
   const url = engineUrl(); if (!url) throw new Error('No engine URL set');
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+  const ac = new AbortController(); let t = setTimeout(() => ac.abort(), timeoutMs);
   // v17.0: compact=1 (aligned pair once, heatmap only as *_b64) + X-API-Key header (never in the query string)
   const body = { ...req, compact: true };
   try {
-    const r = await fetch(url + '/v1/insole?compact=1', { method: 'POST', headers: { 'Content-Type': 'application/json', ...engineKeyHeaders() }, body: JSON.stringify(body), signal: ac.signal });
+    const r = await fetchEngineWithRetry(url + '/v1/insole?compact=1', { method: 'POST', headers: { 'Content-Type': 'application/json', ...engineKeyHeaders() }, body: JSON.stringify(body), signal: ac.signal }, {
+      onWait: () => clearTimeout(t),
+      onResume: () => { clearTimeout(t); t = setTimeout(() => ac.abort(), timeoutMs); }
+    });
     if (!r.ok) { const e = new Error('engine HTTP ' + r.status); e.status = r.status; try { const j = await r.json(); e.detail = typeof j?.detail === 'string' ? j.detail : (j?.error || null); } catch {} throw e; }
     const j = await r.json();
     if (j && typeof j === 'object' && j.status === 'error') { const e = new Error('engine status error'); e.status = 422; e.detail = j.error ? String(j.error).replace(/\S*\/\S*/g, '') : null; throw e; }
     return j;
   } catch (e) {
     if (e.name === 'AbortError') { const x = new Error('engine timeout'); x.status = 0; x.timeout = true; throw x; }
+    if (e.status === 429) { e.message = 'Please wait a moment and try again.'; throw e; }
     if (e.status == null) { const x = new Error('engine not reachable'); x.status = 0; x.network = true; throw x; }
     throw e;
   }

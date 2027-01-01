@@ -1,3 +1,4 @@
+import { currentDisplayFit, gapText, fitVerdict, currentEngineFit } from './engine-fit.js';
 // Fixifoot v15.2 – simple 4-step staff wizard (default staff screen): Customer → Scan → Check → Print.
 // Smart defaults: auto-prescription from the scan, FIXIFOOT logo + L/R + order no. on the underside, plain-language checks.
 // Everything else (full Rx form, edits, sections, numbers) lives behind the Advanced switch and in Orders → Validation.
@@ -21,9 +22,25 @@ const catOfP = p => (p && p.kind !== 'insole' ? 'sandal' : 'insole'), DEFAULT_P 
 
 export function initWizard(app, prod) {
   A = app; P = prod; setAdvanced(isAdvanced());
-  window.FixiWizard = { enter, reset, state: W };
+  window.FixiWizard = { enter, reset, state: W,
+    fitRequest: () => ({ customer: studioCust(), order: studioOrder() }),
+    syncFitGate,
+    saveSenior: () => create(false),
+    rescanFit: sides => {
+      for (const sd of sides) {
+        delete A.state.feet[sd];
+        for (const o of [A.state.uploaded, A.state.rawScans]) if (o) delete o[sd];
+        delete W.fit[sd]; delete W.res[sd]; delete W.sug[sd];
+      }
+      clearFit3DCache();
+      A.state.pendingRescan = [];
+      window.__fixiV21Analysis = null; window.__fixiV21Print = null;
+      window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1;
+      A.recompute(); go(3);
+    }
+  };
 }
-export function reset() { Object.assign(W, { step: 1, cat: null, q: '', newMode: false, cust: null, res: {}, sug: {}, showName: false, done: null, sandal: {}, intake: null, engineMeta: {}, fit: {}, tab: 'fit', advSec: 'map' }); }
+export function reset() { Object.assign(W, { recheck: null, step: 1, cat: null, q: '', newMode: false, cust: null, res: {}, sug: {}, showName: false, done: null, sandal: {}, intake: null, engineMeta: {}, fit: {}, tab: 'fit', advSec: 'map' }); }
 
 /* v15.8 intake: shoe type + weight (support level) + Advanced staff sliders */
 const intake = () => (W.intake ||= { shoe_type: 'casual', weight_kg: null, support_level: null, staff: {} });
@@ -293,7 +310,7 @@ function mobileQuickHtml() {
     '<label class="xr-q-op"><span>Opacity <b data-opv>66%</b></span><input type="range" min="0" max="100" step="5" data-opacity value="66"></label>' +
   '</div>';
 }
-const sd0 = f => (f && Object.keys(W.fit).find(k => W.fit[k] === f)) || curSide();
+
 function step3() {
   const s = A.state, sides = SIDES.filter(x => s.feet[x]);
   if (!Object.keys(W.res).length) analyse();
@@ -317,12 +334,12 @@ function step3() {
       '<div class="glow fs-card xr-relief-card" id="dRelief"><h4>Clinical Relief &amp; Offloading <small>Optional comfort mods</small></h4><div id="dReliefBody">' + reliefHtml() + '</div></div>' +
     '</div>' +
     '<footer class="glow df"><div class="df-recs"><h4>Smart Recommendations</h4><div class="fs-reclist" id="fsRecs">' + recsHtml(curSide()) + '</div></div>' +
-      '<div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
+      '<div id="wzFitLock" class="wz-fit-lock"></div><div class="df-cta"><button class="btn ghost big" id="wzBack" aria-label="Back">←</button><button class="btn ghost big df-rep" data-report>▤ Customer fit report</button><button class="btn primary big fs-go" id="wzNext">Finalize &amp; Export STL <span>→</span></button><button class="btn ghost wz-link" id="wzSenior">Not sure? Save for senior check</button></div></footer>' +
   '</div>';
 }
 function reportCtx() {
   const id = W.cust?.id ? String(W.cust.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() : '';
-  return { side: curSide, sides: () => SIDES.filter(x => A.state.feet[x]), fit: sd => W.fit[sd], sim: simOf, recs: recsList, meta: sd => W.engineMeta[sd], eng: sd => W.engRaw?.[sd] || null, cust: () => ({ name: W.cust?.name, idShort: id }),
+  return { side: curSide, sides: () => SIDES.filter(x => A.state.feet[x]), fit: sd => displayWizardFit(sd), sim: simOf, recs: recsList, meta: sd => W.engineMeta[sd], eng: sd => W.engRaw?.[sd] || null, cust: () => ({ name: W.cust?.name, idShort: id }),
     drawPlantar: (cv, sd) => drawGrid(cv, W.fit[sd]?.grid, W.fit[sd]?.grid ? plantarCol(W.fit[sd].grid) : () => null),
     showSide: sd => $('[data-f3s="' + sd + '"]')?.click(), ready: sd => W.side === sd && !!W.fit[sd]?.shown };
 }
@@ -330,10 +347,15 @@ function layersHtml() {
   const L = layersOf(), row = (k, t, c) => '<label class="d-layer"><input type="checkbox" data-layer="' + k + '" ' + (L[k] ? 'checked' : '') + '><i style="background:' + c + '"></i>' + t + '</label>';
   return '<div class="d-expimg" id="dExpImg"><span class="muted small">Loading…</span></div><div class="d-layers"><small>Layers</small>' + row('foot', 'Foot Scan', '#5fd0ff') + row('contact', 'Contact Layer', '#1fe08f') + row('insole', 'Custom Insole', '#2a2f38') + '<button class="btn ghost d-explode" data-explode-btn>' + (isExploded() ? 'Collapse layers' : 'Explode layers') + '</button></div>';
 }
+const sd0 = f => f?._displaySide || (f && Object.keys(W.fit).find(k => W.fit[k] === f)) || curSide();
+const CALL_ORDER = [['heel','Heel'],['medArch','Medial Arch'],['latArch','Lateral Arch'],['met','Metatarsal'],['toes','Toes']];
+function zonesHaveEngine() { return SIDES.some(x=>Object.prototype.hasOwnProperty.call(currentEngineFit(x)||{},'fit_zones')); }
+function displayWizardFit(sd) { const f=W.fit[sd]; const m=currentDisplayFit(sd,f?.m); return f ? {...f,m,_displaySide:sd} : m ? {m,kind:'engine',_displaySide:sd,engineOnly:true} : f; }
 function matchHtml(sd) {
-  const f = W.fit[sd], m = f?.m;
+  const f = displayWizardFit(sd), m = f?.m;
+  if (f?.engineOnly) return '<h4>Fit Match</h4><div class="fs-big"><b>' + pct1(m?.fitMatch) + '</b></div><p class="muted">Measuring the 3D fit…</p>';
   if (!m) return '<h4>Fit Match</h4><div class="fs-match-in"><div class="fs-gauge"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/></svg><div class="fs-gv"><b>…</b><small>Fit match</small></div></div><div class="fs-rows"><p class="muted">Measuring the fit…</p></div></div>';
-  const v = verdictOf(m.fitMatch), C = 2 * Math.PI * 52, sim = simOf(sd);
+  const v = fitVerdict(m,verdictOf), C = 2 * Math.PI * 52, sim = simOf(sd);
   const row = (t, val, ok, hint) => '<div class="fs-row"><span>' + t + (hint ? '<small>' + hint + '</small>' : '') + '</span><b data-count="' + (val ?? '') + '" data-suffix="%">' + pct1(val) + '</b><i class="' + (val == null ? 'na' : ok ? 'ok' : 'warn') + '">' + (val == null ? '–' : ok ? '✓' : '!') + '</i></div>';
   return '<h4>Fit Match <span class="fs-big fs-' + v.cls + '"><b data-count="' + m.fitMatch + '" data-suffix="%">' + pct1(m.fitMatch) + '</b> ' + (v.cls === 'good' ? '✓' : '!') + '</span></h4>' + (f.kind === 'app' ? '<p class="fs-prev">Preview – the print engine is offline</p>' : '') +
     '<div class="fs-match-in"><div class="fs-gauge fs-' + v.cls + '"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="g-bg"/><circle cx="60" cy="60" r="52" class="g-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - m.fitMatch / 100)).toFixed(1) + '" style="--c:' + C.toFixed(1) + '"/></svg><div class="fs-gv"><b>' + pct1(m.fitMatch) + '</b><small>' + esc(v.text) + '</small></div></div>' +
@@ -341,7 +363,7 @@ function matchHtml(sd) {
     '<div class="fs-rows">' + row('Total Contact Area', engPct(sd0(f)) ?? m.contact, (engPct(sd0(f)) ?? m.contact) >= 70, engPct(sd0(f)) != null ? 'engine contact' : 'touching within 0.5 mm') + row('Support Coverage', m.support, m.support >= 85, 'heel to forefoot') + row('Pressure Balance', sim ? sim.balance : null, sim && sim.balance >= 80, sim ? 'simulated, ' + sim.weightKg + ' kg' : 'add weight to simulate') + row('Shape Fit', Math.round((100 - m.bands[3]) * 10) / 10, m.bands[3] <= 10, 'no area over 1.5 mm') + '</div></div>';
 }
 function recsList(sd) {
-  const m = W.fit[sd]?.m; if (!m) return null; const sim = simOf(sd), r = m.recs, get = k => r.find(x => x.k === k);
+  const m = displayWizardFit(sd)?.m; if (!m) return null; const sim = simOf(sd), r = m.recs, get = k => r.find(x => x.k === k);
   const out = [get('Fit'), get('Arch Support') || { ok: true, k: 'Arch Support', t: 'Correct' }];
   out.push(sim ? (sim.balance >= 80 ? { ok: true, k: 'Pressure', t: 'Balanced (simulated)' } : { ok: false, k: 'Pressure', t: 'Uneven – check the fit' }) : { ok: null, k: 'Pressure', t: 'Add weight to simulate' });
   const extra = r.filter(x => !x.ok && !['Fit', 'Arch Support'].includes(x.k)); out.push(...extra);
@@ -401,11 +423,15 @@ function drawDeviation(cv, grid) {
 }
 const DEV_STOPS = [[-1.5, [79, 130, 196]], [-0.5, [120, 176, 214]], [0, [120, 196, 160]], [0.5, [222, 196, 110]], [1.5, [204, 96, 104]]];
 function devColor(g) { const v = Math.max(-1.5, Math.min(1.5, g)); let a = DEV_STOPS[0], b = DEV_STOPS[DEV_STOPS.length - 1]; for (let i = 0; i < DEV_STOPS.length - 1; i++) if (v >= DEV_STOPS[i][0] && v <= DEV_STOPS[i + 1][0]) { a = DEV_STOPS[i]; b = DEV_STOPS[i + 1]; break; } const t = b[0] === a[0] ? 0 : (v - a[0]) / (b[0] - a[0]); return 'rgb(' + a[1].map((c, i) => Math.round(c + (b[1][i] - c) * t)).join(',') + ')'; }
+window.addEventListener('fixi-analysis', () => {
+  if (!A || W.done || W.step !== 4) return;
+  try { fillDash(false); refreshReport(); } catch (e) { console.warn('fit display',e); }
+});
 function fillDash(animate) {
-  const sd = curSide(), m = W.fit[sd]?.m, sides = SIDES.filter(x => A.state.feet[x]), kg = weightKg();
+  const sd = curSide(), m = displayWizardFit(sd)?.m, sides = SIDES.filter(x => A.state.feet[x]), kg = weightKg();
   const mc = $('#fsMatch'); if (mc) { mc.innerHTML = matchHtml(sd); if (animate && m) { mc.classList.remove('fs-pop'); void mc.offsetWidth; mc.classList.add('fs-pop'); countUp(mc); } }
   const rc = $('#fsRecs'); if (rc) rc.innerHTML = recsHtml(sd);
-  for (const x of sides) { const el = $('[data-sidefit="' + x + '"]'); if (el) el.textContent = W.fit[x]?.m ? pct1(W.fit[x].m.fitMatch) + ' fit' : '…'; }
+  for (const x of sides) { const el = $('[data-sidefit="' + x + '"]'); if (el) el.textContent = displayWizardFit(x)?.m ? pct1(displayWizardFit(x).m.fitMatch) + ' fit' : '…'; }
   for (const x of sides) { const cv = $('[data-plantar="' + x + '"]'); if (cv) drawGrid(cv, W.fit[x]?.grid, W.fit[x]?.grid ? plantarCol(W.fit[x].grid) : () => null); }
   // pressure distribution (simulated) – both feet, shared kPa scale
   const pb = $('#dPressBody'); if (pb) {
@@ -421,12 +447,12 @@ function fillDash(animate) {
     for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) { const c = g.codes[j * g.nx + i]; if (c === '.') continue; x.fillStyle = c === '0' ? '#1fe08f' : 'rgba(95,208,255,.25)'; x.beginPath(); x.arc(ox + j * s + s / 2, oy + i * s + s / 2, c === '0' ? s * 0.32 : s * 0.18, 0, 7); x.fill(); } }
   const dcv = $('#dDevCv'); if (dcv) drawDeviation(dcv, W.fit[sd]?.grid);
   // support analysis – heel, arch, midfoot, forefoot, toes
-  const sp = $('#dSupportBody'); if (sp) sp.innerHTML = m ? '<div class="xr-reg-list">' + m.zones.map(z => '<div class="xr-reg-row"><span>' + esc(z.name) + '</span><div class="xr-reg-track"><div class="xr-reg-fill" style="width:' + Math.max(4, Math.min(100, z.okPct)) + '%"></div></div><b data-count="' + z.okPct + '" data-suffix="%">' + z.okPct + '%</b></div>').join('') + '</div><p class="d-note">Real per-region contact within 1.0 mm (average gap: ' + m.zones.map(z => z.name + ' ' + z.mm.toFixed(1) + ' mm').join(' · ') + ').</p>' : '<p class="muted">Measuring…</p>';
+  const sp = $('#dSupportBody'); if (sp) sp.innerHTML = m ? '<div class="xr-reg-list">' + m.zones.map(z => '<div class="xr-reg-row"><span>' + esc(z.name) + '</span><div class="xr-reg-track"><div class="xr-reg-fill" style="width:' + (z.okPct == null ? 0 : Math.max(4, Math.min(100, z.okPct))) + '%"></div></div>' + (z.okPct == null ? '<b>—</b>' : '<b data-count="' + z.okPct + '" data-suffix="%">' + z.okPct + '%</b>') + '</div>').join('') + '</div><p class="d-note">Real per-region contact within 1.0 mm (average gap: ' + (m.engineZones ? m.callouts : m.zones).map(z => z.name + ' ' + gapText(z.mm)).join(' · ') + ').</p>' : '<p class="muted">Measuring…</p>';
   // load simulation – selected foot
   const lb = $('#dLoadBody'), sim = simOf(sd); if (lb) lb.innerHTML = !kg ? '<p class="muted small">Add the customer’s weight to simulate.</p>' : !sim ? '<p class="muted">Measuring…</p>' :
     '<div class="d-load"><canvas id="dLoadCv" width="90" height="200"></canvas><div><div class="d-kv"><span>Heel</span><b>' + sim.heelPct + '%</b></div><div class="d-kv"><span>Forefoot</span><b>' + sim.forePct + '%</b></div><div class="d-kv"><span>Average</span><b>' + sim.mean + ' kPa</b></div><div class="d-kv"><span>Peak</span><b>' + sim.peak + ' kPa</b></div></div></div><div class="d-scale"><span>Low</span><i class="d-grad heat"></i><span>High stress</span></div><p class="d-note">Simulated · ' + sideName(sd) + ' foot · ' + kg + ' kg</p>';
   const lcv = $('#dLoadCv'); if (lcv && sim) { const mx = Math.max(1, sim.peak); drawGrid(lcv, W.fit[sd].grid, k => isFinite(sim.kpa[k]) && sim.kpa[k] > 0 ? ramp(HEAT, sim.kpa[k] / mx) : (isFinite(sim.kpa[k]) ? [30, 50, 90] : null)); }
-  const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = verdictOf(m.fitMatch); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
+  const bd = $('#dhBadge'); if (bd) { bd.hidden = !m; if (m) { const v = fitVerdict(m,verdictOf); bd.className = 'dh-badge fs-' + v.cls; bd.innerHTML = '<i>' + (v.cls === 'good' ? '✓' : '!') + '</i><span><small>Overall fit</small><b>' + pct1(m.fitMatch) + '</b></span>'; } }
   carouselHtml(sd);
   const ex = $('#dExpImg'); if (ex && m && W.fit[sd]?.shown) scheduleExplodedThumb(sd); // v16.4: offscreen exploded snapshot deferred until after the fit screen is painted
   if (animate) for (const id of ['#dSurfBody', '#dSupportBody']) { const el = $(id); if (el) countUp(el); }
@@ -484,7 +510,8 @@ function scheduleExplodedThumb(sd) {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
 }
 function prefetchOthers(sd) {
-  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) fitSummary(A, o, studioCust(), studioOrder()).then(f => { if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {});
+  for (const o of SIDES.filter(x => x !== sd && A.state.feet[x] && !W.fit[x]?.m)) { const fitKey=A.fitGateKey(o); fitSummary(A, o, studioCust(), studioOrder()).then(f => {
+    A.recordDisplayedFit(o,fitKey,f?.m ? {m:f.m} : null,f?.kind); if (f?.m && !W.fit[o]?.m) { W.fit[o] = { m: f.m, grid: f.grid, kind: f.kind, sections: f.sections }; const m = f.src?.res ? engineMeta(f.src.res) : null; if (m) W.engineMeta[o] = m; if (W.step === 4) fillDash(false); refreshReport(); } }).catch(() => {}); }
 }
 
 // v17.0 H1: clear engine error banner (Retry + Set API Key on 401). The in-app preview stays labelled as a preview and the official PDF is blocked.
@@ -519,14 +546,49 @@ window.addEventListener('fx-engine-state', () => { renderEngineBanner(); refresh
 // v17.0 H1: after a key is saved, always ask the engine again while the fit is a preview (the key hook clears the failure list first, so don't rely on it)
 window.addEventListener('fx-engine-retry', () => { if (Object.keys(engineFailures()).length || SIDES.some(sd => W.fit[sd]?.kind === 'app')) retryEngine(); });
 onEngineKeySaved(() => { clearFit3DCache(); });
+function finalizeFit() {
+  A.ensureFitGate();
+  const f=A.currentFitGate();
+  if (!f.ok) { syncFitGate(); A.toast(f.reason,4500); return; }
+  go(5);
+}
+function syncFitGate() {
+  if (W.done || W.step !== 4) return;
+  const f=A.currentFitGate();
+  for (const b of $$('#s-wiz #wzNext, #s-wiz [data-export]')) {
+    b.disabled=!f.ok;
+    b.setAttribute('aria-disabled',String(!f.ok));
+    b.classList.toggle('v21-locked',!f.ok);
+  }
+  const box=$('#wzFitLock');
+  if (box) {
+    const p=window.__fixiV21Print;
+    const rescan=f.failures.filter(x=>x.side).map(x=>x.side).join(',');
+    const html=f.ok ? '' : '<div class="v21-engine-banner v21-fit-lock" role="status"><b>' + esc(f.reason) + '</b>' +
+      (f.pending || (p && p.pending) ? '' : '<div class="v21-rescan-acts">' + (rescan ? '<button type="button" class="btn primary" data-fit-rescan="' + rescan + '">Rescan</button>' : '') +
+      (f.failures.some(x=>x.retry) ? '<button type="button" class="btn ghost" data-fit-retry>Try again</button>' : '') +
+      '<button type="button" class="btn ghost" data-fit-senior>Save for senior check</button></div>') + '</div>';
+    if (box._html!==html) { box.innerHTML=html; box._html=html; }
+  }
+}
+function beginWizardPrintCheck() {
+  setTimeout(() => {
+    if (!W.done && (W.step === 4 || W.step === 5)) {
+      A.startProductionCheck(false);
+      A.updateWizardPrintCheck();
+    }
+  },0);
+}
 function bind3() {
+  beginWizardPrintCheck();
+  syncFitGate();
   const host = $('#wzF3d');
   prefetchOthers(curSide()); // v16.1: fetch the other foot in parallel so both sets of numbers arrive together
   mountFit3D(host, { A, sides: SIDES, side: curSide(), contact: W.res, onSide: sd => { W.side = sd; fillDash(true); },
     onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; engRaw(sd, r); },
     onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
     onFit: (sd, d) => { const first = W.fit[sd]?.shown !== true; W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, first); prefetchOthers(sd); },
-    customer: studioCust(), order: studioOrder() });
+    customer: studioCust(), order: studioOrder(), gateFit: true });
   W.side = curSide(); phoneFit(true); fillDash(true); renderEngineBanner();
   $$('[data-car]').forEach(b => b.onclick = () => { const n = W.fit[curSide()]?.sections?.length || 5; W.car = ((W.car ?? 1) + +b.dataset.car + n) % n; carouselHtml(curSide()); });
   const sl = $('[data-section]'); if (sl) sl.addEventListener('input', () => { $('#dSecPct').textContent = sl.value + '%'; });
@@ -542,7 +604,7 @@ function bind3() {
         onEngine: (sd, r) => { const m = engineMeta(r); if (m) W.engineMeta[sd] = m; engRaw(sd, r); },
         onExplode: on => { const b = $('[data-explode-btn]'); if (b) b.textContent = on ? 'Collapse layers' : 'Explode layers'; },
         onFit: (sd, d) => { W.fit[sd] = { ...W.fit[sd], ...d, shown: true }; refreshFit(sd, false); const st2 = $('#dReliefStatus'); if (st2) st2.textContent = ''; },
-        customer: studioCust(), order: studioOrder() });
+        customer: studioCust(), order: studioOrder(), gateFit: true });
     };
     const body = $('#dReliefBody'); if (!body) return;
     body.querySelectorAll('[data-rel-toggle]').forEach(btn => btn.onclick = () => {
@@ -565,10 +627,10 @@ function bind3() {
     if (NAV_TARGET[k]) { const t = $('#' + NAV_TARGET[k]); t?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' }); t?.classList.remove('d-flash'); void t?.offsetWidth; t?.classList.add('d-flash'); }
     else if (k === 'report') openReport(reportCtx()); else panelSheet(k); });
   $$('[data-auto]').forEach(b => b.onclick = () => { intake().staff = {}; intake().support_level = null; W.engineMeta = {}; W.fit = {}; A.toast('Auto-optimize ✓ – back to the automatic design'); render(); });
-  $$('[data-export]').forEach(b => b.onclick = () => go(5));
+  $$('[data-export]').forEach(b => b.onclick = () => finalizeFit());
   $$('[data-report]').forEach(b => b.onclick = () => openReport(reportCtx()));
   $('#wzBack').onclick = () => go(3);
-  $('#wzNext').onclick = () => go(5);
+  $('#wzNext').onclick = () => finalizeFit();
   $('#wzSenior').onclick = () => create(false);
   if (W.openAdjust) { W.openAdjust = false; panelSheet('adjust'); }
 }
@@ -591,7 +653,7 @@ function panelSheet(k) {
     return;
   }
   if (k === 'compare') {
-    const rows = [['Fit match', x => pct1(W.fit[x]?.m?.fitMatch)], ['Total contact area', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...ZONES.map(([z, n]) => [n + ' gap', x => { const c = W.fit[x]?.m?.zones.find(y => y.key === z); return c ? c.mm.toFixed(1) + ' mm' : '–'; }]), ['Peak load (simulated)', x => { const s = simOf(x); return s ? s.peak + ' kPa' : '–'; }], ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']];
+    const rows = [['Fit match', x => pct1(displayWizardFit(x)?.m?.fitMatch)], ['Total contact area', x => pct1(W.fit[x]?.m?.contact)], ['Support coverage', x => pct1(W.fit[x]?.m?.support)], ['Needs a check', x => pct1(W.fit[x]?.m?.bands?.[3])], ...(zonesHaveEngine() ? CALL_ORDER : ZONES).map(([z, n]) => [n + ' gap', x => { const c = displayWizardFit(x)?.m?.zones.find(y => y.key === z); return c ? gapText(c.mm) : '—'; }]), ['Peak load (simulated)', x => { const s = simOf(x); return s ? s.peak + ' kPa' : '–'; }], ['Heel cup', x => W.engineMeta[x]?.heel_cup_depth_mm != null ? (+W.engineMeta[x].heel_cup_depth_mm).toFixed(1) + ' mm' : '–']];
     studioSheet('compare'); A.sheet('<div class="fx-sheet"><h3>Comparison · left vs right</h3><table class="fs-tab"><tr><th></th>' + showSides(sides).map(x => '<th>' + sideName(x) + '</th>').join('') + '</tr>' + rows.map(([t, f]) => '<tr><td>' + t + '</td>' + showSides(sides).map(x => '<td>' + f(x) + '</td>').join('') + '</tr>').join('') + '</table></div>');
     return;
   }
@@ -611,25 +673,46 @@ function sandalOptions() {
     '<div><b>Name / logo on</b>' + chips('textPlace', [['footbed', 'Footbed'], ['side', 'Side']]) + '<small class="wz-note">Note: the print engine still puts the text under the sole for now.</small></div></div>';
 }
 function priceAndSku() { const s = A.state, p = s.product; let total = null; try { total = A.priceLines(A.currentSpec()).reduce((a, l) => a + (+l[1] || 0), 0); } catch {}
-  const size = W.cat === 'sandal' ? (W.sandal.size || '') : (() => { try { return String(A.sizeFromLength(Math.max(...SIDES.map(x => s.feet[x]?.length || 0))).eu); } catch { return ''; } })();
+  const size = W.cat === 'sandal' ? (W.sandal.size || A.wizardSkuSize()) : A.wizardSkuSize();
   const sku = ['FX', W.cat === 'sandal' ? 'SAN' : 'INS', p.id.toUpperCase().replace(/[^A-Z0-9]/g, ''), size ? 'EU' + size : null, W.cat === 'sandal' ? String(W.sandal.soleColor || '').replace('#', '').slice(0, 6).toUpperCase() : null, W.cat === 'sandal' && W.sandal.soleThickness && W.sandal.soleThickness !== 'standard' ? W.sandal.soleThickness.toUpperCase() : null].filter(Boolean).join('-');
   return { total, sku, size }; }
 /* ---------- 4. approve & print ---------- */
 function step4() {
-  const s = A.state, sides = SIDES.filter(x => s.feet[x]), fits = sides.map(sd => W.fit[sd]?.m?.fitMatch).filter(v => v != null);
+  const s = A.state, sides = SIDES.filter(x => s.feet[x]), fits = sides.map(sd => displayWizardFit(sd)?.m?.fitMatch).filter(v => v != null);
   const worstFit = fits.length ? Math.min(...fits) : null, v = worstFit != null ? verdictOf(worstFit) : plainVerdict(Math.min(...sides.map(sd => W.res[sd]?.score ?? 100)));
   const prods = A.R.PRODUCTS.filter(p => catOfP(p) === W.cat && A.R.CATALOG.includes(p.id)), name = cleanName(W.cust?.name);
   return '<h2 class="wz-h">Export STL</h2><p class="wz-sub">Check the summary, then send it to the printer.</p>' +
     '<div class="card wz-card wz-sum glow"><div><small>Customer</small><b>' + esc(W.cust?.name) + '</b></div><div><small>Product</small><b>' + esc(s.product?.name) + '</b></div><div><small>Type</small><b>' + (W.cat === 'sandal' ? 'Sandals & flip-flops' : 'Insoles') + '</b></div><div><small>Feet</small><b>' + showSides(sides).map(sideName).join(' + ') + '</b></div>' + (() => { const q = priceAndSku(); return '<div><small>Price</small><b>' + (q.total != null ? '₱' + q.total.toLocaleString('en-PH') : '–') + '</b></div><div><small>SKU</small><b class="wz-sku">' + esc(q.sku) + '</b></div>'; })() + (W.cat === 'sandal' ? '<div><small>Size · thickness</small><b>EU ' + esc(W.sandal.size) + ' · ' + esc(W.sandal.soleThickness) + '</b></div>' : '') +
-    '<div><small>Fit</small><b class="wz-' + v.cls + '-t">' + v.text + (worstFit != null ? ' · ' + showSides(sides).map(sd => sd + ' ' + pct1(W.fit[sd]?.m?.fitMatch)).join(' / ') : '') + '</b></div><div><small>' + (W.cat === 'sandal' ? 'Text on ' + (W.sandal.textPlace === 'side' ? 'side' : 'footbed') : 'Text under heel') + '</small><b>FIXIFOOT' + (W.showName ? ' · ' + esc(name) : '') + ' · L/R · order no.</b></div></div>' +
+    '<div><small>Fit</small><b class="wz-' + v.cls + '-t">' + v.text + (worstFit != null ? ' · ' + showSides(sides).map(sd => sd + ' ' + pct1(displayWizardFit(sd)?.m?.fitMatch)).join(' / ') : '') + '</b></div><div><small>' + (W.cat === 'sandal' ? 'Text on ' + (W.sandal.textPlace === 'side' ? 'side' : 'footbed') : 'Text under heel') + '</small><b>FIXIFOOT' + (W.showName ? ' · ' + esc(name) : '') + ' · L/R · order no.</b></div></div>' +
     '<div class="card wz-card glow"><b>Product</b><div class="wz-chips">' + prods.map(p => '<button class="wz-chip ' + (s.product?.id === p.id ? 'on' : '') + '" data-pid="' + p.id + '">' + esc(p.name.replace(/^Fixifoot /, '')) + '</button>').join('') + '</div>' +
       (W.cat === 'sandal' ? sandalOptions() : '') +
       '<div class="wz-text"><label class="switch"><input type="checkbox" id="wzNameOn" ' + (W.showName ? 'checked' : '') + '> Add name under the heel: <b>' + esc(name || '–') + '</b></label></div></div>' +
     (v.cls === 'bad' ? '<p class="wz-warn wz-bad">⚠ The fit needs a check. Look at the scan first, or save it for a senior check.</p>' : '') +
-    '<div class="fs-cta"><button class="btn ghost big" id="wzBack">←</button><button class="btn primary big fs-go" id="wzNext">✓ Approve &amp; send to print</button></div><button class="btn ghost wz-link" id="wzSenior">Save for senior check instead</button>';
+    '<div class="card wz-card glow" id="wzPrintCheck"></div>' +
+    '<div class="fs-cta"><button class="btn ghost big" id="wzBack">←</button><button class="btn primary big fs-go" id="wzNext" disabled aria-disabled="true">' + (W.recheck ? 'Save print check to ' + esc(W.recheck.oid) : '✓ Approve &amp; send to print') + '</button></div>' + (W.recheck ? '' : '<button class="btn ghost wz-link" id="wzSenior">Save for senior check instead</button>');
+}
+export function startRecheck(c,o) {
+  reset();
+  W.cat = A.state.product && A.state.product.kind !== 'insole' ? 'sandal' : 'insole';
+  W.cust = { id:c.id, name:c.name, phone:c.phone || '' };
+  W.recheck = { cid:c.id, oid:o.id };
+  const w=o.wf || {};
+  W.intake={ shoe_type:'casual', weight_kg:null, support_level:null, staff:{}, ...(w.intake || {}) };
+  const savedJob=Object.values(o.engineJob?.jobs || {}).find(j=>j?.shoe != null);
+  if (w.intake?.shoe_size == null && savedJob) { W.intake.shoe_size=savedJob.shoe; W.intake.size_system='eu'; }
+  W.sug=w.rxSuggested || {};
+  const sides=o.sides?.length ? o.sides : ['L','R'];
+  const ready=sides.every(s=>A.state.feet?.[s]?.source==='file' && A.state.rawScans?.[s]?.geo);
+  W.step=ready ? 5 : 3;
+  if (!ready) { A.state.feet={}; A.state.uploaded={}; }
+  A.state.pendingRescan=[];
+  render();
 }
 function bind4() {
-  $('#wzBack').onclick = () => go(4); $('#wzNext').onclick = () => create(true); $('#wzSenior').onclick = () => create(false);
+  $('#wzBack').onclick = () => go(4); $('#wzNext').onclick = () => create(true);
+  if ($('#wzSenior')) $('#wzSenior').onclick = () => create(false);
+  beginWizardPrintCheck();
+  A.updateWizardPrintCheck();
   $$('[data-pid]').forEach(b => b.onclick = () => { const p = A.R.PRODUCTS.find(x => x.id === b.dataset.pid); A.state.product = p; A.state.color = p.colors?.[0]; A.state.design = null; W.res = {}; W.fit = {}; analyse(); render(); });
   $('#wzNameOn').onchange = e => { W.showName = e.target.checked; render(); };
   $$('[data-so]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.so.split('|'); W.sandal[k] = v; if (k === 'soleColor') A.state.color = v; if (k === 'strapColor') A.state.strapColor = v; render(); });
@@ -637,7 +720,23 @@ function bind4() {
 }
 
 async function create(approve) {
-  if (W.busy) return; W.busy = true;
+  if (W.busy) return;
+  const initial = approve ? A.currentProductionCheck() : null;
+  if (approve && !initial.ok) {
+    A.updateWizardPrintCheck();
+    A.toast(initial.reason || 'Printing is locked until the engine print check passes.',4500);
+    return;
+  }
+  if (W.recheck) {
+    if (approve && A.attachCurrentCheck(W.recheck.cid,W.recheck.oid)) {
+      const oid=W.recheck.oid; W.recheck=null;
+      reset(); freshState(); A.state.wfExtra=null;
+      A.show('s-prod');
+      A.toast('Print check saved to order ' + oid + '.');
+    }
+    return;
+  }
+  W.busy = true;
   // v15.9: engine metadata for BOTH feet, even if staff opened only one side's 3D view (uses the cached engine result or fetches it)
   if (W.cat !== 'sandal') { try {
     const sides0 = SIDES.filter(x => A.state.feet[x]), cust0 = { id: W.cust?.id || null, name: W.cust?.name || null };
@@ -649,6 +748,13 @@ async function create(approve) {
   } catch (e) { console.warn('engine meta both sides', e); } }
   try {
     const s = A.state, sides = SIDES.filter(x => s.feet[x]); ensureProductDefault();
+    if (approve) {
+      const current=A.currentProductionCheck();
+      if (!current.ok || JSON.stringify(current.jobs)!==JSON.stringify(initial.jobs)) {
+        A.updateWizardPrintCheck();
+        throw new Error(current.reason || 'The print check changed. Check the order again before sending to print.');
+      }
+    }
     if (W.cust?.isNew) { A.saveCurrentCustomer(W.cust.name, W.cust.phone || '', ''); W.cust.id = s.customerId; W.cust.isNew = false; }
     else if (W.cust?.id) s.customerId = W.cust.id;
     const at = new Date().toISOString(), by = A.staffName?.() || 'Staff';
@@ -660,15 +766,18 @@ async function create(approve) {
     // v15.8: keep the intake on the customer too (settings.intake; additive)
     try { const list = A.crmAll(), cc = list.find(x => x.id === s.customerId); if (cc) { const it = intake(); cc.settings = { ...(cc.settings || {}), intake: { shoe_type: it.shoe_type, weight_kg: it.weight_kg ?? null, shoe_size: it.shoe_size ?? null, size_system: it.shoe_size ? (it.size_system || 'eu') : null, at: at } }; A.crmSave(list); if (A.cloudOn?.() && cc.cloud !== false) A.cloudJob?.('intake', () => A.saveCustomerCloud(cc)) ; } } catch (e) { console.warn('intake save', e); }
     const f = P.find(s.customerId, id);
-    if (f?.o) P.moveStage(f.c, f.o, approve ? 'manufacture' : 'validation', approve ? 'approved in simple flow' : 'sent for senior check');
+    if (f?.o) {
+      const moved=P.moveStage(f.c, f.o, approve ? 'manufacture' : 'validation', approve ? 'approved in simple flow' : 'sent for senior check');
+      if (moved?.blocked) { W.done={id,approve:false,stls:[]}; W.stls=stls; render(); return; }
+    }
     W.done = { id, approve, stls: stls.map(x => x.name) }; W.stls = stls; render(); window.scrollTo(0, 0);
   } catch (e) { console.warn(e); A.toast('Could not create the order: ' + e.message, 5000); }
   finally { W.busy = false; }
 }
 function fitForOrder(at) {
-  const ks = SIDES.filter(sd => W.fit[sd]?.m); if (!ks.length) return {};
-  return { fit: Object.fromEntries(ks.map(sd => { const m = W.fit[sd].m; return [sd, { fitMatch: m.fitMatch, contact: m.contact, support: m.support, bands: m.bands, planned: m.planned, pressing: m.pressing, zones: m.zones.map(c => ({ key: c.key, name: c.name, mm: c.mm, okPct: c.okPct, redPct: c.redPct })), recs: m.recs, source: W.fit[sd].kind, at, method: 'foot-to-insole distance (engine aligned pair) minus top cover; bands 0.5/1.0/1.5 mm' }]; })),
-    fitMap: Object.fromEntries(ks.filter(sd => W.fit[sd].grid).map(sd => [sd, W.fit[sd].grid])) };
+  const ks = SIDES.filter(sd => displayWizardFit(sd)?.m); if (!ks.length) return {};
+  return { fit: Object.fromEntries(ks.map(sd => { const m = displayWizardFit(sd).m; return [sd, { fitMatch: m.fitMatch, contact: m.contact, support: m.support, bands: m.bands, planned: m.planned, pressing: m.pressing, zones: m.zones.map(c => ({ key: c.key, name: c.name, mm: c.mm, okPct: c.okPct, redPct: c.redPct })), recs: m.recs, source: W.fit[sd]?.kind || (m.fitSource === 'engine' ? 'engine' : null), at, method: 'foot-to-insole distance (engine aligned pair) minus top cover; bands 0.5/1.0/1.5 mm' }]; })),
+    fitMap: Object.fromEntries(ks.filter(sd => W.fit[sd]?.grid).map(sd => [sd, W.fit[sd].grid])) };
 }
 function doneHtml() {
   const d = W.done;
@@ -678,6 +787,6 @@ function doneHtml() {
 }
 function bindDone() {
   $('#wzAgain').onclick = async () => { reset(); freshState(); try { await window.__fixiClearSession?.(); } catch (e) {} render(); }; // v21: next customer clears the saved session
-  $('#wzFiles').onclick = () => (W.stls || []).forEach((s, i) => setTimeout(() => A.download(s.name, s.data, 'model/stl'), i * 400));
+  $('#wzFiles').onclick = () => { if (!W.done?.approve) { A.toast('These files are waiting for a senior check.',4000); return; } (W.stls || []).forEach((s, i) => setTimeout(() => A.download(s.name, s.data, 'model/stl'), i * 400)); };
   $('#wzOrders').onclick = () => { A.show('s-prod'); setTimeout(() => $('#pdTabs [data-t=board]')?.click(), 50); };
 }

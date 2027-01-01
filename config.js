@@ -6,3 +6,6 @@ window.FIXI_PRICES = { default: 39900 };
 // v17.0: live engine tunnel (compact=1).
 window.FIXI_ENGINE_URL = 'https://engine-45-77-172-212.sslip.io';
 window.FIXI_CLOUD = { url: 'https://kbeplmkinzynpelatzqs.supabase.co', anonKey: 'sb_publishable_GWSLxUru_43lGSV8kICT_A_vvWt3ayJ' };
+
+// Minimum Overall fit (%) required for each foot before confirming or sending an insole to production.
+window.FIT_MIN_PCT = 90;

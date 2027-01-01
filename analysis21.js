@@ -1,7 +1,10 @@
+import { engineFitFields, engineFitBlock, FIT_FIELDS } from './engine-fit.js';
+import { hasFitBelowThreshold, isFitBelowThreshold } from './production-gate.js';
 // v21: ask the engine for pair/single diagnostics when the customer reaches the foot assessment.
 // Real engine data only: if the engine is unreachable or sends no diagnostics, nothing new is shown.
 // v21.1: after a 2xx analysis, run POST /run per scanned foot and GET /jobs/{job_id}/verify; the order gate uses the verify result.
 import { engineUrl, engineKeyHeaders } from './engine.js';
+import { fetchEngineWithRetry } from './engine-retry.js';
 
 const TIMEOUT_MS = 60000;
 const RUN_TIMEOUT_MS = 180000;
@@ -28,21 +31,59 @@ export function setAnalysisOverride(kind, on = true) { overrides = { ...override
 export function resetAnalysisOverrides() { overrides = { side: false, orientation: false }; sideChoice = {}; lastKey = null; }
 export function analysisOverrides() { return { ...overrides }; }
 
-async function post(path, fd, timeout = TIMEOUT_MS) {
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeout);
+async function request(method, path, fd, timeout, external = null) {
+  const ac = new AbortController();
+  let t = setTimeout(() => ac.abort(), timeout);
+  const abort = () => ac.abort();
+  if (external) {
+    if (external.aborted) ac.abort();
+    else external.addEventListener('abort', abort, { once: true });
+  }
   try {
-    const r = await fetch(engineUrl() + path, { method: 'POST', body: fd, signal: ac.signal, headers: engineKeyHeaders() });
+    const init = method === 'POST'
+      ? { method, body: fd, signal: ac.signal, headers: engineKeyHeaders() }
+      : { method, signal: ac.signal, cache: 'no-store', headers: engineKeyHeaders() };
+    const r = await fetchEngineWithRetry(engineUrl() + path, init, {
+      onWait: () => clearTimeout(t),
+      onResume: () => { clearTimeout(t); t = setTimeout(() => ac.abort(), timeout); }
+    });
     let j = null; try { j = await r.json(); } catch {}
     return { status: r.status, json: j };
-  } finally { clearTimeout(t); }
+  } finally {
+    clearTimeout(t);
+    external?.removeEventListener('abort', abort);
+  }
 }
-async function get(path, timeout = TIMEOUT_MS) {
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeout);
-  try {
-    const r = await fetch(engineUrl() + path, { method: 'GET', signal: ac.signal, cache: 'no-store', headers: engineKeyHeaders() });
-    let j = null; try { j = await r.json(); } catch {}
-    return { status: r.status, json: j };
-  } finally { clearTimeout(t); }
+const post = (path, fd, timeout = TIMEOUT_MS, external = null) => request('POST', path, fd, timeout, external);
+const get = (path, timeout = TIMEOUT_MS, external = null) => request('GET', path, null, timeout, external);
+
+let runProvider = null, runContext = null, runAbort = null, changeTimer = null;
+export function setRunRequestProvider(fn) { runProvider = fn; }
+function cancelRunRequests() {
+  clearTimeout(changeTimer); changeTimer = null;
+  runAbort?.abort(); runAbort = null;
+}
+function configFor(c) {
+  if (!runProvider) return null;
+  return runProvider(c.sides);
+}
+function currentContext() {
+  const c = runContext;
+  return c && c.seq === window.__fixiV21Seq && window.__fixiV21Analysis === c.analysis ? c : null;
+}
+function lockOrderButtons() {
+  for (const id of ['orderBtn', 'sendBtn']) {
+    const b = document.querySelector('#' + id);
+    if (b) b.disabled = true;
+  }
+}
+export function runSettingsStale() {
+  if (!runProvider) return false;
+  const p = window.__fixiV21Print;
+  if (!p) return false;
+  const cfg = runProvider(p.sides || []);
+  if (p.waitingForModel) return !!cfg;
+  return !cfg || JSON.stringify(cfg) !== JSON.stringify(p.config ?? null);
 }
 
 const has = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
@@ -58,17 +99,39 @@ function sideUnreliable(analysis, s, sides) {
   const one = j.side_warning ?? j.diagnostics?.side_warning;
   return typeof one === 'string' && /could not be (determined|confirmed)/i.test(one);
 }
-async function runPrintChecks(files, sides, seq, analysis) {
-  const out = { pending: false, sides, feet: {}, legacy: false, seq };
+async function runPrintChecks(files, sides, seq, analysis, cfg = null, incompleteOverrides = [], retained = {}) {
+  const out = { pending: false, sides, feet: { ...retained }, legacy: false, seq };
+  if (cfg) out.config = cfg;
+  runAbort = new AbortController();
+  const signal = runAbort.signal;
   for (const s of sides) {
+    if (seq !== window.__fixiV21Seq || signal.aborted) break;
+    if (retained[s]) continue;
     const foot = { side: s };
     try {
       const fd = new FormData(); fd.append('file', files[s], s.toLowerCase() + '.stl');
       const ch = sideChoice[s];
       fd.append('side', ch ? ch.side : (sideUnreliable(analysis, s, sides) ? 'auto' : s));
       if (ch?.override) fd.append('allow_side_override', 'true');
+      if (analysis?.overrides?.orientation) fd.append('allow_orientation_override', 'true');
       foot.sentSide = ch ? ch.side : (sideUnreliable(analysis, s, sides) ? 'auto' : s);
-      const r = await post('/run', fd, RUN_TIMEOUT_MS);
+      if (incompleteOverrides.includes(s)) {
+        fd.append('staff_override_incomplete', 'true');
+        foot.incompleteOverrideSent = true;
+      }
+      const q = cfg?.[s];
+      if (q) {
+        fd.append('rx', JSON.stringify(q.rx));
+        if (q.shoe != null) fd.append('shoe', String(q.shoe));
+        fd.append('length_mode', q.length_mode || 'full');
+        fd.append('product_type', q.product_type || 'insole');
+        if (q.patient_info) fd.append('patient_info', JSON.stringify(q.patient_info));
+        foot.model = q.model;
+        foot.shoe = q.shoe ?? null;
+        foot.rx = q.rx;
+      }
+      const r = await post('/run', fd, RUN_TIMEOUT_MS, signal);
+      if (seq !== window.__fixiV21Seq || signal.aborted) break;
       foot.runStatus = r.status; foot.run = r.json;
       const j = r.json;
       if (r.status >= 200 && r.status < 300 && (has(j, 'print_ok') || has(j, 'order_ok'))) {
@@ -82,7 +145,8 @@ async function runPrintChecks(files, sides, seq, analysis) {
           foot.verify = compactRun(j);
           foot.verifyPrintOk = j.print_ok === true;
         } else if (foot.job_id) {
-          const v = await get('/jobs/' + encodeURIComponent(foot.job_id) + '/verify');
+          const v = await get('/jobs/' + encodeURIComponent(foot.job_id) + '/verify', TIMEOUT_MS, signal);
+          if (seq !== window.__fixiV21Seq || signal.aborted) break;
           foot.verifyStatus = v.status; foot.verify = v.json;
           if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
             foot.verifyPrintOk = v.json.print_ok === true;
@@ -94,6 +158,8 @@ async function runPrintChecks(files, sides, seq, analysis) {
         foot.legacy = true; // 2xx /run without a print_ok field: older engine
       }
     } catch (e) { foot.runStatus = 0; foot.error = String(e?.name || e); }
+    if (seq !== window.__fixiV21Seq || signal.aborted) break;
+    captureModelFields(foot);
     out.feet[s] = foot;
   }
   out.legacy = sides.length > 0 && sides.every(s => out.feet[s]?.legacy);
@@ -123,14 +189,98 @@ export function isSlicingReason(r) {
   );
 }
 const hasCheck = f => !!f && (ok2(f.verifyStatus) || (f.fromRun === true && f.verifyStatus === undefined && ok2(f.runStatus)));
+export function reasonText(r) {
+  if (typeof r === 'string') return r;
+  if (!r || typeof r !== 'object') return '';
+  const parts = [];
+  for (const k of ['code', 'reason', 'error', 'type', 'message', 'detail', 'description']) {
+    if (typeof r[k] === 'string' && r[k] && !parts.includes(r[k])) parts.push(r[k]);
+    else if (r[k] && typeof r[k] === 'object') {
+      const t = reasonText(r[k]); if (t && !parts.includes(t)) parts.push(t);
+    }
+  }
+  for (const [k, v] of Object.entries(r)) {
+    if (typeof v === 'number' && /contact|percent|pct/i.test(k)) parts.push(k.replace(/_/g, ' ') + ': ' + v);
+  }
+  return parts.join(' — ');
+}
+function indicatesIncomplete(v) {
+  if (typeof v === 'string') return /incomplete[_ -]scan/i.test(v);
+  if (Array.isArray(v)) return v.some(indicatesIncomplete);
+  if (v && typeof v === 'object') return ['code', 'status', 'reason', 'error', 'type', 'id', 'message', 'detail'].some(k => indicatesIncomplete(v[k]));
+  return false;
+}
+export function scanQuality(f) {
+  if (!f) return null;
+  for (const j of [f.verify, f.run, f]) {
+    if (j?.scan_quality && typeof j.scan_quality === 'object') return j.scan_quality;
+  }
+  return null;
+}
+export function incompleteOverridden(f) {
+  const q = scanQuality(f);
+  return !!f?.incompleteOverrideSent && q?.override_used === true;
+}
+export function isIncompleteReason(r) { return indicatesIncomplete(r); }
+export function incompleteScanDetails(f) {
+  if (!f || incompleteOverridden(f)) return [];
+  const out = [];
+  const add = v => { const t = reasonText(v); if (t && !out.includes(t)) out.push(t); };
+  let found = false;
+  const q = scanQuality(f);
+  if (q && q.status && q.status !== 'ok') {
+    found = true;
+    add(q.status === 'incomplete_scan_suspected' ? 'Suspected incomplete scan' : 'Incomplete scan');
+    const pc = v => typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 10) / 10) + '%' : 'not reported';
+    add('Contact: ' + pc(q.contact_pct) + ' · Heel contact: ' + pc(q.heel_contact_pct));
+  }
+  for (const j of [f.run, f.verify, f]) {
+    if (!j || typeof j !== 'object') continue;
+    if (j !== f && j.incomplete_scan) {
+      found = true; add(j === f ? '' : 'incomplete_scan');
+      if (typeof j.incomplete_scan !== 'boolean') add(j.incomplete_scan);
+    }
+    const pg = j.print_gate && typeof j.print_gate === 'object' ? j.print_gate : null;
+    if (pg?.incomplete_scan) { found = true; add('incomplete_scan'); add(pg.incomplete_scan); }
+    for (const v of [j.reason, j.reasons, j.error, j.detail, j.code, pg?.reasons, pg?.code, pg?.reason]) {
+      for (const x of Array.isArray(v) ? v : [v]) {
+        if (indicatesIncomplete(x)) {
+          found = true;
+          const t = reasonText(x);
+          if (!q || !/^incomplete_scan(?:_suspected)?$/i.test(t)) add(x);
+        }
+      }
+    }
+  }
+  return found ? out : [];
+}
+function captureModelFields(f) {
+  for (const k of ['model_requested', 'model_generated', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review']) {
+    if (has(f.verify, k) && f.verify[k] !== undefined) f[k] = f.verify[k];
+    else if (has(f.run, k) && f.run[k] !== undefined) f[k] = f.run[k];
+  }
+}
+export function modelMismatch(f, chosen = f?.model) {
+  if (!f) return null;
+  const generated = f.verify?.model_generated ?? f.run?.model_generated ?? f.model_generated;
+  if (generated == null || generated === '') return { generated: null, chosen, missing: true };
+  for (const src of [f.verify, f.run]) {
+    if (has(src, 'model_generated') && src.model_generated != null && src.model_generated !== '' && src.model_generated !== chosen) {
+      return { generated: src.model_generated, chosen };
+    }
+  }
+  if (generated !== chosen) return { generated, chosen };
+  return null;
+}
 export function footGateOk(f) {
   if (!f || !ok2(f.runStatus) || !hasCheck(f) || !f.verify || typeof f.verify !== 'object') return false;
+  if (modelMismatch(f) || incompleteScanDetails(f).length || hasFitBelowThreshold(f) || engineFitBlock(f.side || '', engineFitFields(f))) return false;
   const v = f.verify;
   const resp = v;
   if (has(resp, 'order_ok')) {
     if (resp.order_ok !== true) return false;
     const reasons = Array.isArray(v.print_gate?.reasons) ? v.print_gate.reasons : [];
-    return !reasons.some(r => !isSlicingReason(r));
+    return !reasons.some(r => !isSlicingReason(r) && !(incompleteOverridden(f) && indicatesIncomplete(r)));
   }
   return v.print_ok === true;
 }
@@ -138,6 +288,100 @@ function slicingPending(f) {
   if (!f || f.legacy || !f.job_id || !hasCheck(f)) return false;
   const status = sliceStatus(f);
   return status === 'pending' || status === 'queued';
+}
+function mergeBackgroundVerification(f, v) {
+  const before = footGateOk(f);
+  const beforeInfo = JSON.stringify([f.verify?.gcode_needs_review, f.verify?.scan_quality, ...FIT_FIELDS.map(k=>f.verify?.[k])]);
+  const next = { ...f.verify };
+  for (const k of ['slice_status','queue_position','gcode_ok','print_time_min','filament_g','gcode_url','gcode_warnings','gcode_reasons','print_ok','model','model_requested', 'model_generated','incomplete_scan','heel_cup_mm','scan_quality','gcode_needs_review']) {
+    if (has(v, k)) next[k] = v[k];
+  }
+  for (const k of FIT_FIELDS) if (has(v,k) && v[k] !== undefined) next[k]=v[k];
+  if (Array.isArray(v.print_gate_reasons)) {
+    const blocking=v.print_gate_reasons.filter(r=>!isSlicingReason(r));
+    if (blocking.length) {
+      const old=next.print_gate && typeof next.print_gate==='object' ? next.print_gate : {};
+      const reasons=[...(Array.isArray(old.reasons)?old.reasons:[])];
+      for(const r of blocking) if(!reasons.some(x=>reasonText(x)===reasonText(r))) reasons.push(r);
+      next.print_gate={...old,reasons};
+      const oldFoot=f.print_gate && typeof f.print_gate==='object' ? f.print_gate : {};
+      const footReasons=[...(Array.isArray(oldFoot.reasons)?oldFoot.reasons:[])];
+      for(const r of blocking) if(!footReasons.some(x=>reasonText(x)===reasonText(r))) footReasons.push(r);
+      f.print_gate={...oldFoot,reasons:footReasons};
+    }
+  }
+  f.verify = next;
+  if (incompleteScanDetails({ verify: v }).length) {
+    next.reasons = Array.isArray(v.reasons) ? v.reasons : next.reasons;
+    if (typeof v.reason === 'string') next.reason = v.reason;
+    if (v.code) next.code = v.code;
+    if (v.detail) next.detail = v.detail;
+    if (v.error && typeof v.error !== 'undefined') next.error = v.error;
+    const old = f.print_gate && typeof f.print_gate === 'object' ? f.print_gate : {};
+    const reasons = [...(Array.isArray(old.reasons) ? old.reasons : [])];
+    for (const r of incompleteScanDetails({ verify: v })) {
+      if (!reasons.some(x => reasonText(x) === r)) reasons.push(r);
+    }
+    f.print_gate = { ...old, reasons, incomplete_scan: true };
+  }
+  if (has(v, 'order_ok')) {
+    // A later verification can close the gate, but cannot open a gate that the run rejected.
+    next.order_ok = f.verify.order_ok === false ? false : v.order_ok;
+  }
+  if (v.print_gate && typeof v.print_gate === 'object' && Array.isArray(v.print_gate.reasons)) {
+    const reasons = [...(Array.isArray(next.print_gate?.reasons) ? next.print_gate.reasons : [])];
+    for (const r of v.print_gate.reasons) {
+      if (!isSlicingReason(r) && !reasons.some(x => reasonText(x) === reasonText(r))) reasons.push(r);
+    }
+    next.print_gate = { ...(next.print_gate || {}), reasons };
+  }
+  if (v.print_gate && isFitBelowThreshold(v.print_gate.reasons)) {
+    const old = f.print_gate && typeof f.print_gate === 'object' ? f.print_gate : {};
+    const reasons = [...(Array.isArray(old.reasons) ? old.reasons : [])];
+    for (const r of v.print_gate.reasons) if (isFitBelowThreshold(r) && !reasons.some(x => reasonText(x) === reasonText(r))) reasons.push(r);
+    f.print_gate = { ...old, reasons };
+  }
+  if (v.fit_below_threshold === true) next.fit_below_threshold = true;
+  captureModelFields(f);
+  if (has(v, 'print_ok')) f.verifyPrintOk = v.print_ok === true;
+  return before !== footGateOk(f) || beforeInfo !== JSON.stringify([f.verify?.gcode_needs_review, f.verify?.scan_quality]);
+}
+// Unlocking can still use /run order_ok; verify every new job immediately in the background.
+async function verifyNewJobs(p, seq) {
+  const active = () => seq === window.__fixiV21Seq && window.__fixiV21Print === p;
+  for (const s of p.sides || []) {
+    if (!active()) return;
+    const f = p.feet?.[s];
+    if (!f?.job_id || f.legacy || f.verificationDone || f.fromRun !== true) continue;
+    try {
+      const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', TIMEOUT_MS, runAbort?.signal);
+      if (!active()) return;
+      if (ok2(v.status) && v.json && typeof v.json === 'object') {
+        if (!has(v.json, 'model_generated') || v.json.model_generated == null) {
+          v.json.model_generated = null;
+          delete f.run?.model_generated;
+          delete f.model_generated;
+        }
+        const changed = mergeBackgroundVerification(f, v.json);
+        f.verificationDone = true;
+        if (changed) fire();
+      } else if (v.status === 404 || v.status === 422) {
+        f.verifyStatus = v.status;
+        f.verify = v.json;
+        f.verifyPrintOk = false;
+        fire();
+      }
+    } catch (e) { /* Keep the run decision; restore will verify again. */ }
+  }
+  if (active()) window.dispatchEvent(new CustomEvent('fixi-slices-updated', { detail: p }));
+}
+async function pollStatus(f, timeout, signal) {
+  const s = await get('/status/' + encodeURIComponent(f.job_id), timeout, signal);
+  if (signal?.aborted) return s;
+  if (s.status === 404 || s.status === 405 || s.status === 501) {
+    return get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', timeout, signal);
+  }
+  return s;
 }
 async function pollSlicing(p, seq) {
   delete p.pollTimeout;
@@ -157,16 +401,10 @@ async function pollSlicing(p, seq) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
         try {
-          const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', Math.min(15000, remaining));
+          const v = await pollStatus(f, Math.min(15000, remaining), runAbort?.signal);
           if (!active()) break;
           if (ok2(v.status) && v.json && typeof v.json === 'object') {
-            // Merge only printer-file information; background checks never change the order gate.
-            const next = { ...f.verify };
-            for (const k of ['slice_status','queue_position','gcode_ok','print_time_min','filament_g','gcode_url','gcode_warnings','gcode_reasons','print_ok']) {
-              if (has(v.json, k)) next[k] = v.json[k];
-            }
-            f.verify = next;
-            if (has(v.json, 'print_ok')) f.verifyPrintOk = v.json.print_ok === true;
+            if (mergeBackgroundVerification(f, v.json)) fire();
           }
         } catch (e) { /* Retry background update until the time limit; keep the order gate unchanged. */ }
       }
@@ -184,9 +422,81 @@ async function finishPrintChecks(p, seq) {
   restoredPreviousPrint = null;
   window.__fixiV21Print = p;
   fire();
-  if ((p.sides || []).some(s => slicingPending(p.feet[s]))) {
-    pollSlicing(p, seq).catch(e => console.warn('background slicing update', e));
+  (async () => {
+    await verifyNewJobs(p, seq);
+    if (seq === window.__fixiV21Seq && window.__fixiV21Print === p && (p.sides || []).some(s => slicingPending(p.feet[s]))) {
+      await pollSlicing(p, seq);
+    }
+  })().catch(e => console.warn('background slicing update', e));
+}
+
+async function startConfiguredRuns(c, incompleteOverrides = [], retained = {}) {
+  const seq = c.seq;
+  const cfg = configFor(c);
+  c.key = JSON.stringify(cfg);
+  if (runProvider && !cfg) {
+    window.__fixiV21Print = { pending: true, waitingForModel: true, sides: c.sides, feet: {}, seq };
+    fire();
+    return;
   }
+  window.__fixiV21Print = { pending: true, sides: c.sides, feet: {}, seq, ...(cfg ? { config: cfg } : {}) };
+  const p = await runPrintChecks(c.files, c.sides, seq, c.analysis, cfg, incompleteOverrides, retained);
+  if (seq !== window.__fixiV21Seq) return;
+  await finishPrintChecks(p, seq);
+}
+
+export async function overrideIncompleteScans(slots) {
+  const c = currentContext();
+  if (!c) return false;
+  const previous = window.__fixiV21Print;
+  if (!previous || previous.pending || runSettingsStale()) return false;
+  const allowed = ['L','R'].filter(s => slots.includes(s) && incompleteScanDetails(previous.feet?.[s]).length > 0);
+  if (!allowed.length) return false;
+  cancelRunRequests();
+  const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
+  c.seq = seq; c.analysis.seq = seq;
+  const cfg = configFor(c); c.key = JSON.stringify(cfg);
+  const retained = {};
+  for (const s of c.sides) if (!allowed.includes(s) && previous.feet?.[s]) retained[s] = { ...previous.feet[s] };
+  restoredPreviousPrint = null;
+  window.__fixiV21Print = { pending: true, sides: c.sides, feet: {}, seq, ...(cfg ? { config: cfg } : {}) };
+  lockOrderButtons(); fire();
+  inflight = startConfiguredRuns(c, allowed, retained).catch(e => {
+    if (seq === window.__fixiV21Seq) {
+      window.__fixiV21Print = { pending: false, sides: c.sides, legacy: false, seq, config: cfg, feet: Object.fromEntries(c.sides.map(s => [s, { side: s, runStatus: 0, verifyPrintOk: false }])) };
+      fire();
+    }
+  });
+  await inflight;
+  return true;
+}
+
+export function syncRunSettings() {
+  const c = currentContext(); if (!c || !runProvider) return;
+  const cfg = configFor(c), key = JSON.stringify(cfg);
+  if (key === c.key) return;
+  cancelRunRequests();
+  const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
+  c.seq = seq; c.analysis.seq = seq; c.key = key;
+  restoredPreviousPrint = null;
+  window.__fixiV21Print = { pending: true, waitingForModel: !cfg, sides: c.sides, feet: {}, seq, ...(cfg ? { config: cfg } : {}) };
+  lockOrderButtons();
+  fire();
+  if (!cfg) { inflight = Promise.resolve(null); return; }
+  inflight = new Promise(resolve => {
+    changeTimer = setTimeout(async () => {
+      changeTimer = null;
+      try {
+        if (seq === window.__fixiV21Seq && runContext === c) await startConfiguredRuns(c);
+      } catch (e) {
+        if (seq === window.__fixiV21Seq) {
+          window.__fixiV21Print = { pending: false, sides: c.sides, legacy: false, seq, config: cfg, feet: Object.fromEntries(c.sides.map(s => [s, { side: s, runStatus: 0, verifyPrintOk: false }])) };
+          fire();
+        }
+      }
+      resolve(null);
+    }, 700);
+  });
 }
 
 export async function fetchAnalysisDiagnostics(A, force = false) {
@@ -197,6 +507,7 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
   const key = sides.map(s => s + ':' + (st.feet[s]?.mapId || '') + ':' + (st.rawScans?.[s]?.name || '')).join('|') + '|' + engineUrl() + '|o' + (overrides.side ? 1 : 0) + (overrides.orientation ? 1 : 0) + '|c' + JSON.stringify(sideChoice);
   if (key === lastKey && !force) return inflight;
   lastKey = key;
+  cancelRunRequests(); runContext = null;
   const initialSignature = scanSignature(st);
   const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
   inflight = (async () => {
@@ -227,9 +538,8 @@ export async function fetchAnalysisDiagnostics(A, force = false) {
         try { window.__fixiV20?.renderV20Analysis(); } catch {}
       }
       if (ok) {
-        const p = await runPrintChecks(files, sides, seq, window.__fixiV21Analysis);
-        if (seq !== window.__fixiV21Seq) return d;
-        await finishPrintChecks(p, seq);
+        runContext = { files, sides, analysis: window.__fixiV21Analysis, seq, key: null };
+        await startConfiguredRuns(runContext);
         if (seq !== window.__fixiV21Seq) return d;
       }
       return d && typeof d === 'object' ? d : null;
@@ -251,7 +561,8 @@ function cacheKey(st, sides) {
 function compactRun(j) {
   if (!j || typeof j !== 'object') return null;
   const out = {};
-  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'order_ok', 'queue_position', 'gcode_warnings', 'gcode_reasons']) if (has(j, k)) out[k] = j[k];
+  for (const k of ['job_id', 'jobId', 'stl_sha256', 'print_ok', 'print_gate', 'side_warning', 'orientation_warning',  'error', 'status', 'slice_status', 'gcode_ok', 'print_time_min', 'filament_g', 'gcode_url', 'stl_print_ok', 'order_ok', 'queue_position', 'gcode_warnings', 'gcode_reasons', 'model', 'model_requested', 'model_generated', 'incomplete_scan', 'reason', 'reasons', 'code', 'detail', 'heel_cup_mm', 'scan_quality', 'gcode_needs_review', 'fit_below_threshold', 'overall_fit_pct', 'fit_zones', 'fit_threshold_pct', 'fit_ok', 'print_gate_reasons']) if (has(j, k)) out[k] = j[k];
+  if (j.effective_params && typeof j.effective_params === 'object') out.effective_params = { heel_cup_depth_mm: j.effective_params.heel_cup_depth_mm ?? null };
   if (j.diagnostics && typeof j.diagnostics === 'object') out.diagnostics = { side_warning: j.diagnostics.side_warning ?? null, orientation_warning: j.diagnostics.orientation_warning ?? null };
   return out;
 }
@@ -266,7 +577,7 @@ export function snapshotEngineSession(st) {
   if (interrupted && restoredPreviousPrint) { p = restoredPreviousPrint; interrupted = false; }
   let print = null;
   if (p) {
-    print = { pending: interrupted, sides: p.sides || [], legacy: !!p.legacy, feet: {} };
+    print = { pending: interrupted, sides: p.sides || [], legacy: !!p.legacy, feet: {}, ...(p.config ? { config: p.config } : {}), ...(p.waitingForModel ? { waitingForModel: true } : {}) };
     if (!interrupted) for (const s of p.sides || []) {
       const f = p.feet?.[s]; if (!f) continue;
       print.feet[s] = { ...f, run: compactRun(f.run), verify: compactRun(f.verify) };
@@ -292,6 +603,7 @@ export function restoreEngineSession(A, saved) {
   if (!sides.length) return false;
   overrides = { side: !!saved.overrides?.side, orientation: !!saved.overrides?.orientation };
   sideChoice = saved.sideChoice && typeof saved.sideChoice === 'object' ? saved.sideChoice : {};
+  cancelRunRequests(); runContext = null;
   const seq = (window.__fixiV21Seq = (window.__fixiV21Seq || 0) + 1);
   const a = { ...saved.analysis, seq };
   window.__fixiV21Analysis = a;
@@ -308,18 +620,26 @@ export function restoreEngineSession(A, saved) {
   if (!ok) { window.__fixiV21Print = null; inflight = Promise.resolve(null); return true; }
 
   const previous = saved.print;
-  window.__fixiV21Print = { pending: true, sides, feet: {}, seq };
-  restoredPreviousPrint = previous && !previous.pending ? previous : null;
+  const cfgNow = runProvider ? runProvider(sides) : null;
+  const sameConfig = !runProvider || (!!cfgNow && JSON.stringify(previous?.config ?? null) === JSON.stringify(cfgNow));
+  const ctx = runContext = { files, sides, analysis: a, seq, key: JSON.stringify(cfgNow) };
+  window.__fixiV21Print = { pending: true, waitingForModel: !!runProvider && !cfgNow, sides, feet: {}, seq, ...(cfgNow ? { config: cfgNow } : {}) };
+  runAbort = new AbortController();
+  const restoreSignal = runAbort.signal;
+  restoredPreviousPrint = sameConfig && previous && !previous.pending ? previous : null;
   inflight = (async () => {
     try {
       let p;
-      if (previous && !previous.pending && previous.sides && sides.every(s => previous.feet?.[s])) {
+      if (runProvider && !cfgNow) {
+        await startConfiguredRuns(ctx);
+        return d;
+      } else if (sameConfig && previous && !previous.pending && previous.sides && sides.every(s => previous.feet?.[s])) {
         p = { ...previous, pending: false, seq, feet: {} };
         for (const s of sides) {
           const f = { ...previous.feet[s] };
           if (!f.legacy && f.runStatus >= 200 && f.runStatus < 300 && f.job_id) {
             try {
-              const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify');
+              const v = await get('/jobs/' + encodeURIComponent(f.job_id) + '/verify', TIMEOUT_MS, restoreSignal);
               if (seq !== window.__fixiV21Seq) return d;
               delete f.fromRun;
               f.verifyStatus = v.status; f.verify = v.json;
@@ -327,6 +647,13 @@ export function restoreEngineSession(A, saved) {
               if (v.status >= 200 && v.status < 300 && v.json && typeof v.json === 'object') {
                 if (v.json.stl_sha256) f.stl_sha256 = v.json.stl_sha256;
                 if (v.json.print_gate && typeof v.json.print_gate === 'object') f.print_gate = v.json.print_gate;
+                if (!has(v.json, 'model_generated') || v.json.model_generated == null) {
+                  f.verify = { ...f.verify, model_generated: null };
+                  delete f.run?.model_generated;
+                  delete f.model_generated;
+                }
+                f.verificationDone = true;
+                captureModelFields(f);
               }
             } catch (e) { delete f.fromRun; f.verifyStatus = 0; f.verify = null; f.verifyPrintOk = false; }
           }
@@ -334,7 +661,7 @@ export function restoreEngineSession(A, saved) {
         }
       } else {
         restoredPreviousPrint = null;
-        p = await runPrintChecks(files, sides, seq, a);
+        p = await runPrintChecks(files, sides, seq, a, cfgNow);
       }
       if (seq !== window.__fixiV21Seq) return d;
       await finishPrintChecks(p, seq);

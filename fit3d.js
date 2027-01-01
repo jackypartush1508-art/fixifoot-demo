@@ -1,3 +1,4 @@
+import { currentDisplayFit, overlayFit, engineFitFields, gapText } from './engine-fit.js';
 // Fixifoot v16.0 – 3D fit studio: the foot scan (X-ray style) on the generated insole, coloured by the REAL foot-to-insole gap.
 //  Source: engine POST /v1/insole aligned pair (foot_stl_b64 + insole_stl_b64, shared frame) + classes_b64; fallback = in-app preview (labelled).
 //  Gap per foot vertex = distance to the insole surface (gapfit.js, spatial hash, web worker) minus the engine's top cover.
@@ -29,7 +30,7 @@ S.fail = new Map();
 function emitEngineState() { try { window.dispatchEvent(new CustomEvent('fx-engine-state', { detail: engineFailures() })); } catch {} }
 export function engineFailures() { return Object.fromEntries([...S.fail.entries()]); }
 export function engineFailure(side) { return S.fail.get(side) || null; }
-const srcKey = (A, side, o, c) => side + '|' + (A.state.rawScans?.[side]?.name || '') + '|' + (A.state.feet[side]?.mapId || '') + '|' + JSON.stringify(intakeFields(o?.wf, c)) + '|' + (A.state.product?.id || '');
+const srcKey = (A, side, o, c) => side + '|' + (A.state.rawScans?.[side]?.name || '') + '|' + (A.state.feet[side]?.mapId || '') + '|' + JSON.stringify(intakeFields(o?.wf, c)) + '|' + (A.state.product?.id || '') + '|' + JSON.stringify([A.state.sizeMode || 'scan', A.state.rx?.[side] || null, A.state.edit?.[side] || null, A.state.fitOver?.[side] || null]);
 export function clearFit3DCache() { S.src.clear(); S.fail.clear(); emitEngineState(); }
 // Z-up engine frame (+Y heel->toe) -> app Y-up (heel at +z): (x, y, z) -> (x, z, -y). A pure view rotation, applied to both meshes.
 const ZUP_TO_YUP = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
@@ -512,10 +513,23 @@ function draw(A, vw, side, src, prep, gap, opts) {
   vw._f3frame = () => { if (vw.obj && !vw.el.classList.contains('interacted')) angleView(vw, vw._f3view || 'iso', vw.medialX ?? -1, false); };
   if (!keep) { vw.autoSpin = false; vw._f3view = 'iso'; angleView(vw, 'iso', prep.md.medialX, true); } else vw._f3frame();
   // callouts at heel / arch / ball / toes from the real gap
-  const labels = gap ? gap.m.callouts.map(c => ({ text: c.name.replace('Ball of foot', 'Ball') + ' ' + c.mm.toFixed(1) + ' mm', pos: new THREE.Vector3(c.pos[0], c.pos[1] - 1, c.pos[2]).sub(ctr), band: c.band })) : [];
-  vw.setLabels(labels.map(({ text, pos }) => ({ text, pos })));
-  vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); L.el.dataset.raw = labels[i].text; L.dx = 0; L.dy = 0; });
-  spreadLabels(vw);
+  vw._fitLabels = () => {
+    if (vw._labelObject && vw.obj && vw._labelObject !== vw.obj) return;
+    const stored = opts.order?.engineJob?.jobs?.[side];
+    const local = gap?.m || null;
+    const liveJob=stored?.job_id ? Object.values(window.__fixiV21Print?.feet || {}).find(x=>x?.job_id===stored.job_id) : null;
+    const m = liveJob ? overlayFit(local,engineFitFields(liveJob) || stored?.fit?.engine || null) : stored ? overlayFit(local,stored.fit?.engine || null) : currentDisplayFit(side,local);
+    const labels = m ? m.callouts.filter(c=>c.pos).map(c => ({ key:c.key, text: c.name.replace('Ball of foot', 'Ball') + ' ' + gapText(c.mm), pos: new THREE.Vector3(c.pos[0], c.pos[1] - 1, c.pos[2]).sub(ctr), band: c.band })) : [];
+    const sig=JSON.stringify(labels.map(l=>[l.key,l.text]));
+    if (vw._fitLabelSig===sig && vw._fitLabelOwner===labelsOwner) return;
+    vw._fitLabelSig=sig; vw._fitLabelOwner=labelsOwner;
+    vw.setLabels(labels.map(({ text, pos, key }) => ({ text, pos, key })));
+    vw.labels.forEach((L, i) => { L.el.classList.add('f3d-call', 'b' + labels[i].band); L.el.dataset.raw = labels[i].text; L.el.dataset.zone=labels[i].key; L.dx = 0; L.dy = 0; });
+    spreadLabels(vw);
+  };
+  const labelsOwner={};
+  vw._labelObject=null;
+  vw._fitLabels();
   return { grid: !!grid };
 }
 // camera presets; animate = ease in from further away, then a gentle auto-rotate (unless reduced motion)
@@ -685,6 +699,9 @@ export function viewerHtml() {
   '</div>';
 }
 // mount/refresh. opts: { A, sides, customer, order, rx, onEngine(side, r), onFit(side, {m, grid, kind}) }
+if (typeof window !== 'undefined') window.addEventListener('fixi-analysis', () => {
+  for (const vw of S.viewers.values()) { try { vw._fitLabels?.(); } catch (e) { console.warn('fit labels',e); } }
+});
 export function mountFit3D(host, opts) {
   if (!host) return; const A = opts.A, sides = opts.sides.filter(s => A.state.feet[s]); if (!sides.length) return;
   if (opts.side && sides.includes(opts.side) && !opts._sideUsed) { S.side = opts.side; opts._sideUsed = true; }
@@ -720,6 +737,7 @@ export function mountFit3D(host, opts) {
   }
   try { vw.renderer.compile(vw.scene, vw.camera); } catch {}
   const my = ++S.token;
+  const displayedFitKey = window.__fixiApp?.fitGateKey?.(side);
   engineFor(A, side, opts.customer, opts.order, opts).then(async src => {
     if (my !== S.token || !viewEl.isConnected) return;
     if (src.kind === 'app') src.preview = true;
@@ -762,6 +780,7 @@ export function mountFit3D(host, opts) {
       sl.onchange = () => { clearTimeout(clipTimer); clipTimer = setTimeout(() => upd(false), 1800); };
       upd(false);
     }
+    try { if (opts.gateFit) window.__fixiApp?.recordDisplayedFit?.(side, displayedFitKey, gap, src.kind); } catch (e) { console.warn('fit gate', e); }
     try { opts.onFit?.(side, gap ? { m: gap.m, grid: gap.grid, kind: src.kind, sections: sectionsOf(gap) } : { kind: src.kind, m: null }); } catch (e) { console.warn(e); }
   });
 }
@@ -794,7 +813,7 @@ export function snapViews(names = ['iso', 'side', 'rear', 'front', 'top']) {
   const vw = [...S.viewers.entries()].find(([el, v]) => el.isConnected && v.obj)?.[1]; if (!vw) return null;
   const keep = { p: (vw.tween?.p1 || vw.camera.position).clone(), t: vw.controls.target.clone(), spin: vw.autoSpin, ry: vw.obj.rotation.y, up: vw.camera.up.clone() }, out = {}, v = new THREE.Vector3();
   try { for (const n of names) { angleView(vw, n, vw.medialX ?? -1, false); vw.camera.updateMatrixWorld(); vw.obj.updateMatrixWorld(true); vw.renderer.render(vw.scene, vw.camera); out[n] = vw.renderer.domElement.toDataURL('image/jpeg', 0.86);
-      if (n === 'iso') out.labels = vw.labels.map(L => { v.copy(L.pos).applyMatrix4(vw.obj.matrixWorld).project(vw.camera); return { text: L.el.dataset.raw || L.el.textContent, x: (v.x * 0.5 + 0.5) * 100, y: (-v.y * 0.5 + 0.5) * 100, band: +((L.el.className.match(/\bb(\d)\b/) || [])[1] ?? 0) }; }); } }
+      if (n === 'iso') out.labels = vw.labels.map(L => { v.copy(L.pos).applyMatrix4(vw.obj.matrixWorld).project(vw.camera); return { key:L.el.dataset.zone, text: L.el.dataset.raw || L.el.textContent, x: (v.x * 0.5 + 0.5) * 100, y: (-v.y * 0.5 + 0.5) * 100, band: +((L.el.className.match(/\bb(\d)\b/) || [])[1] ?? 0) }; }); } }
   finally { vw.obj.rotation.y = keep.ry; vw.camera.up.copy(keep.up); vw.camera.position.copy(keep.p); vw.controls.target.copy(keep.t); vw.camera.lookAt(keep.t); vw.autoSpin = keep.spin; }
   return out;
 }

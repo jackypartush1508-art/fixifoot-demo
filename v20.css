@@ -649,3 +649,21 @@ html body #toast {
   overflow-wrap: anywhere;
   z-index: 50;
 }
+
+/* v21.2 manufacturing and fit gates */
+html body #s-wiz #wzNext:disabled, html body #s-wiz [data-export]:disabled, html body #vApprove:disabled {
+  opacity: 1; background: #0A2230 !important; background-image: none !important; color: #8CB4C4 !important;
+  box-shadow: none !important; border: 1px solid rgba(140,180,196,.25); filter: none; cursor: not-allowed;
+}
+.v21-incomplete-staff { width: 100%; }
+.v21-incomplete-staff p { margin: 4px 0; }
+#wzPrintCheck { margin: 12px 0; overflow-wrap: anywhere; }
+#wzPrintCheck h3 { margin: 0 0 8px; font-size: 17px; }
+#wzPrintCheck p { margin: 6px 0; }
+.v21-estimated, .v20p-estimated { font-weight: 700; color: inherit; }
+#v21RateLimit { position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); padding: 10px 16px; border-radius: 12px; background: #0A2230; color: #fff;
+  border: 1px solid rgba(140,180,196,.4); z-index: 60; text-align: center; pointer-events: none; }
+#v21RateLimit[hidden] { display: none !important; }
+.wz-fit-lock:not(:empty) { width: 100%; margin: 8px 0; }
+.v21-fit-lock { margin-top: 8px; }

@@ -2,6 +2,7 @@
 // total-contact check, printers, re-order / reprint, labels, customer report, management dashboard, Android photo capture, POS hook.
 // Works offline (on-device CRM) and with the Supabase cloud CRM (orders.stage / orders.workflow + new tables, see supabase/migrations/20261217*).
 import { updateOrderWorkflowCloud, hasWorkflowCols } from './cloud.js';
+import { orderEngineBlock, transitionNeedsCheck } from './production-gate.js';
 import { renderValidate, openRxForm, buildCustomerReport, reportSheet } from './prod-validate.js';
 import { renderPrinters, renderReports, renderCapture, renderIntegrations, labelsPdf, packingPdf, packingCsv, assignPrinter, filamentFor } from './prod-ops.js';
 import { rxSummary } from './rx.js';
@@ -77,6 +78,10 @@ export function wfOf(o) {
 }
 export const stageOf = o => wfOf(o).stage;
 export function newWorkflow({ by, rx, extra } = {}) {
+  if (extra?.stage && ['manufacture','printing','printed','delivered'].includes(extra.stage)) {
+    const block = orderEngineBlock({ ...extra, productId: ctx.A?.state?.product?.id, scanPending: false });
+    if (block) { ctx.A?.toast(block, 4500); extra = { ...extra, stage: 'order_form' }; }
+  }
   const at = new Date().toISOString();
   const wf = { v: 1, stage: 'order_form', stageHistory: [{ stage: 'order_form', at, by: who() }], branch: curBranch() || null, clinician: ctx.A?.state?.staff ? who() : null, rx: rx ? JSON.parse(JSON.stringify(rx)) : null, edit: ctx.A?.state?.edit ? JSON.parse(JSON.stringify(ctx.A.state.edit)) : null, ...(extra || {}) };
   setTimeout(() => FixiHooks.emit(extra?.reprintOf ? 'reprint.created' : 'order.created', { by, branch: wf.branch, reprintOf: extra?.reprintOf || null }), 0);
@@ -84,7 +89,17 @@ export function newWorkflow({ by, rx, extra } = {}) {
 }
 export function saveWf(c, o, patch, { status } = {}) {
   const A = ctx.A, list = A.crmAll(), cc = list.find(x => x.id === c.id) || c, oo = cc.orders.find(x => x.id === o.id) || o;
-  const base = wfOf(oo); delete base.derived;
+  const base = wfOf(oo);
+  const target = patch?.stage ?? base.stage;
+  const derivedStatus = { printing:'printing', ready:'printed', printed:'printed', manufacture:'manufacture', delivered:'delivered' }[status];
+  const needs = transitionNeedsCheck(base.stage, target) ||
+    (!!derivedStatus && derivedStatus !== base.stage && transitionNeedsCheck(base.stage, derivedStatus));
+  if (needs) {
+    const candidate = { ...oo, wf: { ...base, ...patch } };
+    const block = orderEngineBlock(candidate);
+    if (block) { A.toast(block, 4500); return { c:cc, o:oo, blocked:block }; }
+  }
+  delete base.derived;
   oo.wf = { ...base, ...patch };
   const st = status || TO_STATUS[oo.wf.stage];
   if (st && st !== (oo.status || 'new')) { const at = new Date().toISOString(); oo.statusHistory = [...(oo.statusHistory || []), { status: st, at, by: who() }]; oo.status = st; oo.statusAt = at; }
@@ -92,13 +107,24 @@ export function saveWf(c, o, patch, { status } = {}) {
   if (A.cloudOn()) A.cloudJob('workflow', () => updateOrderWorkflowCloud(oo.id, oo.wf, st ? { status: st } : {}).then(r => { if (r?.[0]) { oo.statusHistory = r[0].status_history; oo.statusAt = r[0].status_updated_at; } }));
   return { c: cc, o: oo };
 }
+function findExisting(c, o) {
+  const cc = ctx.A?.crmAll?.().find(x => x.id === c?.id);
+  const oo = cc?.orders?.find(x => x.id === o?.id);
+  return { c:cc || c, o:oo || o };
+}
 export function moveStage(c, o, to, note) {
-  const w = wfOf(o), at = new Date().toISOString();
+  const fresh = findExisting(c, o);
+  const w = wfOf(fresh.o), at = new Date().toISOString();
+  if (transitionNeedsCheck(w.stage, to)) {
+    const block = orderEngineBlock(fresh.o);
+    if (block) { ctx.A.toast(block,4500); return { ...fresh, blocked:block }; }
+  }
   const patch = { stage: to, stageHistory: [...(w.stageHistory || [{ stage: w.stage, at: o.date, by: o.by || 'staff' }]), { stage: to, at, by: who(), ...(note ? { note } : {}) }] };
   if (to === 'delivered') patch.deliveredAt = at;
   if (to === 'printed') patch.printedAt = at;
   if (to === 'printing') { patch.printStartedAt = at; if (!w.printerId) { const p = assignPrinter(c, o); if (p) patch.printerId = p.id; } }
   const r = saveWf(c, o, patch);
+  if (r.blocked) return r;
   FixiHooks.emit(to === 'delivered' ? 'order.delivered' : 'order.stage', { orderNo: o.id, customerId: c.id, from: w.stage, to, product: o.product, sides: o.sides, branch: r.o.wf.branch || null, printerId: r.o.wf.printerId || null, filamentG: to === 'printing' ? filamentFor(o) : undefined });
   return r;
 }
@@ -108,6 +134,8 @@ export function gate(c, o) {
   if (s === 'order_form') { if (!w.rx || !Object.keys(w.rx).length) return 'Fill in the prescription first'; if (o.scanPending) return 'Scan pending – add the scan first'; }
   if (s === 'validation' && w.validation?.status !== 'approved') return 'Approve the 3D validation first';
   if (s === 'delivered' || s === 'cancelled') return 'Done';
+  const nx = nextOf(s);
+  if (nx && transitionNeedsCheck(s,nx)) return orderEngineBlock(o);
   return null;
 }
 export const nextOf = s => STAGE_IDS[STAGE_IDS.indexOf(s) + 1] || null;
@@ -200,13 +228,13 @@ export function nextStep(c, o) {
   if (w.stage === 'order_form' && g && g.startsWith('Fill')) return openRxForm(ctx, c, o, () => render());
   if (w.stage === 'validation' && g) { ctx.sel = { cid: c.id, oid: o.id }; ctx.view = 'validate'; return render(); }
   if (g) return ctx.A.toast(g, 3500);
-  const to = nextOf(w.stage); moveStage(c, o, to); ctx.A.toast(o.id + ' → ' + stageName(to)); render();
+  const to = nextOf(w.stage); const r = moveStage(c, o, to); if (!r?.blocked) ctx.A.toast(o.id + ' → ' + stageName(to)); render();
 }
 function begin(stage) {
   const rows = filtered().filter(r => wfOf(r.o).stage === stage);
   if (stage === 'validation') { ctx.queue = rows.map(r => ({ cid: r.c.id, oid: r.o.id })); ctx.sel = ctx.queue[0]; ctx.view = 'validate'; return render(); }
   let n = 0, skipped = 0; const to = nextOf(stage);
-  for (const { c, o } of rows) { if (gate(c, o)) { skipped++; continue; } moveStage(c, o, to); n++; }
+  for (const { c, o } of rows) { if (gate(c, o)) { skipped++; continue; } const r = moveStage(c, o, to); if (r?.blocked) skipped++; else n++; }
   ctx.A.toast(n + ' order(s) → ' + stageName(to) + (skipped ? ' · ' + skipped + ' skipped (need prescription / scan)' : ''), 4000); render();
 }
 
@@ -217,7 +245,7 @@ export function openOrder(c, o) {
   const rxRows = s => { const r = rxSummary(rx[s]); return r.length ? '<table class="params">' + r.map(([k, v]) => '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table>' : '<p class="tiny muted">No prescription yet.</p>'; };
   A.sheet('<div class="row-between"><h3 style="margin:0">' + esc(o.id) + ' · ' + esc(c.name) + '</h3></div>' +
     '<p class="small muted">' + esc(o.product) + ' · ' + esc((o.sides || []).join(' + ')) + ' · ' + dTime(o.date) + ' · ' + esc(branchName(w.branch)) + (w.clinician ? ' · ' + esc(w.clinician) : '') + '</p>' +
-    '<p><span class="tag">' + stageName(w.stage) + '</span> ' + (w.contact ? '<span class="tag">Contact ' + ['L', 'R'].filter(s => w.contact[s]).map(s => s + ' ' + w.contact[s].score + '%').join(' / ') + '</span>' : '') + (w.reprintOf ? ' <span class="tag warn">Reprint of ' + esc(w.reprintOf) + '</span>' : '') + '</p>' +
+    storedPrintCheckHtml(c,o) + '<p><span class="tag">' + stageName(w.stage) + '</span> ' + (w.contact ? '<span class="tag">Contact ' + ['L', 'R'].filter(s => w.contact[s]).map(s => s + ' ' + w.contact[s].score + '%').join(' / ') + '</span>' : '') + (w.reprintOf ? ' <span class="tag warn">Reprint of ' + esc(w.reprintOf) + '</span>' : '') + '</p>' +
     '<div class="pd-actions"><button class="btn primary" id="odRx">✎ Prescription</button><button class="btn primary" id="odVal">🧪 3D validation</button><button class="btn ghost" id="odRep">📄 Customer report</button><button class="btn ghost" id="odLbl">🏷 Label</button>' +
     '<button class="btn ghost" id="odAgain">↻ Order again</button><button class="btn ghost" data-rp="L">Reprint left</button><button class="btn ghost" data-rp="R">Reprint right</button><button class="btn ghost" data-rp="LR">Reprint both</button>' +
     '<button class="btn ghost" id="odRet">' + (w.returned ? '↺ Undo return' : '⤺ Mark returned') + '</button><button class="btn ghost" id="odCust">📇 Customer card</button>' + (w.stage !== 'cancelled' && w.stage !== 'delivered' ? '<button class="btn ghost pd-red" id="odCancel">✕ Cancel order</button>' : w.stage === 'cancelled' ? '<button class="btn ghost" id="odReopen">↺ Re-open</button>' : '') + '</div>' +
@@ -225,6 +253,19 @@ export function openOrder(c, o) {
     '<details open><summary><b>Prescription</b></summary>' + ['L', 'R'].filter(s => (o.sides || ['L', 'R']).includes(s)).map(s => '<h4>' + (s === 'L' ? 'Left' : 'Right') + '</h4>' + rxRows(s)).join('') + '</details>' +
     '<details><summary><b>Stage history</b></summary><ul class="pd-hist">' + (hist || '<li>' + stageName(w.stage) + ' (from the v11 status)</li>') + '</ul>' + (w.validation?.notes ? '<p class="small">Validation note: ' + esc(w.validation.notes) + '</p>' : '') + '</details>' +
     '<details><summary><b>Scan history (' + scans.length + ')</b></summary>' + (scans.length ? '<table class="params">' + scans.map(h => '<tr><td>' + dTime(h.date) + ' · ' + (h.side === 'L' ? 'Left' : 'Right') + '</td><td>' + (h.length || '–') + ' mm · ' + esc(h.archType || '') + (h.meshPath ? ' · 3D file' : h.source === 'self' ? ' · self-measured' : '') + '</td></tr>').join('') + '</table>' : '<p class="tiny muted">No scans.</p>') + '</details>');
+  $('#odPrintCheck') && ($('#odPrintCheck').onclick = () => {
+    $('#sheet').classList.add('hidden');
+    const A=ctx.A;
+    if (A.state.customerId === c.id && A.currentProductionCheck().started && A.state.product?.id === o.productId) {
+      if (A.currentProductionCheck().ok && A.attachCurrentCheck(c.id,o.id)) { render(); return; }
+    }
+    loadOrderSession(c,o);
+    A.state.wfExtra = { intake: w.intake ? JSON.parse(JSON.stringify(w.intake)) : {} };
+    import('./wizard.js').then(m => { m.startRecheck(c,o); A.show('s-wiz'); });
+  });
+  $('#odAttachCheck') && ($('#odAttachCheck').onclick = () => {
+    if (ctx.A.attachCurrentCheck(c.id,o.id)) { $('#sheet').classList.add('hidden'); render(); }
+  });
   $('#odRx').onclick = () => openRxForm(ctx, c, o, () => { render(); });
   $('#odVal').onclick = () => { $('#sheet').classList.add('hidden'); ctx.sel = { cid: c.id, oid: o.id }; ctx.view = 'validate'; render(); };
   $('#odRep').onclick = () => reportSheet(ctx, c, o);
@@ -238,6 +279,14 @@ export function openOrder(c, o) {
 }
 
 /* ---------------- 6. order again / reprint ---------------- */
+function storedPrintCheckHtml(c,o) {
+  const block=orderEngineBlock(o);
+  const pending=['order_form','validation'].includes(wfOf(o).stage);
+  if (!block && !pending) return '';
+  return '<div class="card pd-printcheck"><b>Print check</b><p>' + esc(block || 'Print check passed for the ordered model.') + '</p>' +
+    (block && pending ? '<div class="pd-actions"><button type="button" class="btn ghost" id="odPrintCheck">Run print check</button>' +
+    (ctx.A.state.customerId === c.id ? '<button type="button" class="btn ghost" id="odAttachCheck">Save current print check to this order</button>' : '') + '</div>' : '') + '</div>';
+}
 function loadOrderSession(c, o) {
   const A = ctx.A, s = A.state; A.loadCustomer(c);
   const p = A.R.PRODUCTS.find(x => x.id === o.productId); if (s.design && p && s.design.productId !== p.id) s.design = null;

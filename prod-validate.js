@@ -1,3 +1,4 @@
+import { orderEngineBlock } from './production-gate.js';
 // Fixifoot v15 – prescription form, 3D validation with the total-contact check, customer PDF report
 import * as THREE from 'three';
 import { contactCheck, colorFootMesh, plantarSheet, drawContactMap, drawSection, sectionDefs, registerImported, placeImported, plainVerdict, plainWarnings, SCAN_METHODS, SOFT_TISSUE_DEFAULT, CONTACT_COLORS, CLASS_LABEL, scanMethodFactor } from './contact.js';
@@ -134,7 +135,7 @@ export function renderValidate(body, ctx) {
         '<label class="switch"><input type="checkbox" id="vToes" ' + (V.opts.includeToes ? 'checked' : '') + '> Score the forefoot + toes too</label><p class="tiny muted">NWB scans are lowered where the sole flattens under body weight (heel fat pad, met fat pad, lateral column, medial arch drop) before measuring. Values are typical adult numbers – adjust for the patient.</p></div>' +
       '<div class="card"><h3>Contact map</h3><canvas id="vMap" width="260" height="470" class="fit-canvas"></canvas></div></div></div>') +
     '<div class="card pd-vact"><label class="field">Validation notes<textarea id="vNotes" rows="2" placeholder="What to change (for a revision) or remarks">' + esc(w.validation?.notes || '') + '</textarea></label><div class="pd-actions">' +
-      '<button class="btn primary big" id="vApprove">✓ Approve</button><button class="btn ghost big pd-red" id="vRevise">✎ Request revision</button><button class="btn ghost big adv-only" id="vRx">Edit prescription</button><button class="btn ghost big adv-only" id="vRegen">⟳ Regenerate print files & resubmit</button>' +
+      '<button class="btn primary big" id="vApprove" ' + (orderEngineBlock(o) ? 'disabled aria-disabled="true"' : '') + '>✓ Approve</button>' + (orderEngineBlock(o) ? '<p class="small" role="status">' + esc(orderEngineBlock(o)) + '</p>' : '') + '<button class="btn ghost big pd-red" id="vRevise">✎ Request revision</button><button class="btn ghost big adv-only" id="vRx">Edit prescription</button><button class="btn ghost big adv-only" id="vRegen">⟳ Regenerate print files & resubmit</button>' +
       '<button class="btn ghost big adv-only" id="vStl">⬇ STL (' + sideName(side) + ')</button><label class="btn ghost big pd-file adv-only">⬆ Import edited STL<input type="file" id="vImp" accept=".stl,model/stl,*/*" hidden></label>' + (V.imported[o.id + side] ? '<button class="btn ghost big" id="vImpClr">✕ Use generated insole</button>' : '') + '<button class="btn ghost big" id="vRep">📄 Customer report</button></div></div>';
   $('#vBack').onclick = () => { ctx.sel = null; ctx.queue = null; render(); };
   $$('#vSide button').forEach(b => b.onclick = () => { V.side = b.dataset.s; render(); });
@@ -161,10 +162,13 @@ export function renderValidate(body, ctx) {
   }
   const notes = () => $('#vNotes').value.trim();
   $('#vApprove').onclick = () => {
+    const block = orderEngineBlock(o);
+    if (block) { A.toast(block,4500); return; }
     const contact = {}; for (const s of sides) { try { const r = computeContact(ctx, c, o, s, V.opts)?.res; if (r) contact[s] = { score: r.score, verdict: r.verdict, regions: Object.fromEntries(Object.entries(r.regions).map(([k, v]) => [k, { contact: v.contact, meanGap: v.meanGap }])), warnings: r.warnings.map(x => x.text), soft: r.soft.factor, scanMethod: r.soft.scanMethod, imported: !!V.imported[o.id + s] }; } catch (e) { console.warn(e); } }
     const bad = Object.entries(contact).filter(([, v]) => v.verdict === 'FAIL'); if (bad.length && !confirm('Total contact FAIL on the ' + bad.map(([s]) => sideName(s).toLowerCase()).join(' + ') + ' foot. Approve anyway?')) return;
     let r = saveWf(c, o, { validation: { status: 'approved', at: new Date().toISOString(), by: who(), notes: notes() }, contact });
     if (['order_form', 'validation'].includes(wfOf(r.o).stage)) r = moveStage(r.c, r.o, 'manufacture', 'approved');
+    if (r?.blocked) { A.toast(r.blocked,4500); return; }
     A.toast(o.id + ' approved → Manufacture'); nextInQueue(ctx);
   };
   $('#vRevise').onclick = () => { const n = notes(); if (!n) { A.toast('Write what should change in the notes'); $('#vNotes').focus(); return; }
